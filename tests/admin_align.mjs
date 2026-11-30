@@ -436,7 +436,7 @@ export async function adminAlignTests() {
       // 접힌 칸의 제목 줄 숫자("N/M명 …" 꼴)
       const WANT = {
         glanceCount: /^29명 · 머리글을 누르면 줄 세우기$/, planCount: /^2일 · 일정 3개 · 참가자 화면에도 보여요$/, carCount: /^6\/29명 정해짐$/,
-        menuCount: /^12\/29명 고름 · 우거지 해장국 4 · 소고기 미역국 4 · 버섯 황태 해장국 4$/, lunchCount: /^8\/29명 고름 · 일반 설렁탕 4 · 얼큰 설렁탕 4$/,
+        menuCount: /^12\/29명 고름 · 우거지 해장국 6 · 버섯 황태 해장국 6$/, lunchCount: /^8\/29명 고름 · 일반 설렁탕 4 · 얼큰 설렁탕 4$/,
         actCount: /^6\/29명 고름 · 스키 3 · 휴식 3$/, roomCount: /^10\/29명 배정 · 남자 5실 · 여자 2실$/, teamCount: /^12\/29명 뽑음$/, scoreCount: /^빨강 0 · 파랑 0 · 노랑 0 · 초록 0$/, totalCount: /^총 29명$/,
         resetCount: /^12\/29명 기록 있음 · 뽑거나 고른 결과 비우기$/,
       };
@@ -769,7 +769,7 @@ export async function adminAlignTests() {
 
     // ── 16~20. 아침 메뉴·점심·자유시간 세 칸이 같은 구성 + 직접 고치기 토글 + 복사 + 프로젝터 보기(아침 메뉴 예전 모양 그대로) + 390px ──
     const CHOICES = [ // 세 칸의 시험 값. n0 = 견본 명단(--picked)에서 이미 고른 사람 수, to/other = 바꿀 값, stId = 참가자 메인의 상태 줄
-      { key: 'menu', card: 'menuCard', list: '#menus', what: 'menu', col: 'menu', head: '12/18(금) 조식', title: '아침 메뉴', n0: 12, to: 'miyeok', toName: '소고기 미역국', other: 'hwangtae', none: '안 고름', opts: ['안 고름', '우거지 해장국', '소고기 미역국', '버섯 황태 해장국'], stId: '#stMenu' },
+      { key: 'menu', card: 'menuCard', list: '#menus', what: 'menu', col: 'menu', head: '12/18(금) 조식', title: '아침 메뉴', n0: 12, to: 'hwangtae', toName: '버섯 황태 해장국', other: 'ugeoji', none: '안 고름', opts: ['안 고름', '우거지 해장국', '버섯 황태 해장국'], stId: '#stMenu' },
       { key: 'lunch', card: 'lunchCard', list: '#lunches', what: 'lunch', col: 'lunch', head: '12/18(금) 점심', title: '점심', n0: 8, to: 'spicy', toName: '얼큰 설렁탕', other: 'plain', none: '안 고름', opts: ['안 고름', '일반 설렁탕', '얼큰 설렁탕'], stId: '#stLunch' },
       { key: 'act', card: 'actCard', list: '#acts', what: 'activity', col: 'activity', head: '12/18(금) 저녁 자유시간', title: '자유시간', n0: 6, to: 'ski', toName: '스키', other: 'rest', none: '안 고름', opts: ['안 고름', '스키', '휴식'], stId: '#stAct' },
     ];
@@ -830,8 +830,8 @@ export async function adminAlignTests() {
         const chip = norm(await page.locator(`${c.list} .chip`).filter({ hasText: '견본가' }).first().innerText());
         eq(chip, '견본가 대표이사 · 시험영업부', `[칸 구성·${c.title}] 이름표는 이름 직급 · 부서`);
       }
-      eq(await page.locator('#menus .menu-group').nth(0).locator('.chip').first().innerText().then(norm), '견본다 이사 · 시험생산부', '[칸 구성·아침 메뉴] 한 묶음 안은 직급 높은 순(점심·자유시간과 같음)');
-      eq(await page.locator('#menus .menu-group > p').allInnerTexts().then((a) => a.map(norm)), ['우거지 해장국 4명', '소고기 미역국 4명', '버섯 황태 해장국 4명', '아직 안 고른 사람 17명'], '[칸 구성·아침 메뉴] 묶음: 메뉴 3개 + 아직 안 고른 사람');
+      eq(await page.locator('#menus .menu-group').nth(0).locator('.chip').first().innerText().then(norm), '견본라 전무 · 시험품질부', '[칸 구성·아침 메뉴] 한 묶음 안은 직급 높은 순(점심·자유시간과 같음, 우거지 해장국 묶음은 전무 → 상무 순)');
+      eq(await page.locator('#menus .menu-group > p').allInnerTexts().then((a) => a.map(norm)), ['우거지 해장국 6명', '버섯 황태 해장국 6명', '아직 안 고른 사람 17명'], '[칸 구성·아침 메뉴] 묶음: 메뉴 2개 + 아직 안 고른 사람');
       await page.close();
     }
 
@@ -949,7 +949,7 @@ export async function adminAlignTests() {
       await env.context.grantPermissions(['clipboard-read', 'clipboard-write']);
       const { page } = await openBoard();
       const WANT_FIRST = {
-        menu: '12/18(금) 조식: 우거지 해장국 4 · 소고기 미역국 4 · 버섯 황태 해장국 4 (아직 안 고름 17) / 총 29명',
+        menu: '12/18(금) 조식: 우거지 해장국 6 · 버섯 황태 해장국 6 (아직 안 고름 17) / 총 29명',
         lunch: '12/18(금) 점심: 일반 설렁탕 4 · 얼큰 설렁탕 4 (아직 안 고름 21) / 총 29명',
         act: '12/18(금) 저녁 자유시간: 스키 3 · 휴식 3 (아직 안 고름 23) / 총 29명',
       };
@@ -974,12 +974,12 @@ export async function adminAlignTests() {
       ok(boxes[0].startsWith('12/18(금) 조식') && boxes[1].startsWith('12/18(금) 점심') && boxes[2].startsWith('12/18(금) 저녁 자유시간') && !boxes[0].includes('점심') && !boxes[1].includes('조식'), '[복사] 세 상자가 섞이지 않음(아침 메뉴는 "조식", 점심은 "점심")');
       // 직접 고친 뒤의 인원이 복사 글에 반영
       await page.locator('#menuMove').check();
-      await page.locator('#menus select.seat[data-id="20"]').selectOption('miyeok');
+      await page.locator('#menus select.seat[data-id="20"]').selectOption('hwangtae');
       await page.waitForFunction(() => /^13\/29명 고름/.test(document.querySelector('#menuCount').textContent), null, { timeout: 10000 });
       await page.evaluate(() => document.activeElement && document.activeElement.blur());
       await page.locator('#menuCopy').click();
-      await page.waitForFunction(() => /소고기 미역국 5/.test(document.querySelector('#menuCopyBox').value), null, { timeout: 5000 });
-      eq((await page.locator('#menuCopyBox').inputValue()).split('\n')[0], '12/18(금) 조식: 우거지 해장국 4 · 소고기 미역국 5 · 버섯 황태 해장국 4 (아직 안 고름 16) / 총 29명', '[복사·아침 메뉴] 직접 고친 인원이 복사 글에 반영');
+      await page.waitForFunction(() => /버섯 황태 해장국 7/.test(document.querySelector('#menuCopyBox').value), null, { timeout: 5000 });
+      eq((await page.locator('#menuCopyBox').inputValue()).split('\n')[0], '12/18(금) 조식: 우거지 해장국 6 · 버섯 황태 해장국 7 (아직 안 고름 16) / 총 29명', '[복사·아침 메뉴] 직접 고친 인원이 복사 글에 반영');
       await page.close();
     }
 
@@ -996,12 +996,12 @@ export async function adminAlignTests() {
       for (const sel of ['#menuMove', '#menuCopy', '#menuCopyMsg', '#menuCopyBox', '#menuDeadline', '#menuCard .tools2', '#lunchCard', '#actCard']) ok(!(await page.locator(sel).first().isVisible()), `[프로젝터] ${sel} 안 보임`);
       eq(await page.locator('#menus select').count(), 0, '[프로젝터] 아침 메뉴에 고르는 칸이 없음(직접 고치기를 켜 둔 채여도)');
       ok(await page.locator('#menuCard').isVisible() && await page.locator('#menuCard > summary').isVisible() && await page.locator('#menus').isVisible(), '[프로젝터] 아침 메뉴 칸은 그대로 보임');
-      eq(norm(await page.locator('#menuCount').innerText()), '12/29명 고름 · 우거지 해장국 4 · 소고기 미역국 4 · 버섯 황태 해장국 4', '[프로젝터] 제목 줄 숫자는 그대로');
+      eq(norm(await page.locator('#menuCount').innerText()), '12/29명 고름 · 우거지 해장국 6 · 버섯 황태 해장국 6', '[프로젝터] 제목 줄 숫자는 그대로');
       const deptOf = Object.fromEntries((await db.query('select id, dept, name, menu from public.people')).rows.map((r) => [r.id, r]));
       const byName = (a, b) => a.dept.localeCompare(b.dept, 'ko') || a.name.localeCompare(b.name, 'ko');
       const rowsAll = Object.values(deptOf);
       const want = [
-        ...['ugeoji', 'miyeok', 'hwangtae'].map((k, i) => [`${['우거지 해장국', '소고기 미역국', '버섯 황태 해장국'][i]} 4명`, rowsAll.filter((r) => r.menu === k).sort(byName).map((r) => `${r.name} ${r.dept}`)]),
+        ...['ugeoji', 'hwangtae'].map((k, i) => [`${['우거지 해장국', '버섯 황태 해장국'][i]} 6명`, rowsAll.filter((r) => r.menu === k).sort(byName).map((r) => `${r.name} ${r.dept}`)]),
         ['아직 안 고른 사람 17명', rowsAll.filter((r) => !r.menu).sort(byName).map((r) => `${r.name} ${r.dept}`)],
       ];
       const got = await page.evaluate(() => [...document.querySelectorAll('#menus > .menu-group')].map((g) => [g.querySelector('p').textContent.replace(/\s+/g, ' ').trim(), [...g.querySelectorAll('.chips > *')].map((c) => c.textContent.replace(/\s+/g, ' ').trim()), [...g.querySelectorAll('.chips > *')].map((c) => c.tagName + '.' + c.className).filter((x, i, a) => a.indexOf(x) === i), g.className.trim()]));
@@ -1099,6 +1099,66 @@ export async function adminAlignTests() {
       await waitDialogs(page, seen, n0 + 1);
       ok(seen.length === n0 + 1 && /점수 \d+팀/.test(seen[n0].msg), `[느린 점수] 확인 문구는 점수 팀 수를 지금 것으로 보여 줌(취소함): ${(seen[n0] || {}).msg}`);
       await page.close();
+    }
+
+    // ── 23. 소고기 미역국(miyeok)을 뺌(2026-11-30): 서버 함수 셋이 miyeok 을 거절 · 관리자 화면·참가자 화면 어디에도 안 보임 ──
+    {
+      await fill();
+      // (가) 서버(실제 시계 = 마감 뒤): 값 검사가 마감 검사보다 앞이라 choose_menu 는 마감 뒤에도 "메뉴를 다시 골라 주세요"
+      const rpc = async (fn, args) => { const r = await fetch(`${server.url}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(args) }); const t = await r.text(); return { status: r.status, msg: (t && JSON.parse(t).message) || '' }; };
+      const menuOf = async (id) => (await db.query('select menu from public.people where id = $1', [id])).rows[0].menu;
+      const WRONG = '보낸 내용이 올바르지 않아요. 새로고침한 뒤 다시 해 주세요.';
+      let r = await rpc('choose_menu', { p_dept: '시험개발부', p_name: '견본버', p_menu: 'miyeok' });
+      eq([r.status, r.msg], [400, '메뉴를 다시 골라 주세요.'], '[miyeok 뺌·서버] choose_menu(miyeok)는 거절("메뉴를 다시 골라 주세요")');
+      r = await rpc('admin_assign', { p_code: ADMIN_CODE, p_what: 'menu', p_rows: [{ id: 20, value: 'miyeok' }] });
+      eq([r.status, r.msg], [400, WRONG], '[miyeok 뺌·서버] admin_assign(menu, miyeok)는 거절');
+      r = await rpc('admin_update', { p_code: ADMIN_CODE, p_id: 20, p_row: { dept: '시험개발부', name: '견본버', menu: 'miyeok' } });
+      eq([r.status, r.msg], [400, WRONG], '[miyeok 뺌·서버] admin_update(menu: miyeok)는 거절');
+      eq(await menuOf(20), null, '[miyeok 뺌·서버] 거절된 뒤에도 그 사람의 메뉴는 그대로(안 고름)');
+      eq((await db.query("select count(*)::int as n from public.people where menu = 'miyeok'")).rows[0].n, 0, '[miyeok 뺌·서버] DB 에 miyeok 이 0명');
+      r = await rpc('admin_update', { p_code: ADMIN_CODE, p_id: 20, p_row: { dept: '시험개발부', name: '견본버', menu: 'hwangtae' } });
+      eq([r.status, await menuOf(20)], [204, 'hwangtae'], '[miyeok 뺌·서버] admin_update(menu: hwangtae)는 됨');
+      r = await rpc('admin_update', { p_code: ADMIN_CODE, p_id: 20, p_row: { dept: '시험개발부', name: '견본버', menu: '' } });
+      eq([r.status, await menuOf(20)], [204, null], '[miyeok 뺌·서버] admin_update(menu: "")는 안 고름으로 되돌림');
+      await db.query("update public.people set menu = 'ugeoji' where id = 20");
+      r = await rpc('admin_update', { p_code: ADMIN_CODE, p_id: 20, p_row: { dept: '시험개발부', name: '견본버', title: '시험직급' } });
+      eq([r.status, await menuOf(20), (await db.query('select title from public.people where id = 20')).rows[0].title], [204, 'ugeoji', '시험직급'], '[miyeok 뺌·서버] menu 키가 없는 admin_update 는 지금처럼 됨(직급만 바뀌고 메뉴는 그대로)');
+
+      // (나) 관리자 화면: 아침 메뉴 칸 묶음은 메뉴 2개 + 아직 안 고른 사람, 고르는 칸은 안 고름·우거지·황태뿐, 어디에도 "미역" 없음
+      await fill();
+      const { page } = await openBoard();
+      await openCard(page, 'menuCard');
+      await page.locator('#menuMove').check();
+      eq(await page.locator('#menus .menu-group > p').allInnerTexts().then((a) => a.map(norm)), ['우거지 해장국 6명', '버섯 황태 해장국 6명', '아직 안 고른 사람 17명'], '[miyeok 뺌·관리자] 아침 메뉴 칸 묶음: 메뉴 2개 + 아직 안 고른 사람');
+      eq(await page.locator('#menus select.seat').first().locator('option').allInnerTexts(), ['안 고름', '우거지 해장국', '버섯 황태 해장국'], '[miyeok 뺌·관리자] 직접 고치기 선택지: 안 고름·우거지 해장국·버섯 황태 해장국');
+      eq(await page.locator('#menus select.seat').evaluateAll((els) => [...new Set(els.flatMap((s) => [...s.options].map((o) => o.value)))]), ['', 'ugeoji', 'hwangtae'], '[miyeok 뺌·관리자] 모든 고르는 칸의 값은 안 고름·ugeoji·hwangtae 뿐');
+      ok(!/미역/.test(await body(page)), '[miyeok 뺌·관리자] 관리자 페이지 글에 "미역"이 없음');
+      eq(await page.locator('#facets .facet[aria-label="아침 메뉴"]').evaluate((e) => e.textContent.replace(/\s+/g, ' ')).then((t) => /미역/.test(t)), false, '[miyeok 뺌·관리자] 분류 단추에 소고기 미역국이 없음');
+      await page.close();
+
+      // (다) 참가자 화면(마감 전 시계 고정): 아침 고르기의 음식 카드 2개, "미역" 글자 없음, 미역국 사진 요청 없음
+      const pctx = await env.browser.newContext({ viewport: { width: 390, height: 900 }, locale: 'ko-KR' });
+      const pg = await guardNetwork(pctx, server.url);
+      const idx = await pctx.newPage();
+      idx.on('pageerror', (e) => errors.push(e.message));
+      const reqs = [];
+      idx.on('request', (q) => reqs.push(q.url()));
+      await idx.clock.setFixedTime(new Date(T_BEFORE));
+      await idx.goto(`${server.url}/index.html`);
+      await idx.locator('#dept option', { hasText: '시험개발부' }).waitFor({ state: 'attached', timeout: 10000 });
+      await idx.locator('#dept').selectOption({ label: '시험개발부' });
+      await idx.locator('#name').fill('견본버');
+      await idx.locator('#loginBtn').click();
+      await idx.locator('#goMenu').waitFor({ state: 'visible', timeout: 10000 });
+      await idx.locator('#goMenu').click();
+      await idx.locator('#dishes .dish').first().waitFor({ state: 'visible', timeout: 10000 });
+      eq(await idx.locator('#dishes .dish').count(), 2, '[miyeok 뺌·참가자] 아침 고르기의 음식 카드는 2개');
+      eq(await idx.locator('#dishes .dish-name').allInnerTexts().then((a) => a.map(norm)), ['우거지 해장국', '버섯 황태 해장국'], '[miyeok 뺌·참가자] 카드 이름: 우거지 해장국·버섯 황태 해장국');
+      eq(await idx.locator('#dishes input[name="menu"]').evaluateAll((els) => els.map((e) => e.value)), ['ugeoji', 'hwangtae'], '[miyeok 뺌·참가자] 카드의 값: ugeoji·hwangtae');
+      ok(!/미역/.test(await body(idx)), '[miyeok 뺌·참가자] 참가자 화면 글에 "미역"이 없음');
+      ok(!reqs.some((u) => /miyeok/.test(u)), '[miyeok 뺌·참가자] 미역국 사진(menu_miyeok_*)을 불러오지 않음');
+      pg.assertClean();
+      await pctx.close();
     }
 
     eq(errors, [], '페이지 오류 없음');

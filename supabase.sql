@@ -41,7 +41,8 @@ alter table public.people
   add column if not exists is_exec boolean
     generated always as (coalesce(title ~ '(대표|이사|고문|상무|전무|사장|회장)', false)) stored;
 -- 조식 메뉴(12월 18일 금요일 아침). 고르기 전에는 비어 있고, 참가자가 마감(choices_closed()) 전까지 고르고 바꿀 수 있다.
--- 'ugeoji' = 우거지 해장국, 'miyeok' = 소고기 미역국, 'hwangtae' = 버섯 황태 해장국
+-- 'ugeoji' = 우거지 해장국, 'hwangtae' = 버섯 황태 해장국
+-- (소고기 미역국 'miyeok' 은 2026-11-30 에 뺐다. 아래 check 조건에는 'miyeok' 이 남아 있지만(이미 만든 표의 조건은 그대로 둠), choose_menu·admin_assign·admin_update 는 더 받지 않는다)
 alter table public.people
   add column if not exists menu text check (menu in ('ugeoji', 'miyeok', 'hwangtae'));
 -- 객실: 남자 방 'm1'~'m5', 여자 방 'f1'·'f2'. 참가자가 직접 뽑고(pick_room), 자기 방과 같은 방 사람을 볼 수 있다. 진행자도 고칠 수 있다.
@@ -196,7 +197,7 @@ begin
   if char_length(p_dept) > 100 or char_length(p_name) > 100 then
     raise exception '명단에 없는 부서·이름이에요.';
   end if;
-  if p_menu is null or p_menu not in ('ugeoji', 'miyeok', 'hwangtae') then
+  if p_menu is null or p_menu not in ('ugeoji', 'hwangtae') then
     raise exception '메뉴를 다시 골라 주세요.';
   end if;
   if choices_closed() then
@@ -713,6 +714,7 @@ end $$;
 -- 사람 정보 고치기: p_row = {"dept": "영상사업부", "name": "홍길동", "title": "대리", "gender": "남"}
 -- 부서·이름은 비울 수 없고, 같은 부서에 같은 이름이 이미 있으면 막는다. 이미 뽑은 팀은 그대로 둔다.
 -- "menu" 가 들어 있으면 조식 메뉴도 고친다("" 이면 안 고른 상태로 되돌려 그 사람이 다시 고르게 함). 없으면 그대로 둔다.
+-- "menu" 는 ugeoji·hwangtae 또는 ""(비움)만 받는다(소고기 미역국 miyeok 은 2026-11-30 에 뺌). 그 밖의 값은 admin_assign 과 같은 문구로 거절한다.
 create or replace function public.admin_update(p_code text, p_id bigint, p_row jsonb) returns void
 language plpgsql security definer set search_path = public as $$
 declare
@@ -720,6 +722,9 @@ declare
   v_name text := norm_name(p_row->>'name');
 begin
   perform check_admin(p_code);
+  if p_row ? 'menu' and coalesce(p_row->>'menu', '') <> '' and p_row->>'menu' not in ('ugeoji', 'hwangtae') then
+    raise exception '보낸 내용이 올바르지 않아요. 새로고침한 뒤 다시 해 주세요.';
+  end if;
   if v_dept = '' or v_name = '' then
     raise exception '부서와 이름은 비울 수 없어요.';
   end if;
@@ -766,7 +771,7 @@ begin
   where team is not null or menu is not null;
 end $$;
 
--- 객실·자유시간·조식·점심을 사람마다 넣기: p_what = 'room' 또는 'activity' 또는 'menu'(ugeoji·miyeok·hwangtae) 또는 'lunch'(plain·spicy). 진행자는 참가자 마감(choices_closed()) 뒤에도 쓸 수 있다. p_rows = [{"id": 3, "value": "m1"}, ...] ("" 이면 비움).
+-- 객실·자유시간·조식·점심을 사람마다 넣기: p_what = 'room' 또는 'activity' 또는 'menu'(ugeoji·hwangtae) 또는 'lunch'(plain·spicy). 진행자는 참가자 마감(choices_closed()) 뒤에도 쓸 수 있다. p_rows = [{"id": 3, "value": "m1"}, ...] ("" 이면 비움).
 -- 목록에 없는 사람은 그대로 둔다. 바뀐 사람 수를 돌려준다.
 create or replace function public.admin_assign(p_code text, p_what text, p_rows jsonb) returns int
 language plpgsql security definer set search_path = public as $$
@@ -785,7 +790,7 @@ begin
        or (coalesce(r->>'value', '') <> ''
            and not (r->>'value' = any (case when p_what = 'room'
                       then array['m1', 'm2', 'm3', 'm4', 'm5', 'f1', 'f2']
-                      when p_what = 'menu' then array['ugeoji', 'miyeok', 'hwangtae']
+                      when p_what = 'menu' then array['ugeoji', 'hwangtae']
                       when p_what = 'lunch' then array['plain', 'spicy']
                       else array['ski', 'rest'] end)))) then
     raise exception '보낸 내용이 올바르지 않아요. 새로고침한 뒤 다시 해 주세요.';
