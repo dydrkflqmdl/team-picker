@@ -390,9 +390,9 @@ closed_on
 has "마감 뒤에도 choose_menu(miyeok) 는 값 검사 문구로 거절(값 검사가 마감 검사보다 앞)" "메뉴를 다시 골라 주세요" "$(anon "select choose_menu('D1', 'M02', 'miyeok')")"
 has "마감 뒤에도 admin_assign(menu, miyeok) 거절" "보낸 내용이 올바르지 않아요" "$(anon "select admin_assign('$CODE', 'menu', '[{\"id\": $PID, \"value\": \"miyeok\"}]')")"
 has "마감 뒤에도 admin_update(menu: miyeok) 거절" "보낸 내용이 올바르지 않아요" "$(anon "select admin_update('$CODE', $PID, '{\"dept\": \"D1\", \"name\": \"M02\", \"menu\": \"miyeok\"}')")"
+eq "마감 뒤 거절 세 경로를 거친 직후에도 DB 에 miyeok 0명(덮어쓰기 전에 확인)" "0" "$(sql "select count(*) from people where menu = 'miyeok'")"
 eq "마감 뒤에도 진행자 admin_update(menu: hwangtae) 됨" "hwangtae" "$(anon "select admin_update('$CODE', $PID, '{\"dept\": \"D1\", \"name\": \"M02\", \"menu\": \"hwangtae\"}')" >/dev/null; sql "select menu from people where name = 'M02'")"
 closed_off
-eq "miyeok 이 어느 경로로도 안 들어감(DB 에 miyeok 0명)" "0" "$(sql "select count(*) from people where menu = 'miyeok'")"
 
 # ── 동시에 부를 때 ─────────────────────────────────────────
 # 출발선: postgres 세션 하나가 t.gate 를 잠근 채, n 개 세션이 모두 그 표를 기다릴 때까지 기다렸다가 푼다 → 한꺼번에 출발(car_db_test.sh 와 같은 방식)
