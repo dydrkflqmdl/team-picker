@@ -353,7 +353,7 @@ sql "$PRE_CAR" >/dev/null
 closed_on
 eq "마감 뒤: choices_closed() = t" "t" "$(sql "select choices_closed()")"
 has "참가자 pick_car 는 마감 거절" "탑승 차량 뽑기는 11월 25일(수) 15시에 마감됐어요" "$(anon "select pick_car('D1', 'M02')")"
-has "참가자 choose_menu 도 마감 거절" "까지만 고르고 바꿀 수 있어요" "$(anon "select choose_menu('D1', 'M02', 'miyeok')")"
+has "참가자 choose_menu 도 마감 거절" "까지만 고르고 바꿀 수 있어요" "$(anon "select choose_menu('D1', 'M02', 'hwangtae')")"
 eq "진행자 차량 안 뽑은 사람만: 정한 26" "0/26/M20:driver" "$(SHUF car fill)"
 eq "진행자 차량 전부 새로" "29/29/M20:driver" "$(SHUF car all)"
 eq "마감 뒤에도 정원 안 넘음" "0" "$(sql "select t.overfull()")"
@@ -363,6 +363,36 @@ eq "진행자 아침 메뉴 비우기(오류 없음)" "" "$(anon "select admin_c
 eq "마감 뒤에도 메뉴가 비워짐" "0" "$(sql "select count(*) from people where menu is not null")"
 closed_off
 eq "마감 전으로 되돌림" "f" "$(sql "select choices_closed()")"
+
+# ── 소고기 미역국(miyeok)을 뺀 아침 메뉴 값 검사(2026-11-30) ───────────
+# 표의 check 조건에는 'miyeok' 이 남아 있지만 함수 세 개(choose_menu·admin_assign·admin_update)가 더는 받지 않는다.
+title "아침 메뉴 값: miyeok 은 거절, ugeoji·hwangtae·비움은 됨(마감 전·후)"
+sql "select t.seed29(true)" >/dev/null
+closed_off
+PID=$(sql "select id from people where name = 'M02'")
+has "마감 전 choose_menu(miyeok) 거절" "메뉴를 다시 골라 주세요" "$(anon "select choose_menu('D1', 'M02', 'miyeok')")"
+eq "거절된 뒤에도 메뉴는 그대로(seed29 의 M02 = ugeoji)" "ugeoji" "$(sql "select menu from people where name = 'M02'")"
+eq "choose_menu(hwangtae) 됨" "hwangtae" "$(anon "select choose_menu('D1', 'M02', 'hwangtae')")"
+eq "choose_menu(ugeoji) 됨" "ugeoji" "$(anon "select choose_menu('D1', 'M02', 'ugeoji')")"
+has "admin_assign(menu, miyeok) 거절" "보낸 내용이 올바르지 않아요" "$(anon "select admin_assign('$CODE', 'menu', '[{\"id\": $PID, \"value\": \"miyeok\"}]')")"
+has "admin_update(menu: miyeok) 거절" "보낸 내용이 올바르지 않아요" "$(anon "select admin_update('$CODE', $PID, '{\"dept\": \"D1\", \"name\": \"M02\", \"menu\": \"miyeok\"}')")"
+eq "거절된 뒤에도 메뉴는 그대로(ugeoji)" "ugeoji" "$(sql "select menu from people where name = 'M02'")"
+eq "admin_assign(menu, hwangtae) 됨(1명)" "1" "$(anon "select admin_assign('$CODE', 'menu', '[{\"id\": $PID, \"value\": \"hwangtae\"}]')")"
+eq "admin_update(menu: ugeoji) 됨" "ugeoji" "$(anon "select admin_update('$CODE', $PID, '{\"dept\": \"D1\", \"name\": \"M02\", \"menu\": \"ugeoji\"}')" >/dev/null; sql "select menu from people where name = 'M02'")"
+anon "select admin_update('$CODE', $PID, '{\"dept\": \"D1\", \"name\": \"M02\", \"menu\": \"hwangtae\"}')" >/dev/null
+eq "admin_update(menu: hwangtae) 됨" "hwangtae" "$(sql "select menu from people where name = 'M02'")"
+anon "select admin_update('$CODE', $PID, '{\"dept\": \"D1\", \"name\": \"M02\", \"menu\": \"\"}')" >/dev/null
+eq "admin_update(menu: \"\") 는 안 고름으로 되돌림" "null" "$(sql "select coalesce(menu, 'null') from people where name = 'M02'")"
+sql "update people set menu = 'ugeoji' where name = 'M02'" >/dev/null
+anon "select admin_update('$CODE', $PID, '{\"dept\": \"D1\", \"name\": \"M02\", \"title\": \"부장\"}')" >/dev/null
+eq "admin_update 에 menu 키가 없으면 메뉴를 그대로 둠(직급만 바뀜)" "ugeoji|부장" "$(sql "select menu || '|' || title from people where name = 'M02'")"
+closed_on
+has "마감 뒤에도 choose_menu(miyeok) 는 값 검사 문구로 거절(값 검사가 마감 검사보다 앞)" "메뉴를 다시 골라 주세요" "$(anon "select choose_menu('D1', 'M02', 'miyeok')")"
+has "마감 뒤에도 admin_assign(menu, miyeok) 거절" "보낸 내용이 올바르지 않아요" "$(anon "select admin_assign('$CODE', 'menu', '[{\"id\": $PID, \"value\": \"miyeok\"}]')")"
+has "마감 뒤에도 admin_update(menu: miyeok) 거절" "보낸 내용이 올바르지 않아요" "$(anon "select admin_update('$CODE', $PID, '{\"dept\": \"D1\", \"name\": \"M02\", \"menu\": \"miyeok\"}')")"
+eq "마감 뒤에도 진행자 admin_update(menu: hwangtae) 됨" "hwangtae" "$(anon "select admin_update('$CODE', $PID, '{\"dept\": \"D1\", \"name\": \"M02\", \"menu\": \"hwangtae\"}')" >/dev/null; sql "select menu from people where name = 'M02'")"
+closed_off
+eq "miyeok 이 어느 경로로도 안 들어감(DB 에 miyeok 0명)" "0" "$(sql "select count(*) from people where menu = 'miyeok'")"
 
 # ── 동시에 부를 때 ─────────────────────────────────────────
 # 출발선: postgres 세션 하나가 t.gate 를 잠근 채, n 개 세션이 모두 그 표를 기다릴 때까지 기다렸다가 푼다 → 한꺼번에 출발(car_db_test.sh 와 같은 방식)
@@ -535,11 +565,11 @@ gate_hold 31 || exit 1
 worker "mc-s1" "admin_shuffle('$CODE', 'car', 'all')->>'assigned'" &
 worker "mc-s2" "admin_shuffle('$CODE', 'team', 'all')->>'assigned'" &
 for id in $(sql "select id from people where gender is not null order by id"); do
-  worker "mc-p$id" "choose_menu($(dn $id), (array['ugeoji','miyeok','hwangtae'])[1 + $id % 3])" &
+  worker "mc-p$id" "choose_menu($(dn $id), (array['ugeoji','hwangtae'])[1 + $id % 2])" &
 done
 wait
 eq "오류 없음" "" "$(errs "mc-")"
-eq "고른 29명의 메뉴가 모두 DB 에 있음" "29" "$(sql "select count(*) from people where gender is not null and menu = (array['ugeoji','miyeok','hwangtae'])[1 + id % 3]")"
+eq "고른 29명의 메뉴가 모두 DB 에 있음" "29" "$(sql "select count(*) from people where gender is not null and menu = (array['ugeoji','hwangtae'])[1 + id % 2]")"
 eq "차량 29명·팀 30명 정해짐" "29/30" "$(sql "select count(*) from people where car is not null")/$(sql "select count(*) from people where team is not null")"
 
 # ── 시험용 choices_closed() 되돌리기 ───────────────────────

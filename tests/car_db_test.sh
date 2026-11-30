@@ -681,12 +681,12 @@ eq "pick_room() 여자 방" "ok" "$(oneof "$room2" f1 f2)"
 # 조식·점심·자유시간은 마감(choices_closed(), 11/25 15시) 전까지 고르고 바꿀 수 있고, 마감 뒤에는 서버가 거절한다(main 의 규칙).
 # 시험을 마감 뒤에 돌려도 맞게, 지금 마감인지 보고 기대값을 고른다
 if [ "$(sql "select choices_closed()")" = "f" ]; then
-  eq "choose_menu()" "miyeok" "$(anon "select choose_menu('시험1팀', '김가람', 'miyeok')")"
+  eq "choose_menu()" "hwangtae" "$(anon "select choose_menu('시험1팀', '김가람', 'hwangtae')")"
   eq "choose_menu() 마감 전에는 바꿀 수 있음" "ugeoji" "$(anon "select choose_menu('시험1팀', '김가람', 'ugeoji')")"
   eq "choose_lunch()" "spicy" "$(anon "select choose_lunch('시험1팀', '김가람', 'spicy')")"
   eq "choose_activity()" "ski" "$(anon "select choose_activity('시험1팀', '김가람', 'ski')")"
 else
-  has "choose_menu() 마감 뒤 거절" "까지만 고르고 바꿀 수 있어요" "$(anon "select choose_menu('시험1팀', '김가람', 'miyeok')")"
+  has "choose_menu() 마감 뒤 거절" "까지만 고르고 바꿀 수 있어요" "$(anon "select choose_menu('시험1팀', '김가람', 'hwangtae')")"
   sql "update people set menu = 'ugeoji', lunch = 'spicy', activity = 'ski' where name = '김가람'" >/dev/null
 fi
 car=$(anon "select pick_car('시험1팀', '김가람')")

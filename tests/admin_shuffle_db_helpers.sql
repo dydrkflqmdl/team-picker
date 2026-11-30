@@ -9,7 +9,7 @@ begin
   delete from public.people;
   insert into public.people (dept, name, title, gender, menu, lunch, activity)
   select d, nm, case when i % 7 = 0 then '이사' else '사원' end, g,
-         (array['ugeoji', 'miyeok', 'hwangtae'])[1 + i % 3], (array['plain', 'spicy'])[1 + i % 2], (array['ski', 'rest'])[1 + (i / 2) % 2]
+         (array['ugeoji', 'hwangtae'])[1 + i % 2], (array['plain', 'spicy'])[1 + i % 2], (array['ski', 'rest'])[1 + (i / 2) % 2]
   from (values
    (1,'D1','M01','남'),(2,'D1','M02','남'),(3,'D1','M03','남'),(4,'D1','M04','남'),(5,'D1','M05','남'),(6,'D1','F01','여'),(7,'D1','F02','여'),(8,'D1','F03','여'),
    (9,'D2','M06','남'),(10,'D2','M07','남'),(11,'D2','M08','남'),(12,'D2','M09','남'),(13,'D2','F04','여'),(14,'D2','F05','여'),
@@ -19,7 +19,7 @@ begin
    (27,'D6','M18','남'),(28,'D6','M19','남'),(29,'D6','M20','남')) v(i, d, nm, g)
   order by i;
   if p_unsexed then
-    insert into public.people (dept, name, title, gender, menu) values ('D3', 'X01', '사원', null, 'miyeok');
+    insert into public.people (dept, name, title, gender, menu) values ('D3', 'X01', '사원', null, 'hwangtae');
   end if;
   update public.config set value = '[{"id": "car1", "name": "1호차", "label": ""}, {"id": "car2", "name": "2호차", "label": ""}]' where key = 'cars';
   truncate public.people_log;

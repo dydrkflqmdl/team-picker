@@ -35,7 +35,7 @@ export async function applyPicked(c) {
     update public.people set
       team = (array['red','blue','yellow','green'])[1 + (id - 1) % 4], picked_at = now() - (13 - id) * interval '1 minute'
     where id <= 12;
-    update public.people set menu = (array['ugeoji','miyeok','hwangtae'])[1 + id % 3] where id <= 12;
+    update public.people set menu = (array['ugeoji','hwangtae'])[1 + id % 2] where id <= 12;
     update public.people set lunch = (array['plain','spicy'])[1 + id % 2] where id <= 8;
     update public.people set activity = (array['ski','rest'])[1 + id % 2] where id <= 6;
     update public.people set room = case when gender = '남' then (array['m1','m2','m3','m4','m5'])[1 + id % 5]
