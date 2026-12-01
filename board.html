@@ -6,10 +6,11 @@
   <title>관리자 페이지</title>
   <meta name="robots" content="noindex" />
   <meta name="color-scheme" content="light dark" />
-  <link rel="stylesheet" href="style.css?v=5" /><!-- style.css 를 고치면 v 숫자를 올린다 -->
+  <link rel="stylesheet" href="style.css?v=6" /><!-- style.css 를 고치면 v 숫자를 올린다 -->
+  <link rel="stylesheet" href="visit.css?v=4" /><!-- 사전 답사 칸(visit.js). visit.css·visit.js 를 고치면 v 숫자를 올린다 -->
   <script src="supabase.js?v=2.117.3" integrity="sha384-BWcjm9OdFth9TbhCxZPdm+gAOUMAzQy9nmTs12ioXdCcbVnJaPMn+fMUoQCLt60R"></script>
   <!-- common.js 를 고치면 v 숫자를 올린다(브라우저에 남아 있는 예전 common.js 를 새 화면이 쓰지 않게) -->
-  <script src="common.js?v=14"></script>
+  <script src="common.js?v=15"></script>
   <style>
     /* ── 공통 모양 ──
        글자 크기 단계: 칸 제목 16 · 칸 안 작은 제목 14 · 본문 15 · 안내 13 · 꼬리표 12
@@ -332,7 +333,7 @@
          열어 둔 칸은 이 브라우저에 기억함(아래 스크립트의 OPEN_KEY). 처음에는 한눈에 보기만 펴 둠.
          칸 순서: 한눈에 보기(한 사람씩 전체를 훑음) → 참가자 메인과 같은 순서(일정표 → 탑승 차량 → 아침 메뉴 → 점심 → 자유시간)
          → 현장에서 발표용 화면으로 뽑는 것(객실표 → 팀 — 요약 타일·한눈에 보기 열·분류 단추·엑셀 열의 "방·팀" 순서와 같음)
-         → 팀 점수(팀 바로 다음: 점수는 팀마다 주므로) → 관리용(명단 관리 → 초기화). 프로젝터 보기에서는 팀 칸이 맨 위(CSS order) -->
+         → 팀 점수(팀 바로 다음: 점수는 팀마다 주므로) → 사전 답사(12/8 현장 답사 체크리스트 — 워크숍 참가 데이터가 아니라 초기화와 무관) → 관리용(명단 관리 → 초기화). 프로젝터 보기에서는 팀 칸이 맨 위(CSS order) -->
     <!-- 요약 타일(칸이 아님 — 늘 보임). 내용은 renderGlance 가 채움 -->
     <div class="glance-sum admin-only" id="glanceSum" aria-live="polite"></div>
     <!-- 한눈에 보기: 한 사람의 차량·아침 메뉴·점심·자유시간·방·팀을 한 줄로(진행자 화면에만 있음). 내용은 아래 스크립트의 renderGlance 가 채움.
@@ -503,6 +504,59 @@
       <p class="msg" id="scoreMsg" role="status"></p>
     </details>
 
+    <!-- 사전 답사(12/8 오크밸리 현장 답사): 담당자들이 휴대폰으로 체크하고 현장에서 항목을 더하는 체크리스트(진행자 화면에만 있음). 워크숍 참가 데이터가 아니라서 초기화·한눈에 보기·엑셀과 무관.
+         board.html 의 5초 새로고침과 따로, 칸이 열려 있고 화면이 보이는 동안 20초마다 스스로 다시 읽음. 기능은 visit.js, 모양은 visit.css -->
+    <details class="card admin-only" id="visitCard">
+      <summary><span class="sum-t">사전 답사</span> <small class="sum-n" id="visitCount"></small></summary>
+      <p class="error" id="visitErr" role="alert"></p>
+      <div class="visit-title">
+        <p class="visit-title-text" id="visitTitle"></p>
+        <button class="sm" id="visitTitleEdit" type="button">제목 고치기</button>
+      </div>
+      <form class="visit-title-form" id="visitTitleForm" hidden>
+        <label for="visitTitleInput">답사 제목 (날짜·장소·참석자)</label>
+        <input id="visitTitleInput" maxlength="300" autocomplete="off" enterkeyhint="done" />
+        <div class="row">
+          <button class="primary" type="submit" id="visitTitleSave">저장</button>
+          <button type="button" id="visitTitleCancel">취소</button>
+        </div>
+      </form>
+      <div class="visit-prog" id="visitProg">
+        <p class="visit-prog-text" id="visitProgText"></p>
+        <div class="visit-bar" id="visitBarBox" role="progressbar" aria-label="사전 답사 전체 진행률" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="visitBar"></span></div>
+      </div>
+      <div id="visitList" aria-label="사전 답사 체크리스트"></div>
+      <datalist id="visitZoneList"></datalist>
+      <form class="visit-add" id="visitAdd" novalidate>
+        <h3 class="subhead">항목 추가</h3>
+        <label for="visitAddZone">구역
+          <select id="visitAddZone"></select>
+        </label>
+        <label for="visitAddZoneNew" id="visitAddZoneNewBox" hidden>새 구역 이름
+          <input id="visitAddZoneNew" maxlength="40" autocomplete="off" enterkeyhint="next" />
+        </label>
+        <label for="visitAddTask">확인 항목 (꼭 적어요)
+          <input id="visitAddTask" maxlength="300" autocomplete="off" enterkeyhint="next" />
+        </label>
+        <div class="visit-add-two">
+          <label for="visitAddOwner">담당 (선택)
+            <input id="visitAddOwner" maxlength="60" autocomplete="off" enterkeyhint="next" />
+          </label>
+          <label for="visitAddMemo">결과·메모 (선택)
+            <input id="visitAddMemo" maxlength="1000" autocomplete="off" enterkeyhint="done" />
+          </label>
+        </div>
+        <p class="error" id="visitAddMsg" role="alert"></p>
+        <button class="primary" type="submit" id="visitAddBtn">추가</button>
+      </form>
+      <div class="row tools2">
+        <button class="sm" id="visitReload" type="button">지금 새로 읽기</button>
+        <span class="msg" id="visitRead" role="status"></span>
+        <button class="sm danger push" id="visitUncheck" type="button">체크 모두 해제</button>
+      </div>
+      <p class="msg" id="visitMsg" role="status"></p>
+    </details>
+
     <details class="card admin-only" id="admin">
       <summary><span class="sum-t">명단 관리</span> <small class="sum-n" id="totalCount"></small></summary>
 
@@ -559,6 +613,7 @@
       <summary><span class="sum-t">초기화</span> <small class="sum-n" id="resetCount"></small></summary>
       <div class="danger-zone reset-zone">
         <p>명단·일정표·차량 목록(운전자 지정 포함)은 그대로 남아요. 누르면 지워질 인원을 한 번 확인한 뒤 바로 지워요. 되돌릴 수 없어요. 팀·방·탑승 차량을 자동으로 정하는 <b>자동 섞기</b>는 각 칸(팀·객실표·탑승 차량) 아래 도구 줄에 있어요.</p>
+        <p>사전 답사 항목은 전체 초기화로 지워지지 않아요(체크도 그대로예요) — 체크만 풀려면 사전 답사 칸의 '체크 모두 해제'를 쓰세요.</p>
         <div class="row">
           <button class="danger" id="resetEvery" type="button">전체 초기화</button>
         </div>
@@ -2199,5 +2254,6 @@ Day 3 · 12/19(토) — 함께 만드는 내년
   });
 </script>
 <script src="car-board.js?v=10"></script>
+<script src="visit.js?v=4"></script><!-- 사전 답사 칸. board.html 의 스크립트(code · rpc · $ · refresh)를 쓰므로 그 다음에 -->
 </body>
 </html>

@@ -1,0 +1,125 @@
+/* 관리자 페이지(board.html)의 "사전 답사" 칸(visit.js). 색·글자 크기·단추는 style.css·board.html 의 것을 그대로 쓰고, 여기서는 체크리스트 줄만 더 꾸밈.
+   휴대폰(폭 360px~)에서 손가락으로 누르기 좋게: 단추·체크 누르는 자리 44px 이상, 입력 글자 16px 이상, 가로로 넘치지 않음.
+   visit.css 를 고치면 board.html 의 visit.css?v= 숫자를 올린다 */
+
+#visitCard [hidden] { display: none !important; } /* label·form 처럼 display 를 따로 정한 것에도 hidden 이 먹게 */
+#visitCard button { min-height: 44px; }
+#visitCard button.sm { padding: 8px 14px; font-size: 14px; }
+
+/* 오류: 화면을 내려도 위에 붙어 있음(아래쪽 목록에서 체크하다 실패해도 보이게). 누르면 닫힘 */
+#visitErr:not(:empty) { position: sticky; top: 8px; z-index: 5; margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; cursor: pointer;
+                        background: var(--card); border: 1px solid var(--danger); box-shadow: 0 4px 16px rgb(0 0 0 / .12); }
+
+/* 제목(날짜·장소·참석자) */
+.visit-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 14px; }
+.visit-title-text { flex: 1 1 220px; min-width: 0; margin: 0; font-size: 15px; font-weight: 700; line-height: 1.5; }
+.visit-title-text.empty { color: var(--muted); font-weight: 400; }
+.visit-title-form { margin: 0 0 14px; }
+.visit-title-form label { margin: 0 0 4px; }
+
+/* 진행률 */
+.visit-prog { margin: 0 0 16px; }
+.visit-prog-text { margin: 0 0 6px; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.visit-bar, .visit-zone-bar { display: block; overflow: hidden; border-radius: 999px; background: var(--chip); }
+.visit-bar { height: 10px; }
+.visit-bar > span, .visit-zone-bar > span { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--accent); transition: width .2s; }
+.visit-bar.full > span, .visit-zone-bar.full > span { background: var(--green); }
+.visit-empty { margin: 0 0 14px; padding: 14px; border: 1px dashed var(--line); border-radius: 12px; color: var(--muted); font-size: 14px; }
+
+/* 구역: 제목 줄(구역 이름 · n / m · 작은 막대)을 누르면 접고 펴짐 */
+.visit-zone { margin: 0 0 14px; border: 1px solid var(--line); border-radius: 12px; }
+.visit-zone > summary { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 44px; padding: 8px 36px 8px 14px; border-radius: 11px;
+                        list-style: none; cursor: pointer; -webkit-tap-highlight-color: transparent;
+                        background: var(--chip); background: color-mix(in srgb, var(--accent) 10%, var(--card)); }
+.visit-zone[open] > summary { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.visit-zone > summary::-webkit-details-marker { display: none; }
+.visit-zone > summary::after { content: ''; position: absolute; right: 14px; top: 50%; width: 8px; height: 8px; margin-top: -6px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .15s; }
+.visit-zone:not([open]) > summary::after { margin-top: -4px; transform: rotate(-45deg); }
+.visit-zone-name { flex: 1 1 auto; min-width: 0; font-size: 15px; font-weight: 700; line-height: 1.4; }
+.visit-zone-n { flex: none; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.visit-zone-bar { flex: 1 1 100%; height: 5px; background: var(--card); }
+
+/* 항목 한 줄: 좁으면 세로로(체크·문구 / 담당 / 결과·메모 / 단추), 넓으면 가로로 */
+.visit-items { margin: 0; padding: 0; list-style: none; }
+.visit-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 2px 10px 6px; border-top: 1px solid var(--line); }
+.visit-item:first-child { border-top: 0; }
+.visit-item > * { min-width: 0; }
+.visit-check { display: flex; align-items: center; gap: 4px; min-height: 44px; margin: 0; color: var(--text); font-size: 15px; line-height: 1.4; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.visit-task { flex: 1 1 auto; min-width: 0; padding: 6px 0; }
+.visit-item.done .visit-task { color: var(--muted); text-decoration: line-through; }
+/* 체크 상자: 누르는 자리는 44x44, 눈에 보이는 상자는 26x26(투명한 테두리 9px 가 누르는 자리를 넓힘) */
+#visitCard .visit-check input { -webkit-appearance: none; appearance: none; flex: none; display: block; width: 44px; height: 44px; margin: 0; padding: 0;
+  border: 9px solid transparent; border-radius: 16px; background: var(--bg) padding-box; box-shadow: inset 0 0 0 2px var(--muted); cursor: pointer; }
+#visitCard .visit-check input:checked { background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M3.5 9.5l3.6 3.6 7.4-8' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 18px 18px no-repeat padding-box;
+  box-shadow: inset 0 0 0 2px var(--accent); }
+@media (prefers-color-scheme: dark) {
+  #visitCard .visit-check input:checked { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M3.5 9.5l3.6 3.6 7.4-8' fill='none' stroke='%230e0f13' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+}
+#visitCard .visit-check input:focus-visible { outline: 3px solid var(--accent); outline-offset: -2px; }
+
+.visit-f { display: block; margin: 0; font-size: 13px; color: var(--muted); }
+.visit-fh { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; min-height: 18px; }
+.visit-fs { font-size: 13px; font-weight: 600; }
+.visit-fs.err { color: var(--danger); }
+.visit-f input, .visit-f textarea { display: block; width: 100%; min-height: 44px; margin: 2px 0 0; padding: 8px 10px; font-size: 16px; line-height: 1.4; }
+.visit-f textarea { height: 44px; resize: vertical; overflow: auto; }
+.visit-f input[data-dirty], .visit-f textarea[data-dirty] { border-color: var(--accent); }
+.visit-f input.visit-err, .visit-f textarea.visit-err { border-color: var(--danger); }
+.visit-acts { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 4px; }
+.visit-acts button { flex: 1 1 auto; }
+
+/* 고치기(구역·확인 항목 문구) */
+.visit-edit { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.visit-edit label { margin: 0 0 10px; }
+.visit-edit .row button { flex: 1 1 auto; }
+.visit-edit .error { margin: 0 0 10px; }
+
+/* 항목 추가 */
+.visit-add { margin-top: 18px; padding-top: 14px; border-top: 1px dashed var(--line); }
+.visit-add .subhead { margin-top: 0; }
+.visit-add label { margin: 0 0 10px; }
+.visit-add select { min-height: 44px; }
+.visit-add input { min-height: 44px; }
+.visit-add-two { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 10px; }
+.visit-add-two > * { min-width: 0; }
+.visit-add .error { margin: 0 0 10px; }
+.visit-add button[type="submit"] { width: 100%; }
+
+#visitCard .tools2 .msg { flex: 1 1 140px; min-width: 0; }
+
+/* 휴대폰(폭 760px 미만): 줄은 평소 "체크 + 확인 항목 + 상세 단추"(+ 담당·메모 요약 한 줄)만 보이고, "상세"를 펴면(.open) 담당·결과·메모 입력과 고치기·지우기가 나타남.
+   쓰는 중·저장 전 글·고치기 폼이 열린 줄·지워진 줄은 visit.js 가 .open 을 붙여 접히지 않게 함. 넓은 화면에서는 단추·요약을 숨기고 입력을 늘 보임 */
+.visit-more { align-self: center; min-width: 44px; }
+.visit-sum { grid-column: 1 / -1; margin: 0 0 4px 48px; overflow: hidden; color: var(--muted); font-size: 13px; line-height: 1.4; white-space: nowrap; text-overflow: ellipsis; }
+.visit-sum:empty { display: none; }
+.visit-owner, .visit-memo, .visit-acts, .visit-edit { grid-column: 1 / -1; }
+@media (max-width: 759.98px) {
+  .visit-item:not(.open) > .visit-owner, .visit-item:not(.open) > .visit-memo, .visit-item:not(.open) > .visit-acts { display: none; }
+  .visit-item.open > .visit-sum { display: none; }
+  .visit-item.open { padding-bottom: 12px; }
+}
+/* 폭 480px 이상: 담당·결과·메모를 나란히 */
+@media (min-width: 480px) {
+  .visit-item { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; }
+  .visit-check { grid-column: 1 / 3; }
+  .visit-more { grid-column: 3; }
+  .visit-owner { grid-column: 1; }
+  .visit-memo { grid-column: 2 / -1; }
+  .visit-add-two { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+  .visit-add button[type="submit"] { width: auto; min-width: 140px; }
+  .visit-acts button { flex: 0 0 auto; }
+}
+/* 폭 760px 이상(데스크톱): 한 줄에 체크·문구 | 담당 | 결과·메모 | 단추 */
+@media (min-width: 760px) {
+  .visit-item { grid-template-columns: minmax(0, 1.5fr) minmax(0, .7fr) minmax(0, 1.3fr) auto; gap: 2px 12px; align-items: start; padding: 8px 12px; }
+  .visit-more, .visit-sum { display: none; }
+  .visit-owner, .visit-memo { grid-column: auto; }
+  .visit-check { grid-column: auto; margin-top: 20px; } /* 20px: 입력 칸 위의 작은 이름 줄만큼 내려서 입력 칸과 높이를 맞춤 */
+  .visit-acts { grid-column: auto; margin-top: 20px; padding-top: 0; flex-wrap: nowrap; }
+  .visit-edit { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) { .visit-bar > span, .visit-zone-bar > span, .visit-zone > summary::after { transition: none; } }
+
+/* 다른 사람이 지운 항목(쓰던 글이 있어 바로 지우지 않고 알림만): 저장하지 않는 줄 */
+.visit-item.gone { opacity: .75; }
+.visit-gone-msg { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0 4px; }
