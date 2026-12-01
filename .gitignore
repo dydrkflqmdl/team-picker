@@ -20,3 +20,7 @@ roster*
 *@실사.jpg
 # 원본 워크숍 안내 그림(사이트는 줄인 poster.jpg만 씀)
 2026_*.png
+# 사전 답사 시드(실명이 든 항목) — 저장소 밖에서만 보관
+*seed*.sql
+site_visit_*.tsv
+items.tsv

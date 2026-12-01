@@ -9,6 +9,7 @@
     "test:reset": "node run.mjs reset",
     "test:admin": "node run.mjs admin",
     "test:shuffle": "node run.mjs shuffle",
+    "test:visit": "node run.mjs visit",
     "db:up": "node run.mjs db-up",
     "db:down": "node run.mjs db-down"
   },

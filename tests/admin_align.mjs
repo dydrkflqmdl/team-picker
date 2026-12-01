@@ -21,7 +21,7 @@ const DEADLINE_SPEC = [ // [칸 이름, 안내 id, 방법에 들어 있어야 �
 ];
 const OPEN_KEY = 'team-picker-board-open'; // 관리자 페이지 칸 열림 기억
 // 칸(모두 details.card) 순서: 한눈에 보기 → 참가자 메인 순서(일정·차량·아침·점심·자유시간) → 현장 뽑기(객실표·팀) → 관리용(명단 관리·초기화)
-const CARD_ORDER = ['glanceCard', 'planCard', 'carCard', 'menuCard', 'lunchCard', 'actCard', 'roomCard', 'teamCard', 'scoreCard', 'admin', 'resetCard'];
+const CARD_ORDER = ['glanceCard', 'planCard', 'carCard', 'menuCard', 'lunchCard', 'actCard', 'roomCard', 'teamCard', 'scoreCard', 'visitCard', 'admin', 'resetCard'];
 const CSV_HEAD = ['부서', '이름', '직급', '성별', '구분', '탑승 차량', '아침 메뉴', '점심', '자유시간', '객실', '팀'];
 
 // 확인·입력 상자를 모아 두고 대답함: answer(d) 가 true 면 확인(prompt 는 text), 아니면 취소
@@ -667,7 +667,7 @@ export async function adminAlignTests() {
       await fill();
       const { page } = await openBoard({ width: 390, answer: (d) => (d.type() === 'prompt' ? '삭제' : false) });
       await page.waitForFunction(() => document.querySelector('#facets .facet[aria-label="차량"]'), null, { timeout: 15000 });
-      for (const id of ['glanceCard', 'carCard', 'menuCard', 'lunchCard', 'actCard', 'teamCard', 'scoreCard', 'admin', 'resetCard']) await openCard(page, id);
+      for (const id of ['glanceCard', 'carCard', 'menuCard', 'lunchCard', 'actCard', 'teamCard', 'scoreCard', 'visitCard', 'admin', 'resetCard']) await openCard(page, id);
       await page.waitForTimeout(300);
       // 한눈에 보기 표: 8열이 모두 화면 안에 보이고, 표 칸 안에서도 옆으로 밀 필요가 없음(페이지 전체도 안 넘침)
       const g = await page.evaluate(() => {
