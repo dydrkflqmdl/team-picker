@@ -8,7 +8,7 @@
 //   score [번호...] 발표용 점수판(score.html) 통합 시험(DB 올리기 → 시나리오 → 끄기)
 //   smoke        DB 올리기 → 명단 → 서버 → 브라우저 시험 → 정리(DB 끄기)까지 한 번에
 //   reset        관리자 페이지 초기화 칸 통합 시험(DB 올리기 → 시나리오 → 끄기)
-//   visit [번호...] 관리자 페이지 사전 답사 칸(visit.js) 화면+DB 시험(DB 올리기 → 시나리오 → 끄기)
+//   visit [번호...] 사전 답사 화면(visit.html·visit.js: 비밀번호 입구 → 체크리스트) 화면+DB 시험(DB 올리기 → 시나리오 → 끄기)
 //   shuffle      관리자 페이지 자동 섞기(팀·방·탑승 차량 × 안 뽑은 사람만·전부 새로)와 아침 메뉴 초기화(admin_clear('menu')) 시험
 //   admin        관리자 페이지를 참가자 화면에 맞춘 것 시험(차량 열·분류 단추·엑셀 열·마감 안내·발표용 링크·프로젝터 보기·390px·칸 통일·칸 순서·열림 기억)
 import { ADMIN_CODE, dbStop, dbUp, connect, PORT, isRunning } from './db.mjs';
@@ -117,7 +117,7 @@ switch (cmd) {
     console.log(ok ? '통과' : '실패');
     process.exit(ok ? 0 : 1);
   }
-  case 'visit': { // 관리자 페이지 사전 답사 칸 시험: node run.mjs visit [시나리오 번호 ...]
+  case 'visit': { // 사전 답사 화면(visit.html) 시험: node run.mjs visit [시나리오 번호 ...]
     const { visitTests } = await import('./visit.mjs');
     let ok = false;
     const t0 = Date.now();
