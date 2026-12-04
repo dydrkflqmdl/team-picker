@@ -2,8 +2,8 @@
 # 방 규칙(남녀 따로 · 인원 고르게 · 임원 m1 · 디자인 f1 · 스키 나누기 · 나머지 무작위) DB 시험.
 # 로컬 임시 Postgres 에서만 돈다(운영 DB·인터넷에 닿지 않음). tests/admin_shuffle_db_test.sh 와 같은 방식으로 클러스터를 만들고 지운다.
 #
-# 돌리기:  bash tests/room-random/rules_test.sh          (저장소 맨 위에서, 약 1분)
-#   QUICK=1 이면 판 수를 줄여 빨리.  Postgres 도구 위치가 다르면 PG_BIN=/경로/bin
+# 돌리기:  bash tests/room-random/rules_test.sh          (저장소 맨 위에서. 기본은 판 수 수백 번으로 빠르게)
+#   FULL=1 이면 판 수 수천 번(PR 직전·node tests/run.mjs all --full).  Postgres 도구 위치가 다르면 PG_BIN=/경로/bin
 #
 # 견본 명단(사람 이름 '견본01'…, 부서·직급도 견본 값): 남 20 = 임원 4·스키 10·휴식 6, 여 8 = 디자인 4·다른 부서 4 와 그 변형.
 # 한 명씩 무작위 순서로 pick_room 을 부르는 판(과 admin_shuffle)을 시작 상황마다 수백~수천 번 돌려 rules_stats.mjs 로 판정한다:
@@ -12,12 +12,12 @@
 set -u
 
 PG_BIN=${PG_BIN:-/opt/homebrew/bin}
-QUICK=${QUICK:-0}
+FULL=${FULL:-0}
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 CODE='room-rules-test-only-Pw-0123456789'   # 시험용 관리자 비밀번호(진짜 아님)
-N_MAIN=3000; N=1000; N_FILL=500; N_OLD=1500
-[ "$QUICK" = 1 ] && { N_MAIN=500; N=200; N_FILL=100; N_OLD=300; }
+N_MAIN=500; N=200; N_FILL=100; N_OLD=300
+[ "$FULL" = 1 ] && { N_MAIN=3000; N=1000; N_FILL=500; N_OLD=1500; }
 
 PASS=0; FAIL=0
 ok() { PASS=$((PASS + 1)); echo "  통과: $1"; }

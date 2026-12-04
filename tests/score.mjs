@@ -17,13 +17,17 @@ import { join } from 'node:path';
 import { ADMIN_CODE, connect, ROOT, PORT, DB } from './db.mjs';
 import { resetRoster } from './seed.mjs';
 import { startServer } from './server.mjs';
-import { guardNetwork, launchBrowser } from './helpers.mjs';
+import { fastTiming, guardNetwork, launchBrowser } from './helpers.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const TEAMS = ['red', 'blue', 'yellow', 'green'];
 const KO = { red: '빨강', blue: '파랑', yellow: '노랑', green: '초록' };
 const ZERO = { red: 0, blue: 0, yellow: 0, green: 0 };
 const QUICK = { 10: '#q-p10', 50: '#q-p50', 100: '#q-p100', '-10': '#q-m10', '-50': '#q-m50' };
+// 실제 연출 시간으로 도는 시나리오: 연출 길이(1.8~2.5초)·세는 걸음·마지막 걸음이 느린지·도는 동안 칸 밖으로 안 나가는지·폴링과 연출이 겹치는지·소리 길이,
+// 그리고 '도는 중'(spinning)을 기다려 그 순간을 보는 것(4·6.4·7·9). 나머지는 세어 올라가기·강조·+N 표시 시간을 1/10 로 줄여 돈다
+// (helpers.mjs fastTiming → score.js 의 window.__TEST_TIMING__). 움직임 줄이기(REDUCED)로 여는 화면은 원래 연출이 없음.
+const REAL_TIME = new Set(['3', '4', '5', '6.4', '7', '9', '10', '11']);
 const fmt = (n) => (n < 0 ? '−' : '') + Math.abs(n).toLocaleString('en-US'); // 화면 표기(마이너스는 U+2212)
 
 export async function scoreTests(only = []) {
@@ -53,8 +57,12 @@ export async function scoreTests(only = []) {
   };
   const reqRows = async () => (await db.query('select req, created_at from score_requests order by req')).rows;
 
+  // node run.mjs all 이 이 묶음을 나눠 돌릴 때(TEST_SHARD=k/n): 고른 시나리오를 차례로 n 몫에 돌려 가며 나누고 k 번째 몫만 돈다
+  const shard = (process.env.TEST_SHARD || '').match(/^(\d+)\/(\d+)$/);
+  let seq = 0;
   async function scenario(num, name, fn) {
     if (only.length && !only.includes(String(num))) return;
+    if (shard && seq++ % Number(shard[2]) !== Number(shard[1]) - 1) return;
     const t0 = Date.now();
     const s = { num, name, checks: 0, fails: [], notes: [], guards: [], errors: [], ctxs: [], consoles: [] };
     s.ok = (c, msg) => { s.checks++; if (!c) s.fails.push(msg); return !!c; };
@@ -85,6 +93,7 @@ export async function scoreTests(only = []) {
     cur.ctxs.push(ctx);
     ctx.on('page', (p) => { p.on('pageerror', (e) => cur.errors.push(e.message)); p.on('console', (m) => cur.consoles.push(m.text())); });
     if (code) await ctx.addInitScript((c) => { try { localStorage.setItem('team-picker-admin', JSON.stringify(c)); } catch {} }, ADMIN_CODE);
+    if (!REAL_TIME.has(String(cur.num))) await fastTiming(ctx);
     const page = await ctx.newPage();
     track(page);
     return { ctx, page, guard: g };

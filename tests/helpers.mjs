@@ -58,3 +58,17 @@ export async function openTestBrowser(serverUrl, ctxOpts = {}) {
   const guard = await guardNetwork(context, serverUrl);
   return { browser, context, guard, newPage: () => context.newPage(), async close() { await browser.close(); } };
 }
+
+/**
+ * 시험 전용: 이 context(또는 page)에서 draw.js·score.js 의 연출 시간(설정 이름이 …Ms 인 것)을 scale 배로 줄인다.
+ * 페이지는 window.__TEST_TIMING__ 함수가 있을 때만 그 값을 쓴다(addInitScript 로만 넣음, 주소로는 못 켬).
+ * 시간 자체를 재는 시나리오(룰렛 최소 시간·보호 시간·점수 연출 길이 등)에는 걸지 않는다.
+ * 그대로 두는 것: 폴링·저장 확인·요청 번호 기억(pollMs·verifyMs·pendMs), 소리 길이(reducedSoundMs), 룰렛 칸 간격·움직임 줄이기 시간.
+ */
+export function fastTiming(target, scale = 0.1) {
+  return target.addInitScript((s) => {
+    const keep = ['pollMs', 'verifyMs', 'pendMs', 'reducedSoundMs', 'rouletteTickMs', 'reducedSpinMs'];
+    const cut = (v) => (typeof v === 'number' ? Math.round(v * s) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, Math.round(x * s)])));
+    window.__TEST_TIMING__ = (C) => Object.fromEntries(Object.keys(C).filter((k) => k.endsWith('Ms') && !keep.includes(k)).map((k) => [k, cut(C[k])]));
+  }, scale);
+}

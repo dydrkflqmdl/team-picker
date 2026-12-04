@@ -43,6 +43,7 @@ const DRAW_CONFIG = {
   if (typeof rpc !== 'function' || typeof TEAMS === 'undefined') return;
 
   const C = DRAW_CONFIG;
+  if (typeof window.__TEST_TIMING__ === 'function') Object.assign(C, window.__TEST_TIMING__(C)); // 시험 전용: Playwright addInitScript 로 넣은 함수가 있을 때만 연출 시간을 줄임(주소로는 못 켬). 없으면 아무것도 안 함
   const params = new URLSearchParams(location.search);
   const PRACTICE = params.get('practice') === '1';
   // ── 입구(진행자 확인) ─────────────────────────────────

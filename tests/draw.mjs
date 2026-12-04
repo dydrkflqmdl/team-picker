@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { ADMIN_CODE, connect } from './db.mjs';
 import { resetRoster } from './seed.mjs';
 import { startServer } from './server.mjs';
-import { guardNetwork, launchBrowser } from './helpers.mjs';
+import { fastTiming, guardNetwork, launchBrowser } from './helpers.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SHOTS = process.env.DRAW_SHOTS || join(HERE, '.out', 'draw-shots');
@@ -21,6 +21,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const TEAM_ORDER = ['red', 'blue', 'yellow', 'green'];
 const TEAM_KO = { red: '빨강', blue: '파랑', yellow: '노랑', green: '초록' };
 const ROOM_ORDER = ['m1', 'm2', 'm3', 'm4', 'm5', 'f1', 'f2'];
+// 실제 연출 시간으로 도는 시나리오: 시간 자체(룰렛 최소 시간·움직임 줄이기·건너뛴 뒤 바로)·화면 보호 시간·연타·마우스 연속 클릭·장면/전환 캡처·
+// 도는(섞는·느려지는) 도중에 표본을 뜨는 것(19·30·30.3·30.4·30.5)을 본다. 나머지는 연출 시간을 1/10 로 줄여 돈다(helpers.mjs fastTiming → draw.js 의 window.__TEST_TIMING__).
+const REAL_TIME = new Set(['1', '7', '10', '11', '12', '16', '18', '19', '24', '24.5', '24.6', '30', '30.3', '30.4', '30.5', '43', '45']);
 
 export async function drawTests(only = []) {
   mkdirSync(SHOTS, { recursive: true });
@@ -51,8 +54,12 @@ export async function drawTests(only = []) {
     return out;
   };
 
+  // node run.mjs all 이 이 묶음을 나눠 돌릴 때(TEST_SHARD=k/n): 고른 시나리오를 차례로 n 몫에 돌려 가며 나누고 k 번째 몫만 돈다
+  const shard = (process.env.TEST_SHARD || '').match(/^(\d+)\/(\d+)$/);
+  let seq = 0;
   async function scenario(num, name, fn) {
     if (only.length && !only.includes(String(num))) return;
+    if (shard && seq++ % Number(shard[2]) !== Number(shard[1]) - 1) return;
     const t0 = Date.now();
     const s = { num, name, checks: 0, fails: [], notes: [], guards: [], errors: [], ctxs: [], consoles: [] };
     s.ok = (c, msg) => { s.checks++; if (!c) s.fails.push(msg); return !!c; };
@@ -83,6 +90,7 @@ export async function drawTests(only = []) {
     cur.ctxs.push(ctx);
     ctx.on('page', (p) => { p.on('pageerror', (e) => cur.errors.push(e.message)); p.on('console', (m) => cur.consoles.push(m.text())); });
     if (code) await ctx.addInitScript((c) => { try { localStorage.setItem('team-picker-admin', JSON.stringify(c)); } catch {} }, ADMIN_CODE);
+    if (!REAL_TIME.has(String(cur.num))) await fastTiming(ctx);
     if (trace) await ctx.addInitScript(() => { // 화면·단계·groupIndex 가 바뀐 순서를 4ms 마다 기록(팀 건너뛰기·되돌아감·룰렛 반복 확인)
       window.__trace = []; let last = null;
       const rec = () => { const d = window.__draw; if (!d) return; const k = `${d.view}|${d.groupIndex}|${d.phase}`; if (k !== last) { last = k; window.__trace.push({ v: d.view, g: d.groupIndex, ph: d.phase, t: performance.now() }); } };

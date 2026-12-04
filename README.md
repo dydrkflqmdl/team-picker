@@ -566,7 +566,7 @@ DB가 명단의 줄이 바뀌거나 지워질 때마다 예전 값을 `people_lo
 | `visit.html` | 사전 답사 화면 (12/8 현장 답사 체크리스트, 관리자 비밀번호로 따로 열려요) |
 | `visit.js` | 사전 답사 화면의 동작 (고치면 `visit.html`의 `visit.js?v=숫자`를 올려요) |
 | `visit.css` | 사전 답사 화면의 모양 (고치면 `visit.html`의 `visit.css?v=숫자`를 올려요) |
-| `tests/` | 탑승 차량 DB 시험(`bash tests/car_db_test.sh`)·자동 섞기 DB 시험(`bash tests/admin_shuffle_db_test.sh`) — 둘 다 임시 Postgres에서만 돌아요, 관리자 페이지·발표용 뽑기 화면·발표용 점수판(`score.mjs`)·방 배정 로컬 시험 환경(`tests/README.md`) |
+| `tests/` | 탑승 차량 DB 시험(`bash tests/car_db_test.sh`)·자동 섞기 DB 시험(`bash tests/admin_shuffle_db_test.sh`) — 둘 다 임시 Postgres에서만 돌아요, 관리자 페이지·발표용 뽑기 화면·발표용 점수판(`score.mjs`)·방 배정 로컬 시험 환경(`tests/README.md`). 작업 중엔 고친 묶음만, PR 직전에 전체를 한 번: `cd tests && node run.mjs all --full` |
 | `tests/visit_db_test.sh` | 사전 답사 DB 시험(`bash tests/visit_db_test.sh`) — 임시 Postgres에서만 돌아요 |
 | `style.css` | 공통 스타일(일정표 모양 포함) (고치면 다섯 HTML(`index.html`·`board.html`·`draw.html`·`score.html`·`visit.html`)의 `style.css?v=숫자`를 올려요) |
 | `poster.jpg` | 첫 화면(로그인) 맨 위의 워크숍 안내 그림. 그 아래에 부서·이름 입력이 나와요 (바꾸면 `index.html`의 `poster.jpg?v=숫자`를 올려요) |
