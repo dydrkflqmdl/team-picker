@@ -38,7 +38,6 @@ window.__scoreAudio = { log: [], muted: false, started: false, state: 'none', cu
   if (typeof window.__TEST_TIMING__ === 'function') Object.assign(C, window.__TEST_TIMING__(C)); // 시험 전용: Playwright addInitScript 로 넣은 함수가 있을 때만 연출 시간을 줄임(주소로는 못 켬). 없으면 아무것도 안 함
   const params = new URLSearchParams(location.search);
   const PRACTICE = params.get('practice') === '1';
-  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   const isAuthErr = (e) => !PRACTICE && /비밀번호/.test(String(e && e.message));
   const fmt = (n) => (n < 0 ? '−' : '') + Math.abs(n).toLocaleString('en-US'); // 화면용(마이너스는 − 기호)
   const signed = (d) => (d > 0 ? '+' : '−') + Math.abs(d).toLocaleString('en-US');
@@ -183,11 +182,7 @@ window.__scoreAudio = { log: [], muted: false, started: false, state: 'none', cu
   // 다시 확인할 때 서버가 비밀번호를 거절하면 기억을 지우고 입구에 남고, 통신이 안 되면(틀린 것과 구분) 기억은 둔 채 '다시 연결'을 보인다.
   const GATE_KEY = 'score-gate';
   const GATE_NOTE_KEY = 'score-gate-note'; // 잠근 뒤 다시 열린 입구에 보일 안내('lock' | 'auth'). 비밀번호 아님, 한 번 읽고 지움
-  const sess = {
-    get() { try { return sessionStorage.getItem(GATE_KEY) || null; } catch { return null; } },
-    set(v) { try { sessionStorage.setItem(GATE_KEY, v); } catch {} },
-    clear() { try { sessionStorage.removeItem(GATE_KEY); } catch {} },
-  };
+  const sess = sessionSlot(GATE_KEY);
   const gate = { state: 'idle', busy: false, retry: null, retryAuto: false, checks: 0 };
   let app = null; // 입구를 통과하면 startApp 이 돌려준 상태 요약 함수
   // state: idle · checking · wrong(비밀번호 거절) · offline(통신 오류) · server(그 밖의 서버 오류) · locked(잠가서 다시 여는 중)

@@ -17,9 +17,8 @@ import { join } from 'node:path';
 import { ADMIN_CODE, connect, ROOT, PORT, DB } from './db.mjs';
 import { resetRoster } from './seed.mjs';
 import { startServer } from './server.mjs';
-import { fastTiming, guardNetwork, launchBrowser } from './helpers.mjs';
+import { enterGate as gate, launchBrowser, scenarioRunner, sleep, tid, waitFn } from './helpers.mjs';
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const TEAMS = ['red', 'blue', 'yellow', 'green'];
 const KO = { red: '빨강', blue: '파랑', yellow: '노랑', green: '초록' };
 const ZERO = { red: 0, blue: 0, yellow: 0, green: 0 };
@@ -36,7 +35,6 @@ export async function scoreTests(only = []) {
   const browser = await launchBrowser();
   const results = [];
   const layoutFindings = [];
-  let cur = null;
 
   // ── 도우미 ──────────────────────────────────────────
   const resetCalls = () => { server.calls.length = 0; };
@@ -58,45 +56,16 @@ export async function scoreTests(only = []) {
   const reqRows = async () => (await db.query('select req, created_at from score_requests order by req')).rows;
 
   // node run.mjs all 이 이 묶음을 나눠 돌릴 때(TEST_SHARD=k/n): 고른 시나리오를 차례로 n 몫에 돌려 가며 나누고 k 번째 몫만 돈다
-  const shard = (process.env.TEST_SHARD || '').match(/^(\d+)\/(\d+)$/);
-  let seq = 0;
-  async function scenario(num, name, fn) {
-    if (only.length && !only.includes(String(num))) return;
-    if (shard && seq++ % Number(shard[2]) !== Number(shard[1]) - 1) return;
-    const t0 = Date.now();
-    const s = { num, name, checks: 0, fails: [], notes: [], guards: [], errors: [], ctxs: [], consoles: [] };
-    s.ok = (c, msg) => { s.checks++; if (!c) s.fails.push(msg); return !!c; };
-    const norm = (x) => JSON.stringify(x, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([p], [q]) => (p < q ? -1 : 1))) : v)); // 키 순서는 무시
-    s.eq = (a, b, msg) => s.ok(norm(a) === norm(b), `${msg}: 실제 ${JSON.stringify(a)} / 기대 ${JSON.stringify(b)}`);
-    s.note = (m) => s.notes.push(m);
-    cur = s;
-    process.stdout.write(`[${num}] ${name} ... `);
-    try { await fn(s); } catch (e) { s.fails.push('예외: ' + String(e.stack || e).split('\n').slice(0, 6).join(' | ')); }
-    for (const g of s.guards) s.ok(g.blocked.length === 0, `허용 안 된 외부 요청: ${g.blocked.join(', ')}`); // 운영 DB 등 외부 접근 0건
-    s.ok(s.errors.length === 0, `페이지 오류(pageerror): ${s.errors.join(' | ')}`);
-    s.ok(!s.consoles.some((t) => t.includes(ADMIN_CODE)), '콘솔에 관리자 비밀번호가 안 나옴');
-    for (const c of s.ctxs) await c.close().catch(() => {});
-    const ok = s.fails.length === 0;
-    results.push({ num, name, ok, checks: s.checks, fails: s.fails, notes: s.notes, ms: Date.now() - t0 });
-    console.log(`${ok ? '통과' : '실패'} (${s.checks}개 확인, ${((Date.now() - t0) / 1000).toFixed(1)}초)`);
-    for (const f of s.fails) console.log('    ✗ ' + f);
-    for (const n of s.notes) console.log('    · ' + n);
-    cur = null;
-  }
+  const norm = (x) => JSON.stringify(x, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([p], [q]) => (p < q ? -1 : 1))) : v)); // 키 순서는 무시
+  const run = scenarioRunner({ only, results, norm, realTime: REAL_TIME });
+  const { scenario } = run;
 
   /** 새 context(+가드). code:true 면 관리자 페이지에 들어간 적 있는 기기처럼 localStorage 에 맞는 비밀번호를 미리 둔다. */
   async function newCtx(o = {}) {
-    const { code, ...rest } = o;
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'ko-KR', ...rest });
-    const g = await guardNetwork(ctx, server.url);
-    cur.guards.push(g);
-    cur.ctxs.push(ctx);
-    ctx.on('page', (p) => { p.on('pageerror', (e) => cur.errors.push(e.message)); p.on('console', (m) => cur.consoles.push(m.text())); });
-    if (code) await ctx.addInitScript((c) => { try { localStorage.setItem('team-picker-admin', JSON.stringify(c)); } catch {} }, ADMIN_CODE);
-    if (!REAL_TIME.has(String(cur.num))) await fastTiming(ctx);
+    const { ctx, guard } = await run.newCtx(browser, server.url, o);
     const page = await ctx.newPage();
     track(page);
-    return { ctx, page, guard: g };
+    return { ctx, page, guard };
   }
   // 이 페이지가 보낸 rpc 요청 기록(응답을 막거나 끊어도 '보냈는지'는 남음)
   function track(page) {
@@ -106,20 +75,10 @@ export async function scoreTests(only = []) {
     return page;
   }
   const sc = (page) => page.evaluate(() => JSON.parse(JSON.stringify(window.__score)));
-  const wait = (page, fn, arg, timeout = 30000) => page.waitForFunction(fn, arg, { timeout, polling: 30 });
-  const tid = (page, id) => page.locator(`[data-testid="${id}"]`);
+  const wait = (page, fn, arg, timeout = 30000) => waitFn(page, fn, arg, timeout);
   const gateIdle = (page) => wait(page, () => { const d = window.__score; return d && d.view === 'login' && !d.busy && d.gate !== 'checking'; });
   const waitBoard = (page, t) => wait(page, () => { const d = window.__score; return d && d.view === 'board' && d.ready; }, null, t);
-  /** 입구: 서버 확인이 끝날 때까지 기다린 뒤(같은 탭이면 저절로 들어감) 아직 입구면 비밀번호를 넣고 Enter. 직접 넣었으면 true */
-  async function enterGate(page, pw = ADMIN_CODE) {
-    await wait(page, () => { const d = window.__score; return d && (d.view !== 'login' || (!d.busy && d.gate !== 'checking')); });
-    if ((await sc(page)).view !== 'login') return false;
-    await page.locator('#code').fill(pw);
-    await page.locator('#code').press('Enter');
-    await wait(page, () => { const d = window.__score; return d && (d.view !== 'login' || (!d.busy && d.gate !== 'checking')); });
-    if ((await sc(page)).view === 'login') throw new Error(`입구를 통과하지 못함: ${await page.locator('#loginErr').innerText()}`);
-    return true;
-  }
+  const enterGate = (page, pw = ADMIN_CODE) => gate(page, { global: '__score', code: page.locator('#code'), err: page.locator('#loginErr'), pw }); // 입구: 직접 넣었으면 true
   async function login(page, q = '') {
     await page.goto(`${server.url}/score.html${q}`);
     await enterGate(page);
@@ -476,12 +435,7 @@ export async function scoreTests(only = []) {
       const rls = (await c.query("select relrowsecurity from pg_class where relname = 'team_scores'")).rows[0];
       s.eq(rls.relrowsecurity, true, 'team_scores 는 행 수준 보안(RLS) 켜짐');
     } finally { await c.end(); }
-    // supabase.sql 을 다시 적용해도 점수가 지워지지 않음
-    await setScores({ red: 321, blue: -45, yellow: 6, green: 0 });
-    const r = reapplySql();
-    s.eq(r.status, 0, `supabase.sql 을 다시 적용해도 오류 없음${r.status ? ': ' + r.stderr.slice(0, 300) : ''}`);
-    s.eq(await dbScores(), { red: 321, blue: -45, yellow: 6, green: 0 }, 'supabase.sql 을 다시 적용해도 쌓인 점수는 그대로');
-    s.eq((await db.query('select count(*)::int n from team_scores')).rows[0].n, 4, '점수 표는 네 줄 그대로');
+    // supabase.sql 을 다시 적용해도 점수가 그대로인지는 6.3 이 봄(점수와 요청 번호 기록까지)
   });
 
   await scenario(3, '연달아 주기: 연타·Enter 두 번은 요청 한 번, 연출 중 같은 팀·다른 팀 바로 이어서, 마지막 값으로 정확히 멈춤, 연출 길이', async (s) => {

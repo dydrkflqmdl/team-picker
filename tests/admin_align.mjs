@@ -7,11 +7,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { ADMIN_CODE, connect } from './db.mjs';
-import { resetRoster } from './seed.mjs';
+import { fillWithCars } from './seed.mjs';
 import { startServer } from './server.mjs';
-import { openTestBrowser, guardNetwork } from './helpers.mjs';
+import { dialogs, guardedContext, openTestBrowser, participantLogin, passCounter, rememberAdmin } from './helpers.mjs';
 
-const CARS = [{ id: 'car1', name: '1호차', label: '견본 문구', driver: 29 }, { id: 'car2', name: '2호차', label: '' }]; // 운전자: 견본고(id 29)
 const DEADLINE_RE = /^참가자는 11\/25\(수\) 15시까지 .+ 수 있어요\. 그 뒤로는 여기서만 바꿀 수 있어요\. \(방법: .+\)$/; // 마감 전
 const CLOSED_RE = /^마감됐어요\(11\/25\(수\) 15시\)\. 지금은 여기서만 바꿀 수 있어요\. \(방법: .+\)$/; // 마감 뒤
 const T_BEFORE = Date.parse('2026-11-25T14:00:00+09:00'); // 마감(11/25 15시) 한 시간 전 — 화면 시계를 이 시각으로
@@ -19,21 +18,11 @@ const T_AFTER = Date.parse('2026-11-25T15:00:01+09:00');  // 마감 1초 뒤
 const DEADLINE_SPEC = [ // [칸 이름, 안내 id, 방법에 들어 있어야 할 말]
   ['아침 메뉴', '#menuDeadline', '직접 고치기'], ['점심', '#lunchDeadline', '직접 고치기'], ['자유시간', '#actDeadline', '직접 고치기'], ['탑승 차량', '#carDeadline', '직접 옮기기'],
 ];
-const OPEN_KEY = 'team-picker-board-open'; // 관리자 페이지 칸 열림 기억
+const OPEN_KEY = 'team-picker-board-open'; // 관리자 페이지 칸 열림 기억(helpers.mjs rememberAdmin 이 지우는 키와 같음)
 // 칸(모두 details.card) 순서: 한눈에 보기 → 참가자 메인 순서(일정·차량·아침·점심·자유시간) → 현장 뽑기(객실표·팀) → 관리용(명단 관리·초기화)
 const CARD_ORDER = ['glanceCard', 'planCard', 'carCard', 'menuCard', 'lunchCard', 'actCard', 'roomCard', 'teamCard', 'scoreCard', 'admin', 'resetCard'];
 const CSV_HEAD = ['부서', '이름', '직급', '성별', '구분', '탑승 차량', '아침 메뉴', '점심', '자유시간', '객실', '팀'];
 
-// 확인·입력 상자를 모아 두고 대답함: answer(d) 가 true 면 확인(prompt 는 text), 아니면 취소
-function dialogs(page, answer = () => false) {
-  const seen = [];
-  page.on('dialog', async (d) => {
-    seen.push({ type: d.type(), msg: d.message() });
-    const a = answer(d);
-    if (a) await d.accept(typeof a === 'string' ? a : undefined); else await d.dismiss();
-  });
-  return seen;
-}
 // 확인 상자가 n개 뜰 때까지 기다림(고정 대기 대신 — 확인 전에 새로 받기 왕복이 들어가 느린 환경에서도 안 흔들리게). 취소가 끝난 뒤 잠깐 더 둠
 async function waitDialogs(page, seen, n = 1, ms = 15000) {
   const end = Date.now() + ms;
@@ -47,17 +36,11 @@ export async function adminAlignTests() {
   const db = await connect();
   const server = await startServer({ port: 0 });
   const env = await openTestBrowser(server.url);
-  let pass = 0;
-  const ok = (cond, msg) => { assert.ok(cond, msg); pass++; console.log('  통과: ' + msg); };
-  const eq = (a, b, msg) => { assert.deepEqual(a, b, `${msg}\n    기대: ${JSON.stringify(b)}\n    실제: ${JSON.stringify(a)}`); pass++; console.log('  통과: ' + msg); };
+  const counter = passCounter();
+  const { ok, eq } = counter;
+  const fill = () => fillWithCars(db);
   const errors = [];
 
-  // 팀·아침 메뉴 12명, 방 10명, 점심 8명, 자유시간 6명(seed --picked) + 차량 목록·운전자(견본고) + 차량 손님 5명(id 1~5)
-  async function fill() {
-    await resetRoster(db, { picked: true });
-    await db.query('select public.admin_set_cars($1, $2::jsonb)', [ADMIN_CODE, JSON.stringify(CARS)]);
-    await db.query("update public.people set car = case when id % 2 = 0 then 'car1' else 'car2' end, car_at = now() - (10 - id) * interval '1 second' where id <= 5");
-  }
   const people = async () => (await db.query('select id, name, team, menu, lunch, activity, room, car from public.people order by id')).rows;
 
   // 관리자 화면 열기(비밀번호는 저장된 것으로). opt.width: 화면 너비, opt.url: 주소 끝, opt.noCars: 차량 자료 받기를 막음,
@@ -66,10 +49,10 @@ export async function adminAlignTests() {
     const page = await env.newPage();
     await page.setViewportSize({ width, height: 900 });
     page.on('pageerror', (e) => errors.push(e.message));
-    // 비밀번호는 저장된 것으로. 칸 열림 기억(OPEN_KEY)은 이 탭을 처음 열 때만 지움(같은 context 의 페이지끼리 localStorage 를 같이 써서 앞 시험에서 연 칸이 남지 않게. 새로 고침 뒤에는 그대로 둠)
-    await page.addInitScript(([c, k]) => { try { localStorage.setItem('team-picker-admin', JSON.stringify(c)); if (!sessionStorage.getItem('fresh')) { localStorage.removeItem(k); sessionStorage.setItem('fresh', '1'); } } catch {} }, [ADMIN_CODE, OPEN_KEY]);
+    // 비밀번호는 저장된 것으로. 칸 열림 기억은 이 탭을 처음 열 때만 지움(앞 시험에서 연 칸이 남지 않게. 새로 고침 뒤에는 그대로 둠)
+    await rememberAdmin(page, null);
     if (noCars) await page.route('**/rest/v1/rpc/board_cars', (route) => route.abort());
-    const seen = dialogs(page, answer);
+    const { seen } = dialogs(page, answer ?? (() => false));
     if (fixed) await page.clock.setFixedTime(new Date(fixed));
     if (install) await page.clock.install({ time: new Date(install) });
     await page.goto(`${server.url}/board.html${url}`);
@@ -556,8 +539,7 @@ export async function adminAlignTests() {
 
     // ── 10. 저장소(localStorage)가 막혀 있어도 오류 없이 동작(기억만 못 함) ──
     {
-      const ctx = await env.browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'ko-KR' });
-      const g = await guardNetwork(ctx, server.url);
+      const { ctx, guard: g } = await guardedContext(env.browser, server.url);
       const page = await ctx.newPage();
       page.on('pageerror', (e) => errors.push(e.message));
       await page.addInitScript(() => { Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new DOMException('시험: 저장소 막힘', 'SecurityError'); } }); });
@@ -867,19 +849,12 @@ export async function adminAlignTests() {
       ok(!gr['아직 안 고른 사람'].includes('견본버'), `[직접 고치기·${c.title}] 아직 안 고른 사람에서는 빠짐`);
       // 참가자 화면: 같은 사람이 로그인하면 그 값이 반영
       {
-        const pctx = await env.browser.newContext({ viewport: { width: 420, height: 900 }, locale: 'ko-KR' });
-        const pg = await guardNetwork(pctx, server.url);
+        const { ctx: pctx, guard: pg } = await guardedContext(env.browser, server.url, { viewport: { width: 420, height: 900 } });
         const login = async () => {
           const idx = await pctx.newPage();
           idx.on('pageerror', (e) => errors.push(e.message));
           await idx.goto(`${server.url}/index.html`);
-          if (await idx.locator('#goMenu').isHidden()) {
-            await idx.locator('#dept option', { hasText: '시험개발부' }).waitFor({ state: 'attached', timeout: 10000 });
-            await idx.locator('#dept').selectOption({ label: '시험개발부' });
-            await idx.locator('#name').fill('견본버');
-            await idx.locator('#loginBtn').click();
-          }
-          await idx.locator('#goMenu').waitFor({ state: 'visible', timeout: 10000 });
+          await participantLogin(idx, { dept: '시험개발부', name: '견본버' });
           return idx;
         };
         const idx = await login();
@@ -1137,19 +1112,14 @@ export async function adminAlignTests() {
       await page.close();
 
       // (다) 참가자 화면(마감 전 시계 고정): 아침 고르기의 음식 카드 2개, "미역" 글자 없음, 미역국 사진 요청 없음
-      const pctx = await env.browser.newContext({ viewport: { width: 390, height: 900 }, locale: 'ko-KR' });
-      const pg = await guardNetwork(pctx, server.url);
+      const { ctx: pctx, guard: pg } = await guardedContext(env.browser, server.url, { viewport: { width: 390, height: 900 } });
       const idx = await pctx.newPage();
       idx.on('pageerror', (e) => errors.push(e.message));
       const reqs = [];
       idx.on('request', (q) => reqs.push(q.url()));
       await idx.clock.setFixedTime(new Date(T_BEFORE));
       await idx.goto(`${server.url}/index.html`);
-      await idx.locator('#dept option', { hasText: '시험개발부' }).waitFor({ state: 'attached', timeout: 10000 });
-      await idx.locator('#dept').selectOption({ label: '시험개발부' });
-      await idx.locator('#name').fill('견본버');
-      await idx.locator('#loginBtn').click();
-      await idx.locator('#goMenu').waitFor({ state: 'visible', timeout: 10000 });
+      await participantLogin(idx, { dept: '시험개발부', name: '견본버' });
       await idx.locator('#goMenu').click();
       await idx.locator('#dishes .dish').first().waitFor({ state: 'visible', timeout: 10000 });
       eq(await idx.locator('#dishes .dish').count(), 2, '[miyeok 뺌·참가자] 아침 고르기의 음식 카드는 2개');
@@ -1164,7 +1134,7 @@ export async function adminAlignTests() {
     eq(errors, [], '페이지 오류 없음');
     env.guard.assertClean();
     console.log(`  운영 주소로 나간 요청 0건(로컬로 돌린 supabase 요청 ${env.guard.proxied.length}건)`);
-    return { ok: true, pass };
+    return { ok: true, pass: counter.pass };
   } finally {
     await env.close();
     await server.close();

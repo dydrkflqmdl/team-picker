@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="style.css?v=6" /><!-- style.css 를 고치면 v 숫자를 올린다 -->
   <script src="supabase.js?v=2.117.3" integrity="sha384-BWcjm9OdFth9TbhCxZPdm+gAOUMAzQy9nmTs12ioXdCcbVnJaPMn+fMUoQCLt60R"></script>
   <!-- common.js 를 고치면 v 숫자를 올린다(브라우저에 남아 있는 예전 common.js 를 새 화면이 쓰지 않게) -->
-  <script src="common.js?v=15"></script>
+  <script src="common.js?v=16"></script>
   <style>
     /* ── 공통 모양 ──
        글자 크기 단계: 칸 제목 16 · 칸 안 작은 제목 14 · 본문 15 · 안내 13 · 꼬리표 12
@@ -1002,8 +1002,8 @@
   async function askBackup(what) {
     if (!people.length) return true; // 받아 둘 것이 없음
     const carsOk = window.carBoard ? await window.carBoard.refresh() : false; // 백업의 탑승 차량 칸을 지금 것으로(못 받으면 그 칸은 비움)
-    const t = new Date(), two2 = (n) => String(n).padStart(2, '0');
-    const name = `워크숍_백업_${what}전_${t.getMonth() + 1}월${t.getDate()}일_${two2(t.getHours())}${two2(t.getMinutes())}.csv`;
+    const t = new Date();
+    const name = `워크숍_백업_${what}전_${t.getMonth() + 1}월${t.getDate()}일_${pad2(t.getHours())}${pad2(t.getMinutes())}.csv`;
     const box = $('#backupBox'), ta = $('#bkText'), msg = $('#bkMsg');
     let snap = '', text = '';
     const make = () => { // 지금 명단으로 백업 글을 만들고 파일 받기를 시도
@@ -2119,12 +2119,11 @@ Day 3 · 12/19(토) — 함께 만드는 내년
   syncDeadline(true);
 
   // ── 마지막 갱신 · 갱신 실패 표시 · 프로젝터 보기 · 화면 꺼짐 막기 ──
-  const two = (n) => String(n).padStart(2, '0');
   function updateStatus() {
     const el = $('#updated');
     if (!lastOk) { el.textContent = ''; el.classList.remove('stale'); return; }
     const t = new Date(lastOk);
-    const at = `${two(t.getHours())}:${two(t.getMinutes())}:${two(t.getSeconds())}`;
+    const at = `${pad2(t.getHours())}:${pad2(t.getMinutes())}:${pad2(t.getSeconds())}`;
     const late = !document.hidden && Date.now() - Math.max(lastOk, visibleSince) > 30000; // 30초 넘게 새로 못 받음
     el.classList.toggle('stale', late);
     el.textContent = late ? `⚠ 갱신이 안 되고 있어요 · 마지막 갱신 ${at}` : `마지막 갱신 ${at}`;

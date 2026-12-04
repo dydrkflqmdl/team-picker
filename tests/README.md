@@ -103,6 +103,7 @@ npm test                     # = node run.mjs smoke : DB 올리기 → 명단 �
 29명: 남 20·여 9, 부서 6(`시험영업부`…`시험기획부`), 임원 4(대표이사·상무·이사·전무). 이름은 `견본가`, `견본나`, … `견본고`.
 `--picked`는 id 1~12에 팀·아침, 1~10 중 성별 있는 사람에 방, 1~8에 점심, 1~6에 자유시간을 채워요(팀 균형을 맞춘 값이 아니라 화면 시험용).
 코드에서는 `resetRoster(client, { picked, noGender })`, `applyPicked(client)`, `roster()`를 써요. `resetRoster`는 명단·변경 기록·일정표를 비우고 id를 1부터 다시 매겨요.
+관리자 페이지 시험이 같이 쓰는 것도 여기 있어요: `fillWithCars(client)`(`--picked` + 차량 목록·운전자 + 차량 손님 5명), `peopleRows`·`configRows`·`filled`·`diff`(전·후 명단 비교).
 
 ## 대리 서버 (`server.mjs`)
 
@@ -129,6 +130,8 @@ await env.close();
 ```
 
 이미 만든 context/page에는 `await guardNetwork(context, server.url)`만 걸면 돼요(새 context마다 따로 걸어야 해요. `launchBrowser()`도 따로 써요).
+
+여러 시험 파일이 같이 쓰는 도우미도 `helpers.mjs` 에 모여 있어요(파일마다 복사하지 않아요): `guardedContext(browser, url, opts)`(새 context + 가드), `passCounter()`(관리자·사전 답사 시험의 `ok`·`eq`), `dialogs(page, answer?)`(확인 상자 모으기·대답), `rememberAdmin(target, open?)`(관리자 페이지에 들어간 적 있는 기기 흉내), `participantLogin(page, {dept, name})`(index.html 로그인), `enterGate(page, …)`(draw·score 입구), `scenarioRunner(…)`(draw·score 의 시나리오 돌리기·`newCtx`), `tid`·`sleep`·`waitFn`.
 
 **운영 DB를 막는 방법(두 겹)**
 1. `route('**/*')`: `https://*.supabase.co/**`는 경로·본문만 로컬 대리 서버로 넘겨 답을 돌려주고(운영으로는 연결하지 않음), 로컬 주소·`data:`·`blob:`·`about:` 말고는 모두 abort 하며 `guard.blocked`에 적어요. `assertClean()`이 이게 비어 있는지 확인해요. `guard.proxied`는 로컬로 돌린 요청 목록이에요.
