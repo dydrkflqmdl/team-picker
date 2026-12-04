@@ -19,12 +19,14 @@ npm test                     # = node run.mjs smoke : DB 올리기 → 명단 �
 | 견본 명단 다시 넣기 | `node run.mjs seed` |
 | 일부는 이미 뽑은 상태로 | `node run.mjs seed --picked` |
 | 성별 없는 1명 포함 | `node run.mjs seed --no-gender` (둘을 같이 써도 돼요) |
+| 새 방 규칙 구성으로 | `node run.mjs seed --rules` — 지어낸 28명(남 20 = 임원 4·스키 10·휴식 6, 여 8 = 디자인 4·기타 4)과 설정 `room_exec`·`room_design_dept`까지 넣어요. `node run.mjs dev --rules`도 돼요(`--picked`와는 같이 쓰지 않아요) |
 | 대리 서버만 | `node run.mjs server [포트]` (기본 54330) |
 | 손으로 눌러 보기: DB+명단+서버 한 번에 | `node run.mjs dev` (Ctrl-C 로 전부 정리) |
 | 관리자 페이지 초기화 칸 시험 | `node run.mjs reset` (= `npm run test:reset`, 약 1분) |
 | 관리자 페이지 자동 섞기 시험(팀·방·탑승 차량 × 안 뽑은 사람만·전부 새로, 아침 메뉴 초기화) | `node run.mjs shuffle` (= `npm run test:shuffle`, 약 1분 30초) |
 | 자동 섞기 DB 시험(임시 Postgres, 이 환경과 따로) | `bash tests/admin_shuffle_db_test.sh` (저장소 맨 위에서, 약 1분 30초. `QUICK=1`이면 통계 판 수를 줄여 빨리) |
-| 발표용 뽑기 화면 시험 | `node run.mjs draw [시나리오 번호...]` |
+| 방 규칙 DB 시험(임시 Postgres: 남녀·인원·임원 m1·디자인 f1·스키 나누기, 견본 명단으로 한 명씩 무작위 순서 뽑기·자동 섞기를 수천 번 + 경고·설정·동시 호출·예전 규칙 비교) | `bash tests/room-random/rules_test.sh` (저장소 맨 위에서, 약 1분 40초. `QUICK=1`이면 빨리) |
+| 발표용 뽑기 화면 시험(팀 뽑기 연출 + 방은 단추 한 번에 정하고 바로 결과판·다시 정하기·규칙 경고(31)·예전 DB·연습 모드 모양) | `node run.mjs draw [시나리오 번호...]` |
 | 발표용 점수판 화면 시험(입구·점수 주기·연타·새로 고침·두 탭·저장 실패·연습·초기화·움직임 줄이기·화면 안 들어가는지·소리 요청·키·이름) | `node run.mjs score [시나리오 번호...]` (= `npm run test:score`, 약 4분) |
 | 관리자 페이지 정렬 시험(차량 열·분류 단추·엑셀 열·마감 안내(마감 전·후·열어 둔 채 넘김)·자유시간 복사·발표용 링크·프로젝터 보기(차량 안 받기)·390px(누르는 자리·표 안 넘침)·빠른 추가 오류·칸 통일·칸 순서·열림 기억·아침 메뉴/점심/자유시간 세 칸 같은 구성과 직접 고치기 토글·복사) | `node run.mjs admin` (= `npm run test:admin`, 약 1분) |
 | 사전 답사 화면(`visit.html`) 시험(비밀번호 입구·권한·목록·체크와 진행률·담당 메모·추가·고치기 숨김·모두 해제·제목·여러 사람·실패·초기화와의 관계·화면 크기) | `node run.mjs visit [시나리오 번호...]` (= `npm run test:visit`, 약 1분) |

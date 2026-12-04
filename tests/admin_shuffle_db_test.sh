@@ -261,7 +261,10 @@ eq "건너뛴 사람 id 가 명단 id" "$(sql "select id from people where name 
 
 RUNS_ROOM=1500; [ "$QUICK" = 1 ] && RUNS_ROOM=300
 title "방: 완전 무작위 기준과 비교(tests/room-random/stats.mjs 잣대, 시작 상황마다 ${RUNS_ROOM}번)"
-sql "select t.seed29(false); truncate t.room_res" >/dev/null
+# 방 규칙 설정(room_exec·room_design_dept)이 없고 자유시간도 비어 있으면 예전 규칙(남녀 · 인원 · 나머지 완전 무작위)과 같아야 한다.
+# (자유시간이 있으면 남자 방은 스키/스키 아님으로 나뉘므로 이 기준과 다르다 — 새 규칙은 tests/room-random/rules_test.sh 가 본다)
+sql "select t.seed29(false); update people set activity = null; truncate t.room_res" >/dev/null
+eq "방 규칙 설정 없음" "0" "$(sql "select count(*) from config where key in ('room_exec', 'room_design_dept')")"
 B='{"M01":"m1","M02":"m1","M06":"m2","M10":"m3","F01":"f1","F04":"f1","F06":"f1","M20":"f2"}'
 B2='{"M01":"m1","M02":"m1","M06":"m2","M10":"m3","F01":"f1","F04":"f1","F06":"f1"}'
 C='{"M01":"m1","M02":"m1","M03":"m1","M04":"m1","M05":"m1","M06":"m1","F01":"f1","F02":"f1","F03":"f1","F04":"f1","F05":"f1"}'

@@ -144,7 +144,6 @@ body.draw { margin: 0; overflow: hidden; display: flex; align-items: center; jus
            background: rgb(255 255 255 / .08); border: calc(var(--u) * .12) solid var(--line2); }
 .savebar i { position: absolute; inset: 0; transform-origin: left center; transform: scaleX(var(--p, 0)); transition: transform .25s ease-out;
              background: linear-gradient(90deg, #dc2626, #2563eb, #facc15, #15803d); }
-.stage[data-kind="room"] .savebar i { background: linear-gradient(90deg, var(--room-m), var(--room-f)); }
 .savebar span { position: relative; display: flex; align-items: center; justify-content: center; height: 100%; font-size: calc(var(--u) * 1.7); font-weight: 800;
                 color: #fff; text-shadow: 0 0 calc(var(--u) * .4) rgb(0 0 0 / .9); font-variant-numeric: tabular-nums; }
 
@@ -174,7 +173,6 @@ body.draw { margin: 0; overflow: hidden; display: flex; align-items: center; jus
 .board { min-width: 0; min-height: 0; padding: calc(var(--u) * 1.4) calc(var(--u) * 2) calc(var(--u) * .6) calc(var(--u) * .6); overflow: hidden; }
 #playView .board { display: grid; gap: calc(var(--u) * 1); align-content: start; }
 #playView .board-team { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-#playView .board-room { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .grp { min-width: 0; border-radius: calc(var(--u) * 1); background: #171c43; background: rgb(23 28 67 / .94); /* 거의 불투명: 뒤의 워터마크·꽃가루가 이름에 겹쳐 보이지 않게 */ border: calc(var(--u) * .12) solid var(--line2); overflow: hidden; }
 .grp-h { display: flex; align-items: center; justify-content: space-between; gap: calc(var(--u) * .4); margin: 0; padding: calc(var(--u) * .5) calc(var(--u) * .9);
          font-size: calc(var(--u) * 1.6); font-weight: 800; white-space: nowrap; }
@@ -221,6 +219,8 @@ body.draw { margin: 0; overflow: hidden; display: flex; align-items: center; jus
 @keyframes fillin { 0% { opacity: 0; transform: scale(.4); } 40% { opacity: 1; transform: scale(1.06); background: rgb(251 191 36 / .5); } 100% { opacity: 1; transform: none; background: rgb(251 191 36 / 0); } }
 .finale-board.fit .grp, .finale-board.fit .grp * { animation: none !important; } /* 글자 크기를 재는 순간에만 */
 #finaleView .note { flex: none; }
+.note.warn { padding: calc(var(--u) * .5) calc(var(--u) * 1.2); font-size: calc(var(--u) * 1.2); border-color: #f59e0b88; color: var(--ink); } /* 방 규칙 경고: 작은 안내 */
+.finale-title.plain { animation: none; } /* 방 결과판: 뽑는 연출 없이 그냥 보임 */
 
 /* 팀·방 색 (팀 색은 style.css 의 .team-* 를 그대로 씀) */
 .room-m { background: var(--room-m); color: #fff; }
