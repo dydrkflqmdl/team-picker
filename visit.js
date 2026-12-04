@@ -53,11 +53,7 @@ window.VisitProgress = VisitProgress;
   // 다시 확인할 때 서버가 비밀번호를 거절하면 기억을 지우고 입구에 남고, 통신이 안 되면(틀린 것과 구분) 기억은 둔 채 '다시 연결'을 보인다.
   const GATE_KEY = 'visit-gate';
   const GATE_NOTE_KEY = 'visit-gate-note'; // 잠근 뒤 다시 열린 입구에 보일 안내('lock' | 'auth'). 비밀번호 아님, 한 번 읽고 지움
-  const sess = {
-    get() { try { return sessionStorage.getItem(GATE_KEY) || null; } catch { return null; } },
-    set(v) { try { sessionStorage.setItem(GATE_KEY, v); } catch {} },
-    clear() { try { sessionStorage.removeItem(GATE_KEY); } catch {} },
-  };
+  const sess = sessionSlot(GATE_KEY);
   const gate = { state: 'idle', busy: false, retry: null, retryAuto: false, checks: 0 };
   let app = null; // 입구를 통과하면 startApp 이 돌려준 화면 도구({ state, load, tick })
   let locking = false;
@@ -228,11 +224,10 @@ window.VisitProgress = VisitProgress;
 
     // ── 읽기 가능한 때: 화면이 보이고, 잠그는 중이 아닐 때 ──
     const canRead = () => document.visibilityState === 'visible' && !locking && card.isConnected;
-    const pad = (n) => String(n).padStart(2, '0');
     function updateRead() {
       if (!lastReadAt) { readEl.textContent = ''; return; }
       const d = new Date(lastReadAt);
-      readEl.textContent = `마지막으로 읽은 시각 ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${lastFail ? ' · 지금은 못 읽고 있어요' : ''}`;
+      readEl.textContent = `마지막으로 읽은 시각 ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}${lastFail ? ' · 지금은 못 읽고 있어요' : ''}`;
     }
 
     // ── 그리기 ──

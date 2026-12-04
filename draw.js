@@ -14,16 +14,16 @@
 // ── 바꾸기 쉬운 설정 ─────────────────────────────────────
 const DRAW_CONFIG = {
   // 공개 방법 기본값(팀 뽑기만). 'all' 전체 한 번에(기본: 한 번 누르면 룰렛이 돌며 남은 사람 전원을 저장하고, 끝나면 저절로 전체 결과)
-  //   | 'group' 한 팀씩(누를 때마다 팀 하나·방 하나) | 'person' 한 명씩.  주소 ?unit=all · ?unit=group · ?unit=person 으로도 고름
+  //   | 'group' 한 팀씩(누를 때마다 팀 하나) | 'person' 한 명씩.  주소 ?unit=all · ?unit=group · ?unit=person 으로도 고름
   unit: 'all',
   // ── 전체 한 번에(룰렛) ──
   rouletteMinMs: 3500,     // 룰렛이 도는 최소 시간. 저장이 이보다 빨리 끝나도 이만큼은 돌아 기대감을 줌(29명 저장: 로컬 약 1초, 실제 약 3~9초)
   rouletteTickMs: 90,      // 룰렛이 도는 동안 이름·칸이 바뀌는 간격. 저장이 길어지면 진행 막대(n / 전체 명)가 차오르며 계속 돎(최대 시간은 저장이 끝날 때까지)
   rouletteLandMs: 1400,    // 저장이 끝난 뒤 룰렛이 점점 느려지다 멈추는 시간
-  allHoldMs: 700,          // 멈춘 뒤 모든 팀(방) 칸이 한꺼번에 켜진 채 머무는 시간 → 그다음 저절로 전체 결과 화면
+  allHoldMs: 700,          // 멈춘 뒤 모든 팀 칸이 한꺼번에 켜진 채 머무는 시간 → 그다음 저절로 전체 결과 화면
   nameSpinMs: 1800,        // 한 명씩: 이름이 섞이다 멈추기까지 걸리는 시간
-  resultSpinMs: 1500,      // 한 명씩: 팀·방 돌림판이 도는 최소 시간(답이 늦으면 답이 올 때까지 계속 돎)
-  pauseAfterName: false,   // true 면 이름이 멈춘 뒤 한 번 더 눌러야 팀·방이 돌아감(긴장감을 한 번 더)
+  resultSpinMs: 1500,      // 한 명씩: 팀 돌림판이 도는 최소 시간(답이 늦으면 답이 올 때까지 계속 돎)
+  pauseAfterName: false,   // true 면 이름이 멈춘 뒤 한 번 더 눌러야 팀이 돌아감(긴장감을 한 번 더)
   revealHoldMs: 800,       // 공개 직후 키를 받지 않는 시간(연타로 다음 사람이 바로 넘어가는 것을 막음)
   bulkStepMs: 350,         // '남은 사람 모두 공개' 때 한 사람 사이 간격
   groupMemberDelayMs: 160, // 한 팀씩: 이름이 하나씩 튀어나오는 간격
@@ -31,8 +31,8 @@ const DRAW_CONFIG = {
   confettiMs: 6000,        // 마지막 장면 꽃가루가 내리는 시간
   reducedSpinMs: 200,      // '움직임 줄이기'가 켜진 기기에서 섞는 시간(연출은 거의 없이 바로 결과)
   // 화면이 바뀐 직후 그 화면의 단추가 누름(클릭·Enter·Space)을 받지 않는 시간(ms). 앞 화면에서 두 번 누른 것이
-  // 같은 자리에 새로 나타난 단추를 눌러 버리는 일을 막는다(예: '마지막 장면 보기'를 두 번 → '방 배정 뽑기로'가 눌림)
-  // finaleAuto: 룰렛이 끝나 저절로 전체 결과로 넘어간 직후(이름이 칸에 채워지는 연출 약 2초 + 여유). 룰렛 중에 누르던 키·클릭이 '방 배정 뽑기로' 등을 누르지 않게
+  // 같은 자리에 새로 나타난 단추를 눌러 버리는 일을 막는다(예: '마지막 장면 보기'를 두 번 → '② 방 배정으로'가 눌림)
+  // finaleAuto: 룰렛이 끝나 저절로 전체 결과로 넘어간 직후(이름이 칸에 채워지는 연출 약 2초 + 여유). 룰렛 중에 누르던 키·클릭이 '② 방 배정으로' 등을 누르지 않게
   // play: 시작 화면에서 '시작하기'를 Enter 로 두 번 누른 것이 곧바로 '뽑기 시작'(저장)으로 이어지지 않게
   // gate: 입구를 통과한 직후 첫 화면 단추를 막는 시간. 비밀번호를 넣으며 누르던 Enter 반복·연타가 첫 화면 단추를 누르지 않게
   screenGuardMs: { menu: 700, intro: 700, play: 600, finale: 1500, finaleAuto: 2800, gate: 1000 },
@@ -43,6 +43,7 @@ const DRAW_CONFIG = {
   if (typeof rpc !== 'function' || typeof TEAMS === 'undefined') return;
 
   const C = DRAW_CONFIG;
+  if (typeof window.__TEST_TIMING__ === 'function') Object.assign(C, window.__TEST_TIMING__(C)); // 시험 전용: Playwright addInitScript 로 넣은 함수가 있을 때만 연출 시간을 줄임(주소로는 못 켬). 없으면 아무것도 안 함
   const params = new URLSearchParams(location.search);
   const PRACTICE = params.get('practice') === '1';
   // ── 입구(진행자 확인) ─────────────────────────────────
@@ -54,11 +55,7 @@ const DRAW_CONFIG = {
   // 다시 확인할 때 서버가 비밀번호를 거절하면(바뀜) 기억을 지우고 입구에 남고, 통신이 안 되면(틀린 것과 구분) 기억은 둔 채 '다시 연결'을 보인다.
   const GATE_KEY = 'draw-gate';       // sessionStorage: 서버가 맞다고 한 비밀번호(이 탭에만)
   const GATE_NOTE_KEY = 'draw-gate-note'; // sessionStorage: 잠근 뒤 다시 열린 입구에 보일 안내('lock' | 'auth'). 비밀번호 아님, 한 번 읽고 지움
-  const sess = {
-    get() { try { return sessionStorage.getItem(GATE_KEY) || null; } catch { return null; } },
-    set(v) { try { sessionStorage.setItem(GATE_KEY, v); } catch {} }, // 막혀 있으면 기억 못 함(새로 고칠 때마다 다시 물음)
-    clear() { try { sessionStorage.removeItem(GATE_KEY); } catch {} },
-  };
+  const sess = sessionSlot(GATE_KEY);
   const gate = { state: 'idle', busy: false, retry: null, retryAuto: false, checks: 0 };
   let app = null; // 입구를 통과하면 startApp 이 돌려준 상태 요약 함수
   // state: idle(넣기 전) · checking(서버 확인 중) · wrong(비밀번호 거절) · offline(통신 오류 — 틀린 것과 다름) · server(그 밖의 서버 오류) · locked(잠가서 다시 여는 중)
@@ -169,7 +166,6 @@ const DRAW_CONFIG = {
     const UNITS = ['all', 'group', 'person'];
     const UNIT_LABEL = { all: '전체 한 번에', group: '한 팀씩', person: '한 명씩' };
     const FINALE_KEY = 'draw-finale'; // 전체 한 번에: 전체 결과를 띄운 탭이면(sessionStorage) 새로 고쳐도 전체 결과로 다시 엶
-    const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const KINDS = {
       team: { label: '레크리에이션 팀 뽑기', unitWord: '팀', groups: TEAM_KEYS, done: '팀이 모두 정해졌어요!' },
@@ -186,7 +182,6 @@ const DRAW_CONFIG = {
     const restart = (el, cls) => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }; // 같은 애니메이션을 다시 틀기
     // 방은 성별이 있는 사람만 정할 수 있다(DB 가 건너뜀). 성별이 없어도 진행자가 이미 방을 넣었으면 결과에는 나옴
     const eligible = (p, kind) => kind === 'team' || !!p.gender || !!p.room;
-    const optionsFor = () => TEAM_KEYS; // 돌림판은 팀 뽑기에만 있다(방은 뽑지 않음)
 
     // ── 상태 ──────────────────────────────────────────────
     const S = {
@@ -204,7 +199,7 @@ const DRAW_CONFIG = {
       current: null,       // 지금 뽑는 사람
       pending: null,       // pauseAfterName 일 때 미리 보낸 요청
       last: null,          // 마지막 공개 { id, value } 또는 { group }
-      groupList: [],       // 한 팀씩: 공개할 팀·방 순서
+      groupList: [],       // 한 팀씩: 공개할 팀 순서
       groupIdx: -1,        // 한 팀씩: 마지막으로 공개한 순번
       busy: false,         // 연출 중·요청 중이면 true — 이때 누른 키는 무시(잠금)
       dialog: null,        // 열린 확인 상자: 'clear' | 'all' | null
@@ -212,7 +207,7 @@ const DRAW_CONFIG = {
       retry: null,         // 오류 때 '다시 시도'가 할 일(같은 사람으로)
       afterSkip: null,     // 오류 때 '건너뛰기' 뒤 할 일
       guardUntil: 0,       // 이 시각(performance.now)까지 지금 화면의 단추는 누름을 받지 않음(screenGuardMs)
-      saveDone: 0,         // 전체 한 번에: 저장(팀·방이 정해진) 인원 — 진행 막대
+      saveDone: 0,         // 전체 한 번에: 저장(팀이 정해진) 인원 — 진행 막대
       saveTotal: 0,        // 전체 한 번에: 뽑을 수 있는 전체 인원
     };
     const byId = (id) => S.people.find((p) => p.id === id);
@@ -268,13 +263,17 @@ const DRAW_CONFIG = {
           return [];
         }
       },
-      // 지금 방 결과가 규칙을 어디까지 지켰는지(경고 문장 배열). room_rule_report 가 없는 예전 DB(PGRST202)나 읽기 실패는 안내 없이 지나감
+      // 지금 방 결과가 규칙을 어디까지 지켰는지(경고 문장 배열). room_rule_report 가 없는 예전 DB(PGRST202)는 안내 없이 지나가고,
+      // 그 밖의 읽기 실패(통신·서버 오류)는 '규칙 확인을 못 했다'는 안내 한 줄을 돌려줌(조용히 '경고 없음'으로 보이지 않게)
       async warnings() {
         calls.room_rule_report++;
         try {
           const j = await rpc('room_rule_report', { p_code: code });
           return Array.isArray(j && j.warnings) ? j.warnings : [];
-        } catch (e) { if (isAuthErr(e)) throw e; return []; }
+        } catch (e) {
+          if (isAuthErr(e)) throw e;
+          return e && e.code === 'PGRST202' ? [] : ['규칙을 지켰는지 확인하지 못했어요(방 결과는 그대로예요). 처음 화면으로 갔다가 방 배정을 다시 열면 다시 확인해요.'];
+        }
       },
     };
 
@@ -335,18 +334,18 @@ const DRAW_CONFIG = {
     const isAuthErr = (e) => !PRACTICE && /비밀번호/.test(String(e && e.message));
 
     // ── 한 팀씩: 어디까지 공개했는지 ────────────────
-    // 결과는 DB 에 있고, '몇 번째 팀(방)까지 화면에 공개했는지'만 이 기기에 둔다(연습 모드는 이 화면 메모리에만).
-    // 지금 결과와 함께 저장해 두고(sig), 결과가 바뀌었으면(비우기·다시 뽑기·누가 더 뽑음 등) 버리고 첫 팀(방)부터 다시 공개한다.
+    // 결과는 DB 에 있고, '몇 번째 팀까지 화면에 공개했는지'만 이 기기에 둔다(연습 모드는 이 화면 메모리에만).
+    // 지금 결과와 함께 저장해 두고(sig), 결과가 바뀌었으면(비우기·다시 뽑기·누가 더 뽑음 등) 버리고 첫 팀부터 다시 공개한다.
     const REVEAL_KEY = 'draw-reveal';
     const practiceReveal = {};
-    const groupsFor = (kind) => KINDS[kind].groups.filter((g) => S.people.some((p) => eligible(p, kind) && p[kind] === g)); // 사람이 있는 팀·방만, 정해진 순서로
+    const groupsFor = (kind) => KINDS[kind].groups.filter((g) => S.people.some((p) => eligible(p, kind) && p[kind] === g)); // 사람이 있는 팀만, 정해진 순서로
     function resultSig(kind) {
       const t = S.people.filter((p) => eligible(p, kind) && p[kind]).map((p) => `${p.id}:${p[kind]}`).sort().join(',');
       let h = 5381;
       for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0;
       return `${kind}:${t.length}:${h}`;
     }
-    function savedReveal(kind) { // 마지막으로 공개한 팀(방)의 순번. 모르거나 결과가 바뀌었으면 -1
+    function savedReveal(kind) { // 마지막으로 공개한 팀의 순번. 모르거나 결과가 바뀌었으면 -1
       const r = PRACTICE ? practiceReveal[kind] : store.get(`${REVEAL_KEY}-${kind}`);
       return r && r.sig === resultSig(kind) && Number.isInteger(r.idx) ? r.idx : -1;
     }
@@ -659,7 +658,7 @@ const DRAW_CONFIG = {
       $('#slot').classList.remove('land');
     }
     function renderWheel(p) {
-      $('#wheel').innerHTML = optionsFor(p, S.kind).map((k) => `<span class="opt ${groupClass(k)}" data-key="${k}" data-testid="draw-wheel-${k}">${esc(shortLabel(k))}</span>`).join('');
+      $('#wheel').innerHTML = TEAM_KEYS.map((k) => `<span class="opt ${groupClass(k)}" data-key="${k}" data-testid="draw-wheel-${k}">${esc(shortLabel(k))}</span>`).join('');
     }
     function flash(color) {
       if (reduced()) return;
@@ -683,7 +682,7 @@ const DRAW_CONFIG = {
     }
 
     // ── 한 명씩 ───────────────────────────────────────────
-    // 1) 이름이 섞이다 멈춤 → 2) 팀·방 돌림판이 돌다 DB 답에서 멈춤 → 3) 공개(번쩍임·확대·꽃가루)
+    // 1) 이름이 섞이다 멈춤 → 2) 팀 돌림판이 돌다 DB 답에서 멈춤 → 3) 공개(번쩍임·확대·꽃가루)
     function startPick(p) {
       const req = api.pick(S.kind, p, (n) => setMsg(`연결이 느려 다시 보내고 있어요… (${n})`));
       req.catch(() => {}); // 거절은 spinWheel 이 받아 처리(처리 전 경고만 막음)
@@ -735,7 +734,7 @@ const DRAW_CONFIG = {
     }
     // 돌림판: 답이 오고 최소 시간이 지날 때까지 일정하게 돌다가, 답에서 멈추도록 점점 느려짐. 요청이 실패하면 바로 멈추고 던짐
     async function spinWheel(p, req) {
-      const keys = optionsFor(p, S.kind);
+      const keys = TEAM_KEYS;
       const chips = [...$('#wheel').children];
       const light = (j, win) => chips.forEach((c, n) => { c.classList.toggle('on', n === j && !win); c.classList.toggle('win', n === j && !!win); });
       let settled = null;
@@ -750,7 +749,7 @@ const DRAW_CONFIG = {
       }
       if (settled.e) { light(-1); throw settled.e; }
       const target = keys.indexOf(settled.v);
-      if (target < 0) { light(-1); return settled.v; } // 진행자가 다른 성별의 방에 직접 넣어 둔 사람 등: 돌림판에 없는 방은 그냥 공개
+      if (target < 0) { light(-1); return settled.v; } // 돌림판에 없는 값(예상 밖)이면 돌림판 없이 그냥 공개
       if (!reduced()) {
         const steps = ((target - i + keys.length) % keys.length) + keys.length * (keys.length > 2 ? 1 : 2);
         for (let s = 1; s <= steps; s++) {
@@ -815,7 +814,7 @@ const DRAW_CONFIG = {
     }
 
     // ── 한 팀씩 ─────────────────────────────────────
-    // 첫 누름에 남은 사람을 한 명씩 DB 로 정해 저장한 뒤(그동안 이름이 섞임), 누를 때마다 팀·방 하나씩 그 사람들을 공개한다
+    // 첫 누름에 남은 사람을 한 명씩 DB 로 정해 저장한 뒤(그동안 이름이 섞임), 누를 때마다 팀 하나씩 그 사람들을 공개한다
     async function stepGroup() {
       if (S.queue.length) return saveAll();
       if (S.groupIdx + 1 >= S.groupList.length) return finale();
@@ -846,7 +845,7 @@ const DRAW_CONFIG = {
             showName(p, true);
             return fail(e, { retry: saveAll, afterSkip: saveAll });
           }
-          p[S.kind] = v; // 아직 결과판에는 안 보임(팀·방 공개 때 보임)
+          p[S.kind] = v; // 아직 결과판에는 안 보임(그 팀 공개 때 보임)
           S.queue = S.queue.filter((id) => id !== p.id);
         }
       } finally { stop = true; }
@@ -884,7 +883,7 @@ const DRAW_CONFIG = {
     }
 
     // ── 전체 한 번에(기본) ────────────────────────────────
-    // 한 번 누르면 룰렛이 돌며 남은 사람을 한 명씩 DB 로 정해 저장한다(이름이 섞이고 팀·방 칸에 불이 돎, 진행 막대가 참).
+    // 한 번 누르면 룰렛이 돌며 남은 사람을 한 명씩 DB 로 정해 저장한다(이름이 섞이고 팀 칸에 불이 돎, 진행 막대가 참).
     // 저장이 끝나고 최소 시간(rouletteMinMs)이 지나면 점점 느려지다 멈추고, 모든 칸이 한꺼번에 켜진 뒤 저절로 전체 결과 화면으로 넘어간다.
     async function stepAll() {
       if (S.queue.length) return rouletteAll();
@@ -912,12 +911,12 @@ const DRAW_CONFIG = {
       wheel.classList.remove('all-on');
       wheel.innerHTML = KINDS[k].groups.map((g) => `<span class="opt ${groupClass(g)}" data-key="${g}" data-testid="draw-wheel-${g}">${esc(TEAMS[g])}</span>`).join('');
       const chips = [...wheel.children];
-      // 이름과 함께 칸에 불: 이미 정해진 사람이면 그 사람의 진짜 팀(방)만 밝게(on).
-      // 아직 안 정한 사람이면 어느 칸도 밝히지 않고 그 사람이 갈 수 있는 칸(방은 같은 성별)만 옅게(maybe) — 정해진 짝처럼 보이지 않게.
+      // 이름과 함께 칸에 불: 이미 정해진 사람이면 그 사람의 진짜 팀만 밝게(on).
+      // 아직 안 정한 사람이면 어느 칸도 밝히지 않고 그 사람이 갈 수 있는 칸(네 팀 모두)만 옅게(maybe) — 정해진 짝처럼 보이지 않게.
       // 느려질 때는 모두 저장된 뒤라 보이는 짝이 모두 진짜 결과(맛보기)
       const showPair = (p) => {
         showName(p, false);
-        const opts = p[k] ? [] : optionsFor(p, k);
+        const opts = p[k] ? [] : TEAM_KEYS;
         chips.forEach((c) => {
           c.classList.toggle('on', !!p[k] && c.dataset.key === p[k]);
           c.classList.toggle('maybe', opts.includes(c.dataset.key));
@@ -1166,7 +1165,7 @@ const DRAW_CONFIG = {
           if (S.unit === 'all') { // 모두 정해졌으면 룰렛 없이 전체 결과. 다시 뽑으려면 '모두 비우고 처음부터'
             acts.push(`<button class="btn big primary" type="button" data-act="keep" data-testid="draw-show-result">전체 결과 보기 ▶</button>`);
             hint = `룰렛 없이 전체 결과를 바로 보여 줘요. 다시 뽑으려면 <b>모두 비우고 처음부터</b>를 눌러요(한 번 더 물어봐요).`;
-          } else if (S.unit === 'group') { // 모두 정해졌으면 팀(방) 하나씩 공개. 이 기기에서 하다 끊겼으면 이어서
+          } else if (S.unit === 'group') { // 모두 정해졌으면 팀 하나씩 공개. 이 기기에서 하다 끊겼으면 이어서
             const gl = groupsFor(k);
             const r = savedReveal(k);
             if (r >= 0 && r < gl.length - 1) {
@@ -1240,8 +1239,8 @@ const DRAW_CONFIG = {
     }
 
     // 뽑기 시작: 남은 사람은 무작위 순서로 줄 세움.
-    // 한 명씩: 이미 뽑은 사람은 처음부터 결과판에 보임. 한 팀씩: 이미 뽑은 사람도 자기 팀(방)을 공개할 때 함께 나옴(그 전에는 안 보임).
-    // opt.resumeIdx: 이 기기에서 그 순번의 팀(방)까지 공개했었음 → 그다음부터. opt.finale: 바로 마지막 장면
+    // 한 명씩: 이미 뽑은 사람은 처음부터 결과판에 보임. 한 팀씩: 이미 뽑은 사람도 자기 팀을 공개할 때 함께 나옴(그 전에는 안 보임).
+    // opt.resumeIdx: 이 기기에서 그 순번의 팀까지 공개했었음 → 그다음부터. opt.finale: 바로 마지막 장면
     function begin(opt = {}) {
       const k = S.kind;
       const grp = S.unit === 'group';
@@ -1270,7 +1269,7 @@ const DRAW_CONFIG = {
         S.groupList = groupsFor(k);
         S.groupIdx = Math.max(-1, Math.min(opt.resumeIdx == null ? -1 : opt.resumeIdx, S.groupList.length - 1));
         if (S.groupIdx + 1 >= S.groupList.length) return go(finale);
-        for (const g of S.groupList.slice(0, S.groupIdx + 1)) { // 이미 공개했던 팀(방)은 결과판에 다시 보임
+        for (const g of S.groupList.slice(0, S.groupIdx + 1)) { // 이미 공개했던 팀은 결과판에 다시 보임
           for (const p of el.filter((x) => x[k] === g).sort(byName)) { S.shown.add(p.id); S.order.push(p.id); }
         }
         sub = S.groupIdx < 0 ? `누르면 ${groupLabel(S.groupList[0])}부터 하나씩 공개해요`

@@ -8,13 +8,11 @@
 //   9) 아침 메뉴 초기화 = admin_clear('menu') 한 번, 예전 DB(그 항목 거절)에서는 예전 방식으로 대신   10) 390px·1280px·프로젝터 보기
 // 사용: node run.mjs shuffle   (DB 올리기 → 시험 → DB 끄기). 운영 DB 에는 닿지 않음(helpers.mjs 의 guardNetwork).
 // 견본 이름은 seed.mjs 의 지어낸 이름('견본○'), 관리자 비밀번호는 시험용 값.
-import assert from 'node:assert/strict';
 import { ADMIN_CODE, connect } from './db.mjs';
-import { resetRoster, roster } from './seed.mjs';
+import { configRows as settings, diff, fillWithCars as fill, filled, peopleRows as rows, roster } from './seed.mjs';
 import { startServer } from './server.mjs';
-import { openTestBrowser } from './helpers.mjs';
+import { dialogs, openTestBrowser, passCounter, rememberAdmin } from './helpers.mjs';
 
-const CARS = [{ id: 'car1', name: '1호차', label: '견본 문구', driver: 29 }, { id: 'car2', name: '2호차', label: '' }]; // 운전자: 견본고(id 29)
 const BEFORE = '2026-11-24T10:00:00+09:00'; // 마감 전(화면 시계)
 const AFTER = '2026-11-26T10:00:00+09:00';  // 마감 뒤(화면 시계)
 const ITEM = {
@@ -26,44 +24,12 @@ const ALL_COLS = ['team', 'picked_at', 'room', 'menu', 'lunch', 'activity', 'car
 const title = (what, mode) => (mode === 'all' ? `${ITEM[what].label} 전부 새로 섞기` : `${ITEM[what].label} 자동 섞기 · 안 뽑은 사람만`);
 const OLD_DB = 'DB가 아직 새 버전이 아니에요. 진행자(개발 담당)에게 supabase.sql을 다시 적용해 달라고 해 주세요.';
 
-// 여섯 항목을 채운 상태: seed --picked(팀·아침 12명, 방 10명, 점심 8명, 자유시간 6명) + 차량 목록·운전자 + 차량 손님 5명(id 1~5)
-async function fill(db, opts = {}) {
-  await resetRoster(db, { picked: true, ...opts });
-  await db.query('select public.admin_set_cars($1, $2::jsonb)', [ADMIN_CODE, JSON.stringify(CARS)]);
-  await db.query("update public.people set car = case when id % 2 = 0 then 'car1' else 'car2' end, car_at = now() - (10 - id) * interval '1 second' where id <= 5");
-}
-const rows = async (db) => (await db.query(
-  `select id, dept, name, title, gender, is_exec, team, picked_at::text, menu, room, activity, lunch, car, car_at::text from public.people order by id`)).rows;
-const settings = async (db) => Object.fromEntries((await db.query(
-  `select key, value from public.config where key in ('cars', 'schedule', 'admin_code') order by key`)).rows.map((r) => [r.key, r.value]));
-const filled = (rs, cols) => rs.filter((r) => cols.some((c) => r[c] != null)).length;
-function diff(a, b, ignore = []) {
-  const out = [];
-  if (a.length !== b.length) out.push(`인원 ${a.length} → ${b.length}`);
-  for (const x of a) {
-    const y = b.find((r) => r.id === x.id);
-    if (!y) { out.push(`${x.id} 사라짐`); continue; }
-    for (const k of Object.keys(x)) if (!ignore.includes(k) && String(x[k]) !== String(y[k])) out.push(`${x.id}.${k}: ${x[k]} → ${y[k]}`);
-  }
-  return out;
-}
-// 확인 상자: 오는 순서대로 plan(true = 확인, false = 취소). 계획이 없으면 취소
-function dialogs(page) {
-  const seen = [], plan = [];
-  page.on('dialog', async (d) => {
-    seen.push({ type: d.type(), msg: d.message() });
-    if (plan.shift()) await d.accept(); else await d.dismiss();
-  });
-  return { seen, plan: (...a) => plan.push(...a) };
-}
-
 export async function shuffleTests() {
   const db = await connect();
   const server = await startServer({ port: 0 });
   const env = await openTestBrowser(server.url);
-  let pass = 0;
-  const ok = (cond, msg) => { assert.ok(cond, msg); pass++; console.log('  통과: ' + msg); };
-  const eq = (a, b, msg) => { assert.deepEqual(a, b, `${msg}\n    기대: ${JSON.stringify(b)}\n    실제: ${JSON.stringify(a)}`); pass++; console.log('  통과: ' + msg); };
+  const counter = passCounter();
+  const { ok, eq } = counter;
   const errors = [];
   const writes = (from) => server.calls.slice(from).filter((c) => /^admin_|^pick/.test(c.fn)).map((c) => c.fn + (c.args.p_what ? `(${c.args.p_what}${c.args.p_mode ? ',' + c.args.p_mode : ''})` : '') + (c.status >= 400 ? `:${c.status}` : ''));
   const R = roster();
@@ -74,7 +40,7 @@ export async function shuffleTests() {
     await page.setViewportSize({ width, height: 900 });
     page.on('pageerror', (e) => errors.push(e.message));
     if (clock) await page.clock.setFixedTime(new Date(clock));
-    await page.addInitScript((c) => { try { localStorage.setItem('team-picker-admin', JSON.stringify(c)); if (!sessionStorage.getItem('fresh')) { localStorage.removeItem('team-picker-board-open'); sessionStorage.setItem('fresh', '1'); } } catch {} }, ADMIN_CODE);
+    await rememberAdmin(page, null);
     const d = dialogs(page);
     await page.goto(`${server.url}/board.html${url}`);
     if (!/tv=1/.test(url)) await page.locator('#glanceBody tr').nth(28).waitFor({ timeout: 10000 });
@@ -454,7 +420,7 @@ export async function shuffleTests() {
     eq(errors, [], '페이지 오류 없음');
     env.guard.assertClean();
     console.log(`  운영 주소로 나간 요청 0건(로컬로 돌린 supabase 요청 ${env.guard.proxied.length}건)`);
-    return { ok: true, pass };
+    return { ok: true, pass: counter.pass };
   } finally {
     await env.close();
     await server.close();

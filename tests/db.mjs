@@ -1,5 +1,6 @@
 // 로컬 시험용 postgres 를 따로 띄우고 끄는 도구. 운영 DB(Supabase)와는 아무 관계가 없다.
-// - 데이터 폴더: tests/.pgdata (gitignore), 포트: 기본 54329(환경변수 PGTEST_PORT), 127.0.0.1 만 듣는다(유닉스 소켓 없음).
+// - 데이터 폴더: 기본 tests/.pgdata(환경변수 PGTEST_DATA, 로그는 그 옆 <폴더>.log, gitignore), 포트: 기본 54329(환경변수 PGTEST_PORT), 127.0.0.1 만 듣는다(유닉스 소켓 없음).
+//   node run.mjs all 은 묶음마다 PGTEST_DATA·PGTEST_PORT·TEST_SERVER_PORT 를 따로 줘서 동시에 돌린다.
 // - 이미 돌고 있는 다른 postgres 는 건드리지 않는다(포트가 이미 쓰이면 멈춘다).
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -9,8 +10,8 @@ import pg from 'pg';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const ROOT = join(HERE, '..');
-export const PGDATA = join(HERE, '.pgdata');
-export const PGLOG = join(HERE, '.pgdata.log');
+export const PGDATA = process.env.PGTEST_DATA || join(HERE, '.pgdata');
+export const PGLOG = PGDATA + '.log';
 export const PORT = Number(process.env.PGTEST_PORT || 54329);
 export const DB = 'draw_test';
 export const ADMIN_CODE = 'test-admin-code-0000'; // 시험용 관리자 비밀번호(운영 값 아님)

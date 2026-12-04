@@ -13,14 +13,16 @@ import { fileURLToPath } from 'node:url';
 import { ADMIN_CODE, connect } from './db.mjs';
 import { resetRoster } from './seed.mjs';
 import { startServer } from './server.mjs';
-import { guardNetwork, launchBrowser } from './helpers.mjs';
+import { enterGate as gate, launchBrowser, participantLogin, scenarioRunner, sleep, tid, waitFn } from './helpers.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SHOTS = process.env.DRAW_SHOTS || join(HERE, '.out', 'draw-shots');
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const TEAM_ORDER = ['red', 'blue', 'yellow', 'green'];
 const TEAM_KO = { red: '빨강', blue: '파랑', yellow: '노랑', green: '초록' };
 const ROOM_ORDER = ['m1', 'm2', 'm3', 'm4', 'm5', 'f1', 'f2'];
+// 실제 연출 시간으로 도는 시나리오: 시간 자체(룰렛 최소 시간·움직임 줄이기·건너뛴 뒤 바로)·화면 보호 시간·연타·마우스 연속 클릭·장면/전환 캡처·
+// 도는(섞는·느려지는) 도중에 표본을 뜨는 것(19·30·30.3·30.4·30.5)을 본다. 나머지는 연출 시간을 1/10 로 줄여 돈다(helpers.mjs fastTiming → draw.js 의 window.__TEST_TIMING__).
+const REAL_TIME = new Set(['1', '7', '10', '11', '12', '16', '18', '19', '24', '24.5', '24.6', '30', '30.3', '30.4', '30.5', '43', '45']);
 
 export async function drawTests(only = []) {
   mkdirSync(SHOTS, { recursive: true });
@@ -30,7 +32,6 @@ export async function drawTests(only = []) {
   const results = [];
   const layoutFindings = [];
   const shotFiles = [];
-  let cur = null; // 지금 돌고 있는 시나리오(context 정리·가드 확인용)
 
   // ── 도우미 ──────────────────────────────────────────
   const rows = async () => (await db.query('select * from people order by id')).rows.map((r) => ({ ...r, id: Number(r.id) })); // bigint 는 문자열로 와서 숫자로
@@ -51,38 +52,15 @@ export async function drawTests(only = []) {
     return out;
   };
 
-  async function scenario(num, name, fn) {
-    if (only.length && !only.includes(String(num))) return;
-    const t0 = Date.now();
-    const s = { num, name, checks: 0, fails: [], notes: [], guards: [], errors: [], ctxs: [], consoles: [] };
-    s.ok = (c, msg) => { s.checks++; if (!c) s.fails.push(msg); return !!c; };
-    s.eq = (a, b, msg) => s.ok(JSON.stringify(a) === JSON.stringify(b), `${msg}: 실제 ${JSON.stringify(a)} / 기대 ${JSON.stringify(b)}`);
-    s.note = (m) => s.notes.push(m);
-    cur = s;
-    process.stdout.write(`[${num}] ${name} ... `);
-    try { await fn(s); } catch (e) { s.fails.push('예외: ' + String(e.stack || e).split('\n').slice(0, 5).join(' | ')); }
-    for (const g of s.guards) s.ok(g.blocked.length === 0, `허용 안 된 외부 요청: ${g.blocked.join(', ')}`); // 운영 DB 등 외부 접근 0건
-    s.ok(s.errors.length === 0, `페이지 오류(pageerror): ${s.errors.join(' | ')}`);
-    s.ok(!s.consoles.some((t) => t.includes(ADMIN_CODE)), '콘솔에 관리자 비밀번호가 안 나옴'); // 모든 시나리오 공통
-    for (const c of s.ctxs) await c.close().catch(() => {});
-    const ok = s.fails.length === 0;
-    results.push({ num, name, ok, checks: s.checks, fails: s.fails, notes: s.notes, ms: Date.now() - t0 });
-    console.log(`${ok ? '통과' : '실패'} (${s.checks}개 확인, ${((Date.now() - t0) / 1000).toFixed(1)}초)`);
-    for (const f of s.fails) console.log('    ✗ ' + f);
-    for (const n of s.notes) console.log('    · ' + n);
-    cur = null;
-  }
+  // node run.mjs all 이 이 묶음을 나눠 돌릴 때(TEST_SHARD=k/n): 고른 시나리오를 차례로 n 몫에 돌려 가며 나누고 k 번째 몫만 돈다
+  const run = scenarioRunner({ only, results, realTime: REAL_TIME });
+  const { scenario } = run;
 
   /** 새 context(+가드). code:true 면 관리자 비밀번호를 localStorage 'team-picker-admin' 에 미리 넣어 둔다(board.html 에 들어간 적이 있는 기기 흉내).
    *  draw.html 은 그 값을 쓰지 않으므로(입구에서 직접 넣음) 들어가는 것은 openLive·enterGate 가 한다. */
   async function newCtx(o = {}) {
-    const { code, trace, ...rest } = o;
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'ko-KR', ...rest });
-    const g = await guardNetwork(ctx, server.url);
-    cur.guards.push(g);
-    cur.ctxs.push(ctx);
-    ctx.on('page', (p) => { p.on('pageerror', (e) => cur.errors.push(e.message)); p.on('console', (m) => cur.consoles.push(m.text())); });
-    if (code) await ctx.addInitScript((c) => { try { localStorage.setItem('team-picker-admin', JSON.stringify(c)); } catch {} }, ADMIN_CODE);
+    const { trace, ...rest } = o;
+    const { ctx, guard } = await run.newCtx(browser, server.url, rest);
     if (trace) await ctx.addInitScript(() => { // 화면·단계·groupIndex 가 바뀐 순서를 4ms 마다 기록(팀 건너뛰기·되돌아감·룰렛 반복 확인)
       window.__trace = []; let last = null;
       const rec = () => { const d = window.__draw; if (!d) return; const k = `${d.view}|${d.groupIndex}|${d.phase}`; if (k !== last) { last = k; window.__trace.push({ v: d.view, g: d.groupIndex, ph: d.phase, t: performance.now() }); } };
@@ -94,16 +72,15 @@ export async function drawTests(only = []) {
       });
     });
     const page = await ctx.newPage();
-    return { ctx, page, guard: g };
+    return { ctx, page, guard };
   }
   const st = (page) => page.evaluate(() => { const d = window.__draw; return d ? JSON.parse(JSON.stringify(d)) : null; });
-  const wait = (page, fn, arg, timeout = 60000) => page.waitForFunction(fn, arg, { timeout, polling: 30 });
+  const wait = waitFn;
   // 뽑는 화면(play)은 열린 직후 보호 시간(screenGuardMs.play) 동안 진행 키를 받지 않으므로, 그게 끝날 때까지 기다림
   const waitView = (page, v, t) => wait(page, (x) => window.__draw && window.__draw.view === x && !window.__draw.busy && (x !== 'play' || !window.__draw.guarded), v, t);
   const waitReady = (page, t) => wait(page, () => { const d = window.__draw; return d && !d.busy && d.phase === 'ready'; }, null, t);
   const waitFinale = (page, t) => wait(page, () => { const d = window.__draw; return d && d.view === 'finale' && !d.busy; }, null, t);
   const waitErr = (page, t) => wait(page, () => { const d = window.__draw; return d && d.phase === 'error' && !d.busy; }, null, t);
-  const tid = (page, id) => page.locator(`[data-testid="${id}"]`);
   const text = async (page, id) => (await tid(page, id).innerText()).replace(/\s+/g, ' ').trim();
   const visible = (page, id) => tid(page, id).isVisible();
   const G = '?unit=group'; // 남겨 둔 '한 팀씩' 시험용 주소 옵션
@@ -111,16 +88,7 @@ export async function drawTests(only = []) {
   const dedup = (a) => a.filter((x, i) => i === 0 || x !== a[i - 1]);
   const unguard = (page) => wait(page, () => window.__draw && !window.__draw.guarded && !window.__draw.busy); // 화면 전환 직후 보호 시간이 끝날 때까지
 
-  /** 입구: 서버 확인이 끝날 때까지 기다린 뒤(같은 탭이면 저절로 들어감) 아직 입구면 비밀번호를 넣고 Enter. 직접 넣었으면 true */
-  async function enterGate(page, pw = ADMIN_CODE) {
-    await wait(page, () => { const d = window.__draw; return d && (d.view !== 'login' || (!d.busy && d.gate !== 'checking')); });
-    if ((await st(page)).view !== 'login') return false;
-    await tid(page, 'draw-code').fill(pw);
-    await tid(page, 'draw-code').press('Enter');
-    await wait(page, () => { const d = window.__draw; return d && (d.view !== 'login' || (!d.busy && d.gate !== 'checking')); });
-    if ((await st(page)).view === 'login') throw new Error(`입구를 통과하지 못함: ${await text(page, 'draw-login-error')}`);
-    return true;
-  }
+  const enterGate = (page, pw = ADMIN_CODE) => gate(page, { global: '__draw', code: tid(page, 'draw-code'), err: tid(page, 'draw-login-error'), pw }); // 입구: 직접 넣었으면 true
   async function openLive(page, query = '') { await page.goto(`${server.url}/draw.html${query}`); await enterGate(page); await waitView(page, 'menu'); }
   // 첫 화면 숫자 키는 화면이 막 열린 직후(보호 시간) 무시되므로 보호가 끝난 뒤 누름
   async function chooseKind(page, kind) { await unguard(page); await page.keyboard.press(kind === 'team' ? 'Digit1' : 'Digit2'); await waitView(page, 'intro'); }
@@ -1029,29 +997,11 @@ export async function drawTests(only = []) {
     s.ok(!(await visible(page, 'draw-login')), '같은 탭 새로 고침은 다시 묻지 않음');
     s.eq(server.calls.map((c) => c.fn), ['board_state'], '새로 고침 뒤 서버에 다시 확인 한 번');
 
-    // 관리자 페이지에 들어간 뒤 그 페이지의 발표용 뽑기 링크로 와도 입구가 나옴
-    const bctx = await newCtx();
-    bctx.page.on('dialog', (d) => d.accept());
-    await bctx.page.goto(`${server.url}/board.html`);
-    await bctx.page.locator('#code').fill(ADMIN_CODE);
-    await bctx.page.locator('#codeForm button[type=submit]').click();
-    await bctx.page.locator('#glanceBody tr').first().waitFor({ timeout: 10000 });
-    await bctx.page.locator('#drawLink').click();
-    await bctx.page.waitForURL(/draw\.html/);
-    await waitView(bctx.page, 'login');
-    s.eq((await st(bctx.page)).gate, 'idle', '관리자 페이지 링크로 와도 입구');
-    s.eq(await tid(bctx.page, 'draw-menu').count(), 0, '관리자 페이지 링크로 와도 첫 화면 DOM 없음');
-    s.eq(await bctx.page.evaluate(() => JSON.parse(localStorage.getItem('team-picker-admin'))), ADMIN_CODE, '관리자 페이지의 비밀번호 저장은 그대로');
-
     // 참가자 화면(index.html)
     const ictx = await newCtx();
     const idx = ictx.page;
     await idx.goto(`${server.url}/index.html`);
-    await idx.locator('#dept option', { hasText: '시험영업부' }).waitFor({ state: 'attached', timeout: 10000 });
-    await idx.locator('#dept').selectOption({ label: '시험영업부' });
-    await idx.locator('#name').fill('견본가');
-    await idx.locator('#loginBtn').click();
-    await idx.locator('#goMenu').waitFor({ state: 'visible', timeout: 10000 });
+    await participantLogin(idx, { dept: '시험영업부', name: '견본가' });
     s.ok(await idx.locator('#goMenu').isVisible(), '참가자 메인: 로그인되고 조식 단추 보임');
     s.ok(!(await idx.locator('#goRoom').isVisible()), '참가자 메인: 방 뽑기 단추 숨김 유지');
     s.ok(!(await idx.locator('#goTeam').isVisible()), '참가자 메인: 팀 뽑기 단추 숨김 유지');
@@ -1064,22 +1014,12 @@ export async function drawTests(only = []) {
     const { page } = await newCtx({ code: true });
     await page.goto(`${server.url}/board.html`);
     await page.locator('#glanceBody tr').first().waitFor({ timeout: 10000 });
-    s.eq(await page.locator('#glanceBody tr').count(), 29, '한눈에 보기 줄 수');
-    s.eq(await page.locator('#peopleBody tr').count(), 29, '명단 관리 표 줄 수');
-    const link = page.locator('#drawLink');
-    s.ok(await link.isVisible(), '발표용 뽑기 화면 링크 보임');
-    s.ok(/draw\.html$/.test(await link.getAttribute('href')), `링크 주소: ${await link.getAttribute('href')}`);
+    const link = page.locator('#drawLink'); // 줄 수(smoke)·링크 모양과 주소(admin 6)는 그쪽에서 봄
     await page.locator('#roomCard > summary').click();
     s.ok(await page.locator('#roomAuto').isVisible(), '객실표를 펴면 방 전부 새로 섞기 단추 보임');
     page.once('dialog', (d) => d.accept()); // 자동 섞기는 확인을 한 번만 받음(뒤 단계의 뜻밖의 확인 상자는 받지 않음)
     await page.locator('#roomAuto').click();
-    await wait(page, () => document.getElementById('roomMsg').textContent.length > 0, null, 15000);
-    s.ok(/남녀 따로/.test(await page.locator('#roomMsg').innerText()) && /남자 임원은 남자 1호실/.test(await page.locator('#roomMsg').innerText()), `자동으로 나누기 안내: ${await page.locator('#roomMsg').innerText()}`);
-    const rs = await rows();
-    const men = counts(rs, 'room', ['m1', 'm2', 'm3', 'm4', 'm5']); const women = counts(rs, 'room', ['f1', 'f2']);
-    s.eq(rs.filter((x) => x.room).length, 29, '자동으로 나누기: 전원 방');
-    s.ok(spread(men) <= 1 && spread(women) <= 1, `자동으로 나누기 인원 차이 ≤1: 남 ${JSON.stringify(men)} 여 ${JSON.stringify(women)}`);
-    s.eq(rs.filter((x) => x.room[0] !== (x.gender === '남' ? 'm' : 'f')).length, 0, '자동으로 나누기: 성별 섞임 0');
+    await wait(page, () => document.getElementById('roomMsg').textContent.length > 0, null, 15000); // 결과·규칙 검사는 shuffle 2·admin_shuffle_db_test.sh 가 봄
     // 링크로 가도 입구가 나오고, 비밀번호를 넣어야 열림
     await link.click();
     await page.waitForURL(/draw\.html/);
@@ -1835,7 +1775,7 @@ export async function drawTests(only = []) {
 
   // ══ 31. 방 규칙 경고(warnings)·규칙 설정·예전 DB ══════════════════════
   const setCfg = async (k, v) => { if (v == null) await db.query('delete from public.config where key = $1', [k]); else await db.query('insert into public.config (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value', [k, v]); };
-  await scenario(31, '[방] 규칙 경고 표시(정하면서·다시 들어가서) · 임원 m1·디자인 f1 · 예전 DB(함수 없음)에서도 정상', async (s) => {
+  await scenario(31, '[방] 규칙 경고 표시(정하면서·다시 들어가서) · 임원 m1·디자인 f1 · 예전 DB(함수 없음)에서도 정상 · 규칙 확인이 실패하면 안내', async (s) => {
     try {
       // 31-a 설정이 틀리면: 정하는 순간 경고가 결과판에 작게 보임, 다시 들어가면 room_rule_report 로 읽음
       await resetRoster(db); resetCalls();
@@ -1888,6 +1828,20 @@ export async function drawTests(only = []) {
       await tid(page, 'draw-finale-home').click(); await waitView(page, 'menu');
       d = await openRoom(page);
       s.eq([d.view, d.warnings, await text(page, 'draw-page-error')], ['finale', [], ''], '[예전 DB] 다시 들어가도 안내·오류 없이 결과판(room_rule_report 없음)');
+      // 31-d room_rule_report 가 통신·서버 오류로 실패하면: 조용히 '경고 없음'이 아니라 '규칙 확인을 못 했다'는 안내 한 줄(결과판은 그대로)
+      server.missing.delete('admin_shuffle'); server.missing.delete('room_rule_report');
+      await resetRoster(db); resetCalls();
+      ({ page } = await newCtx({ code: true }));
+      await openLive(page); await openRoom(page);
+      await assignRoom(page);
+      await tid(page, 'draw-finale-home').click(); await waitView(page, 'menu');
+      await page.route(/\/rpc\/room_rule_report$/, (r) => r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: '시험용 서버 오류', code: 'XX000', details: null, hint: null }) }));
+      d = await openRoom(page);
+      const rs3 = await rows();
+      s.eq([d.view, d.warnings.length], ['finale', 1], '[규칙 확인 실패] 결과판은 그대로 나오고 안내 1개');
+      s.ok(await visible(page, 'draw-room-warn') && /확인하지 못했어요/.test(await text(page, 'draw-room-warn')), `[규칙 확인 실패] 안내: ${await text(page, 'draw-room-warn')}`);
+      s.eq(await finaleMap(page), mapOf(rs3, 'room'), '[규칙 확인 실패] 결과판 = DB');
+      s.eq(await text(page, 'draw-page-error'), '', '[규칙 확인 실패] 오류 상자는 안 뜸');
     } finally {
       server.missing.delete('admin_shuffle'); server.missing.delete('room_rule_report');
       await setCfg('room_exec', null); await setCfg('room_design_dept', null);

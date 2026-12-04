@@ -179,3 +179,9 @@ $$;
 -- 함수는 기본으로 PUBLIC 이 부를 수 있으니 거둔다(시험 함수는 postgres 만)
 revoke all on all functions in schema t from public;
 revoke all on all procedures in schema t from public;
+
+-- 마감(choices_closed)을 시험 안에서만 먼 미래로: supabase.sql 을 다시 Run 할 때마다 이 파일도 다시 불러 덮어쓴다(끝에서 원래 정의로 되돌림).
+create table if not exists t.deadline (d timestamptz);
+delete from t.deadline;
+insert into t.deadline values (now() + interval '1 day');
+create or replace function public.choices_closed() returns boolean language sql stable as $$ select now() >= (select d from t.deadline limit 1) $$;

@@ -107,7 +107,7 @@ body.draw { margin: 0; overflow: hidden; display: flex; align-items: center; jus
 @keyframes tick { from { transform: translateY(-45%); opacity: .2; filter: blur(calc(var(--u) * .25)); } to { transform: none; opacity: 1; filter: none; } }
 @keyframes land { 0% { transform: scale(.8); } 60% { transform: scale(1.12); } 100% { transform: none; } }
 
-/* 돌림판: 팀(4색) 또는 방(그 성별의 방) 칸에 불이 돌다 멈춤 */
+/* 돌림판: 팀(4색) 칸에 불이 돌다 멈춤 */
 .wheel { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(var(--u) * .9); min-height: calc(var(--u) * 5.6); max-width: 100%;
          padding: calc(var(--u) * .8) calc(var(--u) * 1.2); box-sizing: border-box; } /* 칩이 1.14배로 커지고 빛이 번져도 칸 안에 들게 여백 */
 .wheel:empty { display: none; }
@@ -133,7 +133,7 @@ body.draw { margin: 0; overflow: hidden; display: flex; align-items: center; jus
 .stage[data-unit="all"] .reveal { gap: calc(var(--u) * 2); padding: calc(var(--u) * 2) calc(var(--u) * 6); }
 .stage[data-unit="all"] .slot { max-width: calc(var(--u) * 64); height: calc(var(--u) * 16); }
 .stage[data-unit="all"] .flash { background: radial-gradient(circle at 50% 42%, var(--flash, #fff), transparent 70%); }
-/* 룰렛: 모든 팀(방) 칸에 불이 돌다가, 멈추면 한꺼번에 켜짐 */
+/* 룰렛: 모든 팀 칸에 불이 돌다가, 멈추면 한꺼번에 켜짐 */
 .wheel.roulette { gap: calc(var(--u) * 1.8); padding: calc(var(--u) * 1) calc(var(--u) * 1.4); }
 .wheel.roulette .opt { min-width: calc(var(--u) * 10); height: calc(var(--u) * 6.4); font-size: calc(var(--u) * 2.6); transition: opacity .06s, transform .06s, box-shadow .06s; }
 .wheel.roulette .opt.maybe { opacity: .5; } /* 아직 안 정한 사람: 갈 수 있는 칸만 옅게(정해진 짝처럼 보이지 않게) */
@@ -147,7 +147,7 @@ body.draw { margin: 0; overflow: hidden; display: flex; align-items: center; jus
 .savebar span { position: relative; display: flex; align-items: center; justify-content: center; height: 100%; font-size: calc(var(--u) * 1.7); font-weight: 800;
                 color: #fff; text-shadow: 0 0 calc(var(--u) * .4) rgb(0 0 0 / .9); font-variant-numeric: tabular-nums; }
 
-/* 한 팀·한 방씩 공개할 때의 공개 상자 */
+/* 한 팀씩 공개할 때의 공개 상자 */
 .group-box { display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 1.4); width: 100%; }
 .group-box h3 { margin: 0; padding: calc(var(--u) * .6) calc(var(--u) * 3.6); border-radius: calc(var(--u) * 1.6); font-size: calc(var(--u) * 4.4); font-weight: 900; }
 .group-box h3.pop { animation: pop .7s cubic-bezier(.2, 1.5, .35, 1) both; }
@@ -211,7 +211,7 @@ body.draw { margin: 0; overflow: hidden; display: flex; align-items: center; jus
 .finale-board .rrow.women .grp ol { columns: 2; column-gap: calc(var(--u) * 1); } /* 여자 방은 칸이 넓어 이름을 두 줄로 흘림(한 방에 5~6명이어도 한 화면에) */
 .finale-board .rrow.women .grp li { break-inside: avoid; }
 .finale-board .grp { animation: rise .5s ease-out both; animation-delay: calc(var(--i, 0) * 120ms); }
-/* 전체 한 번에: 룰렛이 멈추면 팀(방) 색이 한꺼번에 켜지고, 이름이 모든 칸에 같은 줄부터 함께 채워짐(약 2초) */
+/* 전체 한 번에: 룰렛이 멈추면 팀 색이 한꺼번에 켜지고, 이름이 모든 칸에 같은 줄부터 함께 채워짐(약 2초) */
 .finale-board.enter .grp { animation: none; }
 .finale-board.enter .grp-h { animation: lightup .9s ease-out both; animation-delay: calc(var(--i, 0) * 50ms); }
 @keyframes lightup { 0% { filter: grayscale(1) brightness(.45); } 45% { filter: grayscale(0) brightness(1.7); } 100% { filter: none; } }

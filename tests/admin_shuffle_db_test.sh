@@ -4,7 +4,7 @@
 #
 # 돌리기:  bash tests/admin_shuffle_db_test.sh
 #   (Postgres 도구 위치가 다르면  PG_BIN=/경로/bin bash tests/admin_shuffle_db_test.sh)
-#   통계 판 수를 줄이려면  QUICK=1 bash tests/admin_shuffle_db_test.sh
+#   기본은 통계 판 수를 줄여 빠르게. 판 수를 늘리려면(PR 직전)  FULL=1 bash tests/admin_shuffle_db_test.sh
 #
 # 하는 일: 임시 폴더에 새 Postgres 클러스터를 만들어 127.0.0.1 의 빈 포트로 띄우고(tests/car_db_test.sh 와 같은 방식),
 #   Supabase 흉내 → supabase.sql 을 두 번 Run → 시험 → 클러스터 삭제. 견본 이름은 모두 지어낸 이름, 관리자 비밀번호도 시험용 값이다.
@@ -12,7 +12,7 @@
 set -u
 
 PG_BIN=${PG_BIN:-/opt/homebrew/bin}
-QUICK=${QUICK:-0}
+FULL=${FULL:-0}
 OLD_REV=${OLD_REV:-72e66e3}   # pick_car 를 고치기 전 판(이 판의 pick_car 와 지금 pick_car 를 같은 난수로 비교)
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
@@ -219,7 +219,7 @@ eq "그 사람은 팀 없음" "" "$(sql "select team from people where name = 'Y
 has "방에서도 같은 이유로 건너뜀" "Y01:name" "$(SHUF room fill)"
 sql "delete from people where name = 'Y01'" >/dev/null
 
-RUNS_TEAM=60; [ "$QUICK" = 1 ] && RUNS_TEAM=20
+RUNS_TEAM=20; [ "$FULL" = 1 ] && RUNS_TEAM=60
 # 기준: 기존 팀 뽑기(pick)의 성질. 인원은 벌점 10000 이라 늘 맞고, 임원·성별·부서는 계획 다듬기(2000번)가 가끔 못 맞춘다.
 #   이 견본 명단에서 기존 방식(참가자 pick 을 무작위 순서로)과 자동 섞기를 300번씩 돌려 본 값: 모두 완벽 280 대 278,
 #   성별 1칸 어긋남 3 대 4 — 같은 분포(같은 난수면 결과가 한 글자도 같다는 것은 위 '규칙 일치'에서 확인).
@@ -259,7 +259,7 @@ eq "안 뽑은 사람만을 이어서: 성별 없는 사람만 남아 0명, 건�
 has "건너뛴 사람에 id·부서·이름·이유가 다 있음" "\"dept\": \"D3\", \"name\": \"X01\", \"reason\": \"no_gender\"" "$(anon "select admin_shuffle('$CODE', 'room', 'fill')->'skipped'->0")"
 eq "건너뛴 사람 id 가 명단 id" "$(sql "select id from people where name = 'X01'")" "$(anon "select admin_shuffle('$CODE', 'room', 'fill')->'skipped'->0->>'id'")"
 
-RUNS_ROOM=1500; [ "$QUICK" = 1 ] && RUNS_ROOM=300
+RUNS_ROOM=300; [ "$FULL" = 1 ] && RUNS_ROOM=1500
 title "방: 완전 무작위 기준과 비교(tests/room-random/stats.mjs 잣대, 시작 상황마다 ${RUNS_ROOM}번)"
 # 방 규칙 설정(room_exec·room_design_dept)이 없고 자유시간도 비어 있으면 예전 규칙(남녀 · 인원 · 나머지 완전 무작위)과 같아야 한다.
 # (자유시간이 있으면 남자 방은 스키/스키 아님으로 나뉘므로 이 기준과 다르다 — 새 규칙은 tests/room-random/rules_test.sh 가 본다)
@@ -308,7 +308,7 @@ r=$(SHUF car fill)
 eq "정원 9·8(17자리)에 29명, 2명 먼저 탐: 정한 15, 나머지 12명은 'full'" "0/15/12" "$(echo "$r" | cut -d/ -f1-2)/$(echo "$r" | cut -d/ -f3 | tr ',' '\n' | grep -c ':full$')"
 eq "자리가 모자라도 정원은 안 넘음" "car1:9,car2:8,none:12/0" "$(sql "select t.counts()")/$(sql "select t.overfull()")"
 
-RUNS_CAR=400; [ "$QUICK" = 1 ] && RUNS_CAR=100
+RUNS_CAR=100; [ "$FULL" = 1 ] && RUNS_CAR=400
 title "탑승 차량: 전부 새로를 ${RUNS_CAR}번 — 판마다 15·14, 사람마다 1호차 확률 1/2, 운전자는 늘 빠짐"
 sql "$PRE_CAR" >/dev/null
 $PSQL -c "call t.car_runs('$CODE', $RUNS_CAR)" >"$OUT/car_runs.log" 2>&1 || ng "차량 반복" "$(cat "$OUT/car_runs.log")"

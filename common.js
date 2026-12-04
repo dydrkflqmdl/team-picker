@@ -43,6 +43,14 @@ const CHOICE_CLOSED_ERR = /까지만 고르고 바꿀 수 있어요|뽑기는 .+
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const pad2 = (n) => String(n).padStart(2, '0');
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches; // '움직임 줄이기'를 켠 기기(car.js 도 이것을 씀)
+// sessionStorage 한 칸(이 탭에만 남음). 막혀 있으면 기억 못 함(새로 고칠 때마다 다시 물음). 입구 비밀번호 기억용(draw·score·visit)
+const sessionSlot = (key) => ({
+  get() { try { return sessionStorage.getItem(key) || null; } catch { return null; } },
+  set(v) { try { sessionStorage.setItem(key, v); } catch {} },
+  clear() { try { sessionStorage.removeItem(key); } catch {} },
+});
 const showError = (msg) => { $('#error').textContent = msg || ''; };
 
 // 일정표 글 → 화면에 넣을 HTML. 한 줄에 하나씩 적은 글을 읽는다.

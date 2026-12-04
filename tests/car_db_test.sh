@@ -575,7 +575,7 @@ for i in $(seq 1 20); do
   sql "select t.add_people(5)" >/dev/null
   pick_rest >/dev/null
   res=$(sql "select count(*) filter (where car is not null) || '/' || (abs(count(*) filter (where car = 'car1') - count(*) filter (where car = 'car2')) <= 1) from people")/$(sql "select t.overfull()")
-  [ "$res" = "25/true/0" ] || { bad_add=$((bad_add + 1)); echo "    더하기 $i회: $res $(sql "select t.counts()")"; }
+  [ "$res" = "25/true/0" ] || { bad_add=$((bad_add + 1)); echo "    더하기 ${i}회: $res $(sql "select t.counts()")"; }
 done
 eq "도중에 5명 더해도 20번 모두 25명 배정·차이 1명 이내·정원 초과 0" "0" "$bad_add"
 # 안 뽑은 사람 지우기(어느 차량도 새 정원보다 많이 타 있지 않을 때): 운전자 2 + 손님 28, 10명이 뽑은 뒤 안 뽑은 4명을 지움 → 정원 12·12 → 끝나면 12·12 (20번)
@@ -587,7 +587,7 @@ for i in $(seq 1 20); do
   sql "select admin_remove('$CODE', id) from people where id in (select id from people where car is null and id <> all (t.drivers()) order by random() limit 4)" >/dev/null
   pick_rest >/dev/null
   res=$(sql "select t.counts()")
-  [ "$res" = "car1:12,car2:12,none:2" ] || { bad_del=$((bad_del + 1)); echo "    지우기 $i회: $res"; }
+  [ "$res" = "car1:12,car2:12,none:2" ] || { bad_del=$((bad_del + 1)); echo "    지우기 ${i}회: $res"; }
 done
 eq "10명 뽑은 뒤 안 뽑은 4명을 지워도 20번 모두 12·12" "0" "$bad_del"
 # 지우기 때문에 어긋나는 경우(정확히 확인): 운전자 2 + 손님 28(정원 14·14), 1호차 14명·2호차 2명이 탄 뒤 안 뽑은 4명을 지움

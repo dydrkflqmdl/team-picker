@@ -1,11 +1,10 @@
 // 관리자 페이지(board.html) 초기화 칸 시험: 전체 초기화 · 항목별 초기화 일곱 개(팀·방·아침 메뉴·점심·자유시간·탑승 차량 + 팀 점수) · 확인 한 번(백업 단계 없음) · 마감 문구 · 참가자 화면 · 중간 실패 뒤 이어서.
 // 사용: node run.mjs reset   (DB 올리기 → 시험 → DB 끄기). 운영 DB 에는 닿지 않음(helpers.mjs 의 guardNetwork).
 // 견본 이름은 seed.mjs 의 지어낸 이름('견본○'), 관리자 비밀번호는 시험용 값.
-import assert from 'node:assert/strict';
-import { ADMIN_CODE, connect } from './db.mjs';
-import { resetRoster, roster } from './seed.mjs';
+import { connect } from './db.mjs';
+import { configRows as settings, diff, fillWithCars, filled, peopleRows as rows, roster } from './seed.mjs';
 import { startServer } from './server.mjs';
-import { openTestBrowser, guardNetwork } from './helpers.mjs';
+import { dialogs, guardedContext, openTestBrowser, participantLogin, passCounter, rememberAdmin } from './helpers.mjs';
 
 // 항목 → DB 칸(그 항목을 비우면 이 칸만 바뀌어야 함)
 const ITEM_COLS = {
@@ -17,55 +16,24 @@ const ALL_COLS = Object.values(ITEM_COLS).flat();
 const SCORES = { red: 120, blue: -30, yellow: 0, green: 5 }; // fill() 이 채우는 점수 → 0이 아닌 팀 3개
 const LABEL = { team: '팀', room: '방', menu: '아침 메뉴', lunch: '점심', activity: '자유시간', car: '탑승 차량', score: '점수' };
 const BTN = { team: '#resetTeam', room: '#resetRoom', menu: '#resetMenu', lunch: '#resetLunch', activity: '#resetAct', car: '#resetCar', score: '#resetScore' };
-const CARS = [{ id: 'car1', name: '1호차', label: '견본 문구', driver: 29 }, { id: 'car2', name: '2호차', label: '' }]; // 운전자: 견본고(id 29)
 const SCHEDULE = '12/17(목)\n10:00 견본 일정';
 const BEFORE = '2026-11-24T10:00:00+09:00'; // 마감 전(화면 시계)
 const AFTER = '2026-11-26T10:00:00+09:00';  // 마감 뒤(화면 시계)
 
 // 일곱 항목을 모두 채운 상태: seed --picked(팀·조식 12명, 방 10명 중 성별 있는 사람, 점심 8명, 자유시간 6명) + 차량 목록·운전자 + 차량 손님 5명 + 일정표 + 팀 점수(빨강 120·파랑 −30·초록 5)
 async function fill(db) {
-  await resetRoster(db, { picked: true });
-  await db.query('select public.admin_set_cars($1, $2::jsonb)', [ADMIN_CODE, JSON.stringify(CARS)]);
-  await db.query("update public.people set car = case when id % 2 = 0 then 'car1' else 'car2' end, car_at = now() - (10 - id) * interval '1 second' where id <= 5");
+  await fillWithCars(db);
   await db.query("insert into public.config (key, value) values ('schedule', $1) on conflict (key) do update set value = excluded.value", [SCHEDULE]);
   await db.query('update public.team_scores set score = case team when $1 then $2::bigint when $3 then $4::bigint when $5 then $6::bigint else $7::bigint end, updated_at = now()', ['red', SCORES.red, 'blue', SCORES.blue, 'green', SCORES.green, SCORES.yellow]);
 }
 const scoresOf = async (db) => Object.fromEntries((await db.query('select team, score from public.team_scores order by team')).rows.map((r) => [r.team, Number(r.score)]));
 const NONZERO = Object.values(SCORES).filter((v) => v !== 0).length; // 확인 문구의 '점수 N팀'
-const rows = async (db) => (await db.query(
-  `select id, dept, name, title, gender, is_exec, team, picked_at::text, menu, room, activity, lunch, car, car_at::text from public.people order by id`)).rows;
-const settings = async (db) => Object.fromEntries((await db.query(
-  `select key, value from public.config where key in ('cars', 'schedule', 'admin_code') order by key`)).rows.map((r) => [r.key, r.value]));
-const filled = (rs, cols) => rs.filter((r) => cols.some((c) => r[c] != null)).length;
-// 두 명단의 차이(ignore 칸은 보지 않음). 같으면 []
-function diff(a, b, ignore = []) {
-  const out = [];
-  if (a.length !== b.length) out.push(`인원 ${a.length} → ${b.length}`);
-  for (const x of a) {
-    const y = b.find((r) => r.id === x.id);
-    if (!y) { out.push(`${x.id} 사라짐`); continue; }
-    for (const k of Object.keys(x)) if (!ignore.includes(k) && String(x[k]) !== String(y[k])) out.push(`${x.id}.${k}: ${x[k]} → ${y[k]}`);
-  }
-  return out;
-}
-
-// 확인 상자 처리: 오는 순서대로 plan(true = 확인, false = 취소)을 따르고, 계획이 없으면 취소. 모든 상자를 seen 에 적음
-function dialogs(page) {
-  const seen = [], plan = [];
-  page.on('dialog', async (d) => {
-    seen.push({ type: d.type(), msg: d.message() });
-    if (plan.shift()) await d.accept(); else await d.dismiss();
-  });
-  return { seen, plan: (...a) => plan.push(...a) };
-}
-
 export async function resetTests() {
   const db = await connect();
   const server = await startServer({ port: 0 });
   const env = await openTestBrowser(server.url);
-  let pass = 0;
-  const ok = (cond, msg) => { assert.ok(cond, msg); pass++; console.log('  통과: ' + msg); };
-  const eq = (a, b, msg) => { assert.deepEqual(a, b, `${msg}\n    기대: ${JSON.stringify(b)}\n    실제: ${JSON.stringify(a)}`); pass++; console.log('  통과: ' + msg); };
+  const counter = passCounter();
+  const { ok, eq } = counter;
   const errors = [];
   const fnCalls = (from) => server.calls.slice(from).filter((c) => /^admin_|^board_state$/.test(c.fn) && c.fn !== 'board_state');
 
@@ -75,7 +43,7 @@ export async function resetTests() {
     page.on('pageerror', (e) => errors.push(e.message));
     if (clock) await page.clock.setFixedTime(new Date(clock));
     // 칸 열림 기억은 이 탭을 처음 열 때만 지움(앞 시험에서 연 초기화 칸이 열린 채로 남아 아래 제목 줄 누르기가 도리어 접지 않게)
-    await page.addInitScript((c) => { try { localStorage.setItem('team-picker-admin', JSON.stringify(c)); if (!sessionStorage.getItem('fresh')) { localStorage.removeItem('team-picker-board-open'); sessionStorage.setItem('fresh', '1'); } } catch {} }, ADMIN_CODE);
+    await rememberAdmin(page, null);
     const d = dialogs(page);
     const downloads = [];
     page.on('download', (x) => downloads.push(x.suggestedFilename()));
@@ -239,19 +207,12 @@ export async function resetTests() {
     await fill(db);
     {
       const me = roster()[0]; // 견본가(id 1): 팀·방·아침·점심·자유시간·차량이 모두 있음
-      const pctx = await env.browser.newContext({ viewport: { width: 420, height: 900 }, locale: 'ko-KR' });
-      const pguard = await guardNetwork(pctx, server.url);
+      const { ctx: pctx, guard: pguard } = await guardedContext(env.browser, server.url, { viewport: { width: 420, height: 900 } });
       const login = async () => {
         const idx = await pctx.newPage();
         idx.on('pageerror', (e) => errors.push(e.message));
         await idx.goto(`${server.url}/index.html`);
-        if (await idx.locator('#goMenu').isHidden()) {
-          await idx.locator('#dept option', { hasText: me.dept }).waitFor({ state: 'attached', timeout: 10000 });
-          await idx.locator('#dept').selectOption({ label: me.dept });
-          await idx.locator('#name').fill(me.name);
-          await idx.locator('#loginBtn').click();
-        }
-        await idx.locator('#goMenu').waitFor({ state: 'visible', timeout: 10000 });
+        await participantLogin(idx, me);
         await idx.waitForFunction(() => document.querySelector('#stCar').textContent.trim() !== '' || document.querySelector('#goCar').hidden, null, { timeout: 10000 });
         return idx;
       };
@@ -367,7 +328,7 @@ export async function resetTests() {
     eq(errors, [], '페이지 오류 없음');
     env.guard.assertClean();
     console.log(`  운영 주소로 나간 요청 0건(로컬로 돌린 supabase 요청 ${env.guard.proxied.length}건)`);
-    return { ok: true, pass };
+    return { ok: true, pass: counter.pass };
   } finally {
     await env.close();
     await server.close();

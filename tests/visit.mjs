@@ -3,11 +3,10 @@
 // DB 쪽 함수 자체의 시험은 tests/visit_db_test.sh 가 한다. 여기서는 화면을 눌러 DB 가 어떻게 바뀌는지를 본다.
 // 견본 데이터만 쓴다: 구역 "견본 구역 A·B·C", 항목 "견본 확인 항목 N". 사람 이름은 넣지 않고, 관리자 비밀번호는 시험용 값.
 // 한 시나리오가 끝나면 site_visit_items 를 비우고(truncate 는 시험 DB 에서만) 다시 채워 서로 독립적이다.
-import assert from 'node:assert/strict';
 import { ADMIN_CODE, connect } from './db.mjs';
 import { resetRoster } from './seed.mjs';
 import { startServer } from './server.mjs';
-import { openTestBrowser, guardNetwork } from './helpers.mjs';
+import { dialogs, guardedContext, openTestBrowser, passCounter, rememberAdmin, sleep } from './helpers.mjs';
 
 // 견본 항목: [구역, sort_no]. 시트 순서(sort_no)는 구역이 섞여 있고, 구역 A·B·C 개수는 3·2·4. DB 에는 일부러 거꾸로(sort_no 큰 것부터) 넣어 id 순서와 시트 순서가 다르게 한다.
 const SHEET = [['A', 1], ['B', 2], ['A', 3], ['C', 4], ['B', 5], ['C', 6], ['A', 7], ['C', 8], ['C', 9]];
@@ -20,27 +19,15 @@ const EXPECT_ZONES = [
   { name: ZN('C'), n: '0 / 4', tasks: [4, 6, 8, 9].map(TASK) },
 ];
 
-// 확인 상자 처리: 오는 순서대로 plan(true = 확인, false = 취소)을 따르고, 계획이 없으면 취소
-function dialogs(page) {
-  const seen = [], plan = [];
-  page.on('dialog', async (d) => {
-    seen.push({ type: d.type(), msg: d.message() });
-    if (plan.shift()) await d.accept(); else await d.dismiss();
-  });
-  return { seen, plan: (...a) => plan.push(...a) };
-}
-
 export async function visitTests(only = []) {
   const db = await connect();
   const server = await startServer({ port: 0 });
   const env = await openTestBrowser(server.url);
   const guards = [env.guard];
   const ctxs = [];
-  let pass = 0;
-  const ok = (cond, msg) => { assert.ok(cond, msg); pass++; console.log('  통과: ' + msg); };
-  const eq = (a, b, msg) => { assert.deepEqual(a, b, `${msg}\n    기대: ${JSON.stringify(b)}\n    실제: ${JSON.stringify(a)}`); pass++; console.log('  통과: ' + msg); };
+  const counter = passCounter();
+  const { ok, eq } = counter;
   const errors = [];
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function until(fn, msg, ms = 8000) {
     const t0 = Date.now();
     let last;
@@ -67,16 +54,9 @@ export async function visitTests(only = []) {
   async function newCtx(opts = {}) {
     // board: true 면 관리자 페이지(board.html)용으로 비밀번호를 localStorage 에 저장해 둔 것처럼 하고 칸 열림을 정함(visit.html 은 이것을 읽지 않아야 함)
     const { board = false, viewport = { width: 1280, height: 900 }, open = { glanceCard: true } } = opts;
-    const ctx = await env.browser.newContext({ viewport, locale: 'ko-KR' });
-    guards.push(await guardNetwork(ctx, server.url));
-    if (board) {
-      await ctx.addInitScript(({ c, o }) => {
-        try {
-          localStorage.setItem('team-picker-admin', JSON.stringify(c));
-          if (!sessionStorage.getItem('fresh')) { sessionStorage.setItem('fresh', '1'); localStorage.setItem('team-picker-board-open', JSON.stringify(o)); }
-        } catch {}
-      }, { c: ADMIN_CODE, o: open });
-    }
+    const { ctx, guard } = await guardedContext(env.browser, server.url, { viewport });
+    guards.push(guard);
+    if (board) await rememberAdmin(ctx, open);
     ctxs.push(ctx);
     return ctx;
   }
@@ -250,7 +230,7 @@ export async function visitTests(only = []) {
       await p.close();
     }
 
-    // DB 직접: 비밀번호 없음(null)·빈 값·틀림·인자 빠짐 → 여섯 함수 모두 거부, 그리고 데이터는 그대로
+    // DB 직접: 비밀번호 인자 빠짐 → 여섯 함수 모두 거부, 그리고 데이터는 그대로(null·빈 값·틀림은 visit_db_test.sh ①)
     const before = JSON.stringify(await itemsDb()), title0 = await titleDb();
     const FNS = {
       visit_list: {}, visit_add: { p_zone: ZN('A'), p_task: '견본 거부 확인' }, visit_update: { p_id: 1, p_row: { done: true } },
@@ -258,13 +238,7 @@ export async function visitTests(only = []) {
     };
     const call = async (fn, args) => { const r = await fetch(`${server.url}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(args) }); return { status: r.status, body: await r.json().catch(() => null) }; };
     for (const [fn, args] of Object.entries(FNS)) {
-      const nil = await call(fn, { p_code: null, ...args });
-      const empty = await call(fn, { p_code: '', ...args });
-      const wrong = await call(fn, { p_code: '틀린-비밀번호', ...args });
       const missing = await call(fn, args);
-      ok(nil.status === 400 && /비밀번호/.test(nil.body?.message), `[DB 거부] ${fn}: 비밀번호 null → HTTP 400 "${nil.body?.message}"`);
-      ok(empty.status === 400 && /비밀번호/.test(empty.body?.message), `[DB 거부] ${fn}: 빈 비밀번호 → HTTP 400`);
-      ok(wrong.status === 400 && /비밀번호가 틀렸/.test(wrong.body?.message), `[DB 거부] ${fn}: 틀린 비밀번호 → HTTP 400 "${wrong.body?.message}"`);
       ok(missing.status >= 400, `[DB 거부] ${fn}: 비밀번호 인자 자체가 없으면 HTTP ${missing.status}`);
     }
     eq(JSON.stringify(await itemsDb()), before, '[DB 거부] 거부된 호출 뒤에도 항목·체크 표시 그대로');
@@ -276,12 +250,8 @@ export async function visitTests(only = []) {
       catch (e) { await c.query('rollback').catch(() => {}); return e; }
       finally { await c.end(); }
     };
-    for (const [what, sql] of [['읽기', 'select * from public.site_visit_items'], ['추가', "insert into public.site_visit_items (zone, task, sort_no) values ('견본 구역 A', '견본 몰래 추가', 99)"],
-      ['고치기', 'update public.site_visit_items set done = true'], ['지우기', 'delete from public.site_visit_items'], ['비우기', 'truncate public.site_visit_items'],
-      ['순서 번호표', "select nextval('public.site_visit_items_id_seq')"], ['안쪽 함수 visit_trim', "select public.visit_trim(' x ')"], ['안쪽 함수 visit_item_json', 'select public.visit_item_json(i) from public.site_visit_items i']]) {
-      const e = await asAnon(sql);
-      ok(e && /permission denied/.test(e.message), `[표 직접] anon 의 ${what}는 거부됨: ${e && e.message}`);
-    }
+    const e = await asAnon('truncate public.site_visit_items'); // 읽기·추가·고치기·지우기·번호표·안쪽 함수는 visit_db_test.sh ②
+    ok(e && /permission denied/.test(e.message), `[표 직접] anon 의 비우기는 거부됨: ${e && e.message}`);
     eq(JSON.stringify(await itemsDb()), before, '[표 직접] 거부된 뒤에도 표 그대로');
   };
 
@@ -560,7 +530,7 @@ export async function visitTests(only = []) {
     await fixed.locator('[data-act=edit]').click();
     await fixed.locator('.visit-e-zone').fill(ZN('C'));
     await fixed.locator('.visit-edit button[type=submit]').click();
-    await until(async () => (await itemsDb()).find((r) => r.sort_no === 1).zone === ZN('C'), 'DB zone 바뀜');
+    await until(async () => (await itemsDb()).find((r) => r.sort_no === 1).zone === ZN('C') && await fixed.locator('.visit-edit').isHidden(), 'DB zone 바뀜·응답 받아 고치기 칸 닫힘');
     eq(page.calls.update.slice(-1).map((u) => Object.keys(u.p_row)), [['zone']], '[고치기] 구역만 바꾸면 p_row 키는 zone 하나뿐');
     const zs = await domZones(page);
     eq(zs.find((z) => z.name === ZN('C')).n, '1 / 5', '[고치기] 구역 C 가 5개(옮긴 1번이 체크 상태)로 늘고');
@@ -599,7 +569,8 @@ export async function visitTests(only = []) {
     eq([page.calls.uncheck - u0, (await itemsDb()).filter((r) => r.done).length, await prog(page)], [0, 3, '3 / 9 완료 (33%)'], '[모두 해제·취소] 요청 없음·DB 체크 3개 그대로·화면 그대로');
     seen = await press(page, '#visitUncheck', true);
     eq(seen.length, 1, '[모두 해제·확인] confirm 한 번');
-    await until(async () => (await itemsDb()).every((r) => !r.done), 'DB 모두 해제');
+    // DB 커밋은 응답보다 먼저 보이므로 화면이 응답을 받아 다 그린 것(안내 문구)까지 기다림
+    await until(async () => (await itemsDb()).every((r) => !r.done) && /해제했어요/.test(await page.locator('#visitMsg').innerText()), 'DB 모두 해제·화면 반영');
     eq([await prog(page), await barNow(page), await countText(page), (await domChecked(page)).length], ['0 / 9 완료 (0%)', '0', '0 / 9', 0], '[모두 해제·확인] 0 / 9 완료 (0%)·막대 0·닫힌 줄 0 / 9·체크 상자 모두 빈 칸');
     eq((await itemsDb()).filter((r) => r.has_done_at).length, 0, '[모두 해제·확인] done_at 도 모두 비움');
     eq((await itemsDb()).length, 9, '[모두 해제·확인] 항목은 지워지지 않음(9행)');
@@ -624,7 +595,7 @@ export async function visitTests(only = []) {
     eq([page.calls.title, /보이는 글자/.test(await page.locator('#visitMsg').innerText()), await titleDb()], [0, true, TITLE], '[제목] 보이지 않는 글자만이면 요청 없이 안내, DB 그대로');
     await page.locator('#visitTitleInput').fill('  견본 새 제목 (견본 12/8)  ');
     await page.locator('#visitTitleSave').click();
-    await until(async () => (await titleDb()) === '견본 새 제목 (견본 12/8)', 'DB config site_visit_title');
+    await until(async () => (await titleDb()) === '견본 새 제목 (견본 12/8)' && await page.locator('#visitTitleForm').isHidden(), 'DB config site_visit_title·응답 받아 칸 닫힘');
     ok(true, '[제목] 저장하면 config 의 site_visit_title 이 앞뒤 공백 없이 바뀜');
     eq([(await page.locator('#visitTitle').innerText()).trim(), await page.locator('#visitTitleForm').isHidden()], ['견본 새 제목 (견본 12/8)', true], '[제목] 화면에 새 제목, 고치는 칸은 닫힘');
     eq(page.calls.title, 1, '[제목] visit_title_set 한 번');
@@ -640,7 +611,7 @@ export async function visitTests(only = []) {
     await page.locator('#visitTitleEdit').click();
     await page.locator('#visitTitleInput').fill('');
     await page.locator('#visitTitleSave').click();
-    await until(async () => (await titleDb()) === '', '제목 비우기');
+    await until(async () => (await titleDb()) === '' && await page.locator('#visitTitleForm').isHidden(), '제목 비우기·응답 받아 칸 닫힘');
     ok(/답사 제목을 적어 주세요/.test(await page.locator('#visitTitle').innerText()), '[제목] 비우면 DB 는 빈 값, 화면은 "적어 주세요" 안내');
   };
 
@@ -983,8 +954,8 @@ export async function visitTests(only = []) {
   try {
     for (const n of picked) {
       console.log(`■ 시나리오 ${n}`);
-      const before = pass;
-      try { await scenarios[n](); console.log(`  → 시나리오 ${n} 통과(확인 ${pass - before}개)`); }
+      const before = counter.pass;
+      try { await scenarios[n](); console.log(`  → 시나리오 ${n} 통과(확인 ${counter.pass - before}개)`); }
       catch (e) { failed.push(n); console.log(`  실패: 시나리오 ${n}: ${e.message}`); if (process.env.VISIT_STACK) console.log(e.stack); }
       await closeAll();
     }
@@ -993,7 +964,7 @@ export async function visitTests(only = []) {
     const proxied = guards.reduce((s, g) => s + g.proxied.length, 0);
     try { eq(blocked, [], `허용되지 않은 외부 요청 0건(가드 ${guards.length}개, 로컬 대리 서버로 돌린 supabase 요청 ${proxied}건, 운영 주소로는 연결 안 함)`); } catch (e) { failed.push('가드'); console.log('  실패: ' + e.message); }
     try { eq(errors, [], '페이지 오류 없음'); } catch (e) { failed.push('페이지 오류'); console.log('  실패: ' + e.message); }
-    return { ok: failed.length === 0, pass, failed };
+    return { ok: failed.length === 0, pass: counter.pass, failed };
   } finally {
     await env.close();
     await server.close();

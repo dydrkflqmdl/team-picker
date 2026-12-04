@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ADMIN_CODE, connect } from './db.mjs';
 import { resetRoster, roster } from './seed.mjs';
 import { startServer } from './server.mjs';
-import { guardNetwork, openTestBrowser } from './helpers.mjs';
+import { guardedContext, openTestBrowser, participantLogin } from './helpers.mjs';
 
 export async function smoke() {
   const db = await connect();
@@ -33,8 +33,7 @@ export async function smoke() {
 
     // 틀린 비밀번호는 거절되는지(실제 SQL 의 check_admin 이 돌고 있다는 증거)
     // (같은 context 는 저장된 비밀번호로 바로 들어가므로 새 context 를 쓴다)
-    const badCtx = await env.browser.newContext();
-    const badGuard = await guardNetwork(badCtx, server.url);
+    const { ctx: badCtx, guard: badGuard } = await guardedContext(env.browser, server.url);
     const bad = await badCtx.newPage();
     await bad.goto(`${server.url}/board.html`);
     await bad.locator('#code').fill('틀린-비밀번호');
@@ -50,11 +49,7 @@ export async function smoke() {
     idx.on('pageerror', (e) => errors.push(e.message));
     await idx.goto(`${server.url}/index.html`);
     const me = g[0];
-    await idx.locator('#dept option', { hasText: me.dept }).waitFor({ state: 'attached', timeout: 10000 });
-    await idx.locator('#dept').selectOption({ label: me.dept });
-    await idx.locator('#name').fill(me.name);
-    await idx.locator('#loginBtn').click();
-    await idx.locator('#goMenu').waitFor({ state: 'visible', timeout: 10000 }); // 로그인 뒤 메인 메뉴(방·팀 뽑기는 참가자 메인에서 숨겨져 아침 메뉴 단추로 확인)
+    await participantLogin(idx, me); // 로그인 뒤 메인 메뉴(방·팀 뽑기는 참가자 메인에서 숨겨져 아침 메뉴 단추로 확인)
     console.log(`  index.html: 견본 한 명(${me.name})으로 로그인되어 메인 메뉴가 보임`);
 
     assert.deepEqual(errors, [], '페이지 오류: ' + errors.join(' | '));

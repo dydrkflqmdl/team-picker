@@ -10,6 +10,34 @@ cd tests && npm install      # playwright, pg. 브라우저는 설치된 Google 
 npm test                     # = node run.mjs smoke : DB 올리기 → 명단 → 서버 → 브라우저 시험 → DB 끄기 (약 2초)
 ```
 
+## 돌리는 방식
+
+- **작업 중:** 고친 부분의 묶음만 돌려요. 화면이면 `node run.mjs <묶음> [시나리오 번호...]`(smoke·draw·score·reset·admin·shuffle·visit), DB 함수면 그 셸 시험 하나(`bash tests/…_test.sh`, 기본은 통계 판 수가 수백 번이라 빨라요).
+- **PR 직전 한 번:** `node run.mjs all --full` — 브라우저 묶음 7개와 DB 셸 시험 4개를 동시에 돌리고, 셸 시험의 통계 판 수를 수천 번으로 늘려요.
+
+`node run.mjs all [--full] [-j N] [묶음...]`
+- 묶음 이름: `draw score admin visit shuffle reset smoke`(브라우저)·`rules-db shuffle-db car-db visit-db`(셸). 이름을 주면 그것만 돌려요(예: `node run.mjs all draw rules-db`).
+- 가장 긴 `draw`는 세 몫(`draw.1`~`draw.3`), `score`는 두 몫으로 나눠 따로 돌려요(`TEST_SHARD=k/n`: 고른 시나리오를 차례로 n 몫에 돌려 가며 나눔). 몫 하나만 다시 돌릴 때는 `node run.mjs all draw.2`.
+- `-j N`: 동시에 돌릴 수(기본은 CPU 수의 절반, 최대 묶음 수). 지난번에 오래 걸린 묶음부터 시작해요(`tests/.out/all/times.json`).
+- `--full`: 셸 시험에 `FULL=1`을 넘겨요(브라우저 묶음은 그대로).
+- 브라우저 묶음마다 DB 데이터 폴더(`PGTEST_DATA`)·DB 포트(`PGTEST_PORT`)·대리 서버 포트(`TEST_SERVER_PORT`)를 따로 줘요(포트는 54400부터 빈 것, `ALL_PORT_BASE`로 바꿈). 셸 시험은 원래 임시 폴더·빈 포트를 쓰고, 임시 폴더(`TMPDIR`)만 묶음 폴더 아래로 줘요.
+- 로그는 `tests/.out/all/<묶음>.log`, 묶음 폴더 `tests/.out/all/<묶음>/`는 끝나면 지워요(gitignore). 하나가 실패해도 나머지는 끝까지 돌고, 끝에 묶음별 통과/실패·걸린 시간 표와 실패한 묶음의 로그 경로를 보여 줘요. 실패한 묶음의 로그는 다음 실행이 덮어쓰지 않게 `tests/.out/all/<묶음>.failed-<시각>.log` 로도 남겨요(지울 때는 손으로). 하나라도 실패하면 끝 코드 1(Ctrl-C 로 멈추면 130).
+- 끝·실패·Ctrl-C 모두에서 자식 프로세스 그룹을 끄고(SIGTERM, 5초 뒤 SIGKILL), 묶음 폴더 아래 남은 postgres 를 `pg_ctl stop` 으로 꺼요. 브라우저는 Playwright 가 자식과 함께 닫아요.
+
+**환경 변수**
+
+| 이름 | 뜻 |
+|---|---|
+| `PGTEST_PORT` | 로컬 DB 포트(기본 54329) |
+| `PGTEST_DATA` | 로컬 DB 데이터 폴더(기본 `tests/.pgdata`, 로그는 `<폴더>.log`) |
+| `TEST_SERVER_PORT` | 대리 서버 포트(`server`·`dev` 기본 54330. 브라우저 시험은 빈 포트 아무거나) |
+| `FULL=1` | 셸 시험 통계 판 수를 수천 번으로(`rules_test.sh`·`admin_shuffle_db_test.sh`). 없으면 수백 번 |
+| `PG_BIN` / `PGBIN` | Postgres 도구 폴더(셸 시험 / node, 기본 `/opt/homebrew/bin`) |
+| `ALL_PORT_BASE` | `all` 이 나눠 줄 포트의 시작(기본 54400) |
+| `TEST_SHARD=k/n` | `draw`·`score` 시나리오를 n 몫으로 나눠 k 번째만(`all` 이 씀) |
+
+**시험할 때만 연출 시간 줄이기:** `draw.js`·`score.js` 는 `window.__TEST_TIMING__` 함수가 있을 때만 설정의 연출 시간(`…Ms`)을 그 함수가 돌려준 값으로 바꿔요. 이 함수는 시험이 `fastTiming(context)`(`helpers.mjs`, Playwright `addInitScript`)로만 넣고, 주소(쿼리·해시)로는 켜지지 않아요. 없으면 사이트 동작은 그대로예요. `draw.mjs`·`score.mjs` 의 `REAL_TIME` 에 적힌 시나리오(시간·보호 시간·연타·연출 길이·캡처를 보는 것)는 실제 시간으로 돌고, 나머지는 1/10 로 돌아요. 폴링·저장 확인·요청 번호 기억 시간과 소리 길이는 줄이지 않아요.
+
 ## 명령
 
 | 하고 싶은 일 | 명령 |
@@ -22,10 +50,11 @@ npm test                     # = node run.mjs smoke : DB 올리기 → 명단 �
 | 새 방 규칙 구성으로 | `node run.mjs seed --rules` — 지어낸 28명(남 20 = 임원 4·스키 10·휴식 6, 여 8 = 디자인 4·기타 4)과 설정 `room_exec`·`room_design_dept`까지 넣어요. `node run.mjs dev --rules`도 돼요(`--picked`와는 같이 쓰지 않아요) |
 | 대리 서버만 | `node run.mjs server [포트]` (기본 54330) |
 | 손으로 눌러 보기: DB+명단+서버 한 번에 | `node run.mjs dev` (Ctrl-C 로 전부 정리) |
+| 전체를 동시에(PR 직전) | `node run.mjs all --full` (위 '돌리는 방식') |
 | 관리자 페이지 초기화 칸 시험 | `node run.mjs reset` (= `npm run test:reset`, 약 1분) |
 | 관리자 페이지 자동 섞기 시험(팀·방·탑승 차량 × 안 뽑은 사람만·전부 새로, 아침 메뉴 초기화) | `node run.mjs shuffle` (= `npm run test:shuffle`, 약 1분 30초) |
-| 자동 섞기 DB 시험(임시 Postgres, 이 환경과 따로) | `bash tests/admin_shuffle_db_test.sh` (저장소 맨 위에서, 약 1분 30초. `QUICK=1`이면 통계 판 수를 줄여 빨리) |
-| 방 규칙 DB 시험(임시 Postgres: 남녀·인원·임원 m1·디자인 f1·스키 나누기, 견본 명단으로 한 명씩 무작위 순서 뽑기·자동 섞기를 수천 번 + 경고·설정·동시 호출·예전 규칙 비교) | `bash tests/room-random/rules_test.sh` (저장소 맨 위에서, 약 1분 40초. `QUICK=1`이면 빨리) |
+| 자동 섞기 DB 시험(임시 Postgres, 이 환경과 따로) | `bash tests/admin_shuffle_db_test.sh` (저장소 맨 위에서. 기본은 통계 판 수를 줄여 빠르게, `FULL=1`이면 수천 번) |
+| 방 규칙 DB 시험(임시 Postgres: 남녀·인원·임원 m1·디자인 f1·스키 나누기, 견본 명단으로 한 명씩 무작위 순서 뽑기·자동 섞기를 수백 번(`FULL=1`이면 수천 번) + 경고·설정·동시 호출·예전 규칙 비교) | `bash tests/room-random/rules_test.sh` (저장소 맨 위에서. `FULL=1`이면 약 1분 40초) |
 | 발표용 뽑기 화면 시험(팀 뽑기 연출 + 방은 단추 한 번에 정하고 바로 결과판·다시 정하기·규칙 경고(31)·예전 DB·연습 모드 모양) | `node run.mjs draw [시나리오 번호...]` |
 | 발표용 점수판 화면 시험(입구·점수 주기·연타·새로 고침·두 탭·저장 실패·연습·초기화·움직임 줄이기·화면 안 들어가는지·소리 요청·키·이름) | `node run.mjs score [시나리오 번호...]` (= `npm run test:score`, 약 4분) |
 | 관리자 페이지 정렬 시험(차량 열·분류 단추·엑셀 열·마감 안내(마감 전·후·열어 둔 채 넘김)·자유시간 복사·발표용 링크·프로젝터 보기(차량 안 받기)·390px(누르는 자리·표 안 넘침)·빠른 추가 오류·칸 통일·칸 순서·열림 기억·아침 메뉴/점심/자유시간 세 칸 같은 구성과 직접 고치기 토글·복사) | `node run.mjs admin` (= `npm run test:admin`, 약 1분) |
@@ -66,7 +95,7 @@ npm test                     # = node run.mjs smoke : DB 올리기 → 명단 �
 - 같은 context 의 페이지끼리 `localStorage`를 같이 쓰므로, 시험은 탭을 처음 열 때만 칸 열림 기억(`team-picker-board-open`)을 지워요(`openBoard`의 `addInitScript` + `sessionStorage`). 칸을 펼 때는 `openCard`(이미 펴져 있으면 그대로)를 써요.
 
 - 관리자 비밀번호(시험용): `test-admin-code-0000` (`db.mjs`의 `ADMIN_CODE`). `supabase.sql`은 고치지 않고, 적용할 때 `admin_code` 입력 줄만 이 값으로 바꿔요.
-- 데이터 폴더 `tests/.pgdata`, 로그 `tests/.pgdata.log`는 gitignore. 이미 돌고 있는 다른 postgres는 건드리지 않아요(포트가 쓰이고 있으면 멈춰요. `PGTEST_PORT`로 바꿔요).
+- 데이터 폴더 `tests/.pgdata`(`PGTEST_DATA`로 바꿈), 로그 `tests/.pgdata.log`는 gitignore. 이미 돌고 있는 다른 postgres는 건드리지 않아요(포트가 쓰이고 있으면 멈춰요. `PGTEST_PORT`로 바꿔요).
 - `psql -h 127.0.0.1 -p 54329 -U postgres draw_test`로 직접 들여다볼 수 있어요.
 
 ## 견본 명단 (`seed.mjs`)
@@ -74,6 +103,7 @@ npm test                     # = node run.mjs smoke : DB 올리기 → 명단 �
 29명: 남 20·여 9, 부서 6(`시험영업부`…`시험기획부`), 임원 4(대표이사·상무·이사·전무). 이름은 `견본가`, `견본나`, … `견본고`.
 `--picked`는 id 1~12에 팀·아침, 1~10 중 성별 있는 사람에 방, 1~8에 점심, 1~6에 자유시간을 채워요(팀 균형을 맞춘 값이 아니라 화면 시험용).
 코드에서는 `resetRoster(client, { picked, noGender })`, `applyPicked(client)`, `roster()`를 써요. `resetRoster`는 명단·변경 기록·일정표를 비우고 id를 1부터 다시 매겨요.
+관리자 페이지 시험이 같이 쓰는 것도 여기 있어요: `fillWithCars(client)`(`--picked` + 차량 목록·운전자 + 차량 손님 5명), `peopleRows`·`configRows`·`filled`·`diff`(전·후 명단 비교).
 
 ## 대리 서버 (`server.mjs`)
 
@@ -100,6 +130,8 @@ await env.close();
 ```
 
 이미 만든 context/page에는 `await guardNetwork(context, server.url)`만 걸면 돼요(새 context마다 따로 걸어야 해요. `launchBrowser()`도 따로 써요).
+
+여러 시험 파일이 같이 쓰는 도우미도 `helpers.mjs` 에 모여 있어요(파일마다 복사하지 않아요): `guardedContext(browser, url, opts)`(새 context + 가드), `passCounter()`(관리자·사전 답사 시험의 `ok`·`eq`), `dialogs(page, answer?)`(확인 상자 모으기·대답), `rememberAdmin(target, open?)`(관리자 페이지에 들어간 적 있는 기기 흉내), `participantLogin(page, {dept, name})`(index.html 로그인), `enterGate(page, …)`(draw·score 입구), `scenarioRunner(…)`(draw·score 의 시나리오 돌리기·`newCtx`), `tid`·`sleep`·`waitFn`.
 
 **운영 DB를 막는 방법(두 겹)**
 1. `route('**/*')`: `https://*.supabase.co/**`는 경로·본문만 로컬 대리 서버로 넘겨 답을 돌려주고(운영으로는 연결하지 않음), 로컬 주소·`data:`·`blob:`·`about:` 말고는 모두 abort 하며 `guard.blocked`에 적어요. `assertClean()`이 이게 비어 있는지 확인해요. `guard.proxied`는 로컬로 돌린 요청 목록이에요.

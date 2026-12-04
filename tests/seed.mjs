@@ -1,7 +1,7 @@
 // 견본 명단(지어낸 29명: 남 20·여 9, 부서 6, 임원 4). 이름은 모두 '견본○'꼴이라 실명이 아님이 분명하다.
 // 사용: node seed.mjs [--picked] [--no-gender] [--rules]   (DB 가 떠 있어야 함: node run.mjs db-up)
 //   --rules: 새 방 규칙 구성(남 20 = 임원 4·스키 10·휴식 6, 여 8 = 디자인 4·기타 4, 모두 지어낸 28명) + 설정(room_exec·room_design_dept)
-import { connect } from './db.mjs';
+import { ADMIN_CODE, connect } from './db.mjs';
 
 const SYL = '가나다라마바사아자차카타파하거너더러머버서어저처커터퍼허고'.split(''); // 29글자
 const DEPTS = ['시험영업부', '시험개발부', '시험생산부', '시험품질부', '시험관리부', '시험기획부'];
@@ -59,6 +59,32 @@ export async function applyPicked(c) {
     update public.people set room = case when gender = '남' then (array['m1','m2','m3','m4','m5'])[1 + id % 5]
                                          else (array['f1','f2'])[1 + id % 2] end
     where id <= 10 and gender is not null;`);
+}
+
+export const CARS = [{ id: 'car1', name: '1호차', label: '견본 문구', driver: 29 }, { id: 'car2', name: '2호차', label: '' }]; // 운전자: 견본고(id 29)
+
+/** seed --picked(팀·아침 12명, 방 10명, 점심 8명, 자유시간 6명) + 차량 목록·운전자(견본고) + 차량 손님 5명(id 1~5). 관리자 페이지 시험이 "여섯 항목이 다 찬 상태"로 씀 */
+export async function fillWithCars(c, opts = {}) {
+  await resetRoster(c, { picked: true, ...opts });
+  await c.query('select public.admin_set_cars($1, $2::jsonb)', [ADMIN_CODE, JSON.stringify(CARS)]);
+  await c.query("update public.people set car = case when id % 2 = 0 then 'car1' else 'car2' end, car_at = now() - (10 - id) * interval '1 second' where id <= 5");
+}
+
+/** 명단 전체(칸별 비교용) / 시험이 건드리면 안 되는 설정 / 칸이 채워진 사람 수 / 두 명단의 차이(ignore 칸은 보지 않음, 같으면 []) */
+export const peopleRows = async (c) => (await c.query(
+  `select id, dept, name, title, gender, is_exec, team, picked_at::text, menu, room, activity, lunch, car, car_at::text from public.people order by id`)).rows;
+export const configRows = async (c) => Object.fromEntries((await c.query(
+  `select key, value from public.config where key in ('cars', 'schedule', 'admin_code') order by key`)).rows.map((r) => [r.key, r.value]));
+export const filled = (rs, cols) => rs.filter((r) => cols.some((k) => r[k] != null)).length;
+export function diff(a, b, ignore = []) {
+  const out = [];
+  if (a.length !== b.length) out.push(`인원 ${a.length} → ${b.length}`);
+  for (const x of a) {
+    const y = b.find((r) => r.id === x.id);
+    if (!y) { out.push(`${x.id} 사라짐`); continue; }
+    for (const k of Object.keys(x)) if (!ignore.includes(k) && String(x[k]) !== String(y[k])) out.push(`${x.id}.${k}: ${x[k]} → ${y[k]}`);
+  }
+  return out;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
