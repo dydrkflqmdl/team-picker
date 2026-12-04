@@ -72,7 +72,8 @@ export async function runAll(args) {
   mkdirSync(OUT, { recursive: true });
   const used = new Set();
   let nextPort = Number(process.env.ALL_PORT_BASE || 54400);
-  const takePort = async () => { while (used.has(nextPort) || !(await portFree(nextPort))) nextPort++; used.add(nextPort); return nextPort++; };
+  // 후보를 먼저 가져간 뒤 확인(동시에 불려도 같은 후보를 같이 확인하거나, 확인 안 한 번호를 돌려주지 않게)
+  const takePort = async () => { for (;;) { const p = nextPort++; if (!used.has(p) && await portFree(p)) { used.add(p); return p; } } };
 
   const results = new Map(); // 이름 → { ok, ms, code, log }
   const running = new Map(); // 이름 → child
