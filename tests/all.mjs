@@ -1,13 +1,13 @@
 // node run.mjs all [--full] [-j N] [묶음 이름...]
 // 브라우저 묶음 7개(node run.mjs <묶음>)와 DB 셸 시험 4개를 자식 프로세스로 동시에 돌린다.
 //  - 묶음마다 DB 데이터 폴더(PGTEST_DATA)·DB 포트(PGTEST_PORT)·대리 서버 포트(TEST_SERVER_PORT)·임시 폴더(TMPDIR)를 따로 준다.
-//    폴더는 tests/.out/all/<묶음>/ (끝나면 지움), 로그는 tests/.out/all/<묶음>.log (gitignore).
+//    폴더는 tests/.out/all/<묶음>/ (끝나면 지움), 로그는 tests/.out/all/<묶음>.log (gitignore). 실패한 묶음의 로그는 <묶음>.failed-<시각>.log 로도 남긴다.
 //  - 하나가 실패해도 나머지는 끝까지 돈다. 끝에 묶음별 결과·시간 표, 실패한 묶음의 로그 경로. 하나라도 실패하면 끝 코드 1.
 //  - --full: 셸 시험에 FULL=1(통계 판 수를 수천 번으로). -j N: 동시에 돌릴 수(기본: CPU 수의 절반, 최대 묶음 수).
 //  - 정리: 자식은 각자 프로세스 그룹으로 띄우고(터미널 Ctrl-C 는 이 프로세스만 받음), 끝·실패·Ctrl-C 모두에서
 //    남은 자식 그룹을 끄고(SIGTERM → 5초 뒤 SIGKILL) 묶음 폴더 아래 postmaster.pid 가 남은 postgres 를 pg_ctl 로 끈다.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, openSync, closeSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, openSync, closeSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import { dirname, join, relative } from 'node:path';
@@ -106,7 +106,10 @@ export async function runAll(args) {
         rmSync(work, { recursive: true, force: true });
         const ok = code === 0;
         const status = ok ? '통과' : aborting ? '중단' : '실패';
-        results.set(name, { ok, status, ms: Date.now() - began, code: code ?? signal, log, left });
+        // 실패 로그는 다음 실행이 <묶음>.log 를 덮어써도 남게 시각을 붙여 따로 둔다
+        const kept = ok || aborting ? log : join(OUT, `${name}.failed-${new Date().toISOString().replace(/[:.]/g, '-')}.log`);
+        if (kept !== log) copyFileSync(log, kept);
+        results.set(name, { ok, status, ms: Date.now() - began, code: code ?? signal, log: kept, left });
         console.log(`  ${status} ${name} (${secs(Date.now() - began)})${left ? ` · 남아 있던 postgres ${left}개를 끔` : ''}`);
         res();
       });

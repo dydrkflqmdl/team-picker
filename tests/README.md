@@ -21,7 +21,7 @@ npm test                     # = node run.mjs smoke : DB 올리기 → 명단 �
 - `-j N`: 동시에 돌릴 수(기본은 CPU 수의 절반, 최대 묶음 수). 지난번에 오래 걸린 묶음부터 시작해요(`tests/.out/all/times.json`).
 - `--full`: 셸 시험에 `FULL=1`을 넘겨요(브라우저 묶음은 그대로).
 - 브라우저 묶음마다 DB 데이터 폴더(`PGTEST_DATA`)·DB 포트(`PGTEST_PORT`)·대리 서버 포트(`TEST_SERVER_PORT`)를 따로 줘요(포트는 54400부터 빈 것, `ALL_PORT_BASE`로 바꿈). 셸 시험은 원래 임시 폴더·빈 포트를 쓰고, 임시 폴더(`TMPDIR`)만 묶음 폴더 아래로 줘요.
-- 로그는 `tests/.out/all/<묶음>.log`, 묶음 폴더 `tests/.out/all/<묶음>/`는 끝나면 지워요(gitignore). 하나가 실패해도 나머지는 끝까지 돌고, 끝에 묶음별 통과/실패·걸린 시간 표와 실패한 묶음의 로그 경로를 보여 줘요. 하나라도 실패하면 끝 코드 1(Ctrl-C 로 멈추면 130).
+- 로그는 `tests/.out/all/<묶음>.log`, 묶음 폴더 `tests/.out/all/<묶음>/`는 끝나면 지워요(gitignore). 하나가 실패해도 나머지는 끝까지 돌고, 끝에 묶음별 통과/실패·걸린 시간 표와 실패한 묶음의 로그 경로를 보여 줘요. 실패한 묶음의 로그는 다음 실행이 덮어쓰지 않게 `tests/.out/all/<묶음>.failed-<시각>.log` 로도 남겨요(지울 때는 손으로). 하나라도 실패하면 끝 코드 1(Ctrl-C 로 멈추면 130).
 - 끝·실패·Ctrl-C 모두에서 자식 프로세스 그룹을 끄고(SIGTERM, 5초 뒤 SIGKILL), 묶음 폴더 아래 남은 postgres 를 `pg_ctl stop` 으로 꺼요. 브라우저는 Playwright 가 자식과 함께 닫아요.
 
 **환경 변수**
