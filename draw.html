@@ -6,11 +6,11 @@
   <title>발표용 뽑기</title>
   <meta name="robots" content="noindex" />
   <meta name="color-scheme" content="dark" />
-  <!-- 진행자가 프로젝터에 띄워 레크리에이션 팀 뽑기·방 배정 뽑기를 함께 보는 화면. 관리자 비밀번호를 넣어야 열림(연습 모드 ?practice=1 도 같음).
+  <!-- 진행자가 프로젝터에 띄워 레크리에이션 팀 뽑기를 함께 보고 방 배정 결과를 보여 주는 화면(방은 뽑는 연출 없이 결과판). 관리자 비밀번호를 넣어야 열림(연습 모드 ?practice=1 도 같음).
        비밀번호를 넣기 전에는 아래 입구(#loginView)만 있고, 화면(첫 화면·시작·뽑기·결과)은 <template id="appTpl"> 안에 있다가 통과한 뒤에 만들어짐(draw.js).
        style.css·common.js·draw.css·draw.js 를 고치면 아래 v 숫자를 올린다(style.css·common.js 는 board.html·index.html 과 같은 숫자로) -->
   <link rel="stylesheet" href="style.css?v=6" />
-  <link rel="stylesheet" href="draw.css?v=9" />
+  <link rel="stylesheet" href="draw.css?v=10" />
   <script src="supabase.js?v=2.117.3" integrity="sha384-BWcjm9OdFth9TbhCxZPdm+gAOUMAzQy9nmTs12ioXdCcbVnJaPMn+fMUoQCLt60R"></script>
   <script src="common.js?v=15"></script>
 </head>
@@ -66,7 +66,7 @@
 
   <!-- 첫 화면: 무엇을 뽑을지 -->
   <section class="view center" id="menuView" data-testid="draw-menu" hidden>
-    <h2 class="big">무엇을 뽑을까요?</h2>
+    <h2 class="big">무엇을 할까요?</h2>
     <div class="choices">
       <button class="choice" id="pickTeam" type="button" data-testid="draw-menu-team">
         <span class="no">① 먼저</span>
@@ -77,14 +77,14 @@
       </button>
       <button class="choice" id="pickRoom" type="button" data-testid="draw-menu-room">
         <span class="no">② 그다음</span>
-        <span class="t">방 배정 뽑기</span>
+        <span class="t">방 배정</span>
         <span class="chips" aria-hidden="true"><i class="room-m"></i><i class="room-m"></i><i class="room-f"></i></span>
         <span class="d">남자 1~5호실 · 여자 1~2호실</span>
         <span class="s" id="roomStatus" data-testid="draw-menu-room-status"></span>
       </button>
     </div>
-    <!-- 공개 방법: 기본(전체 한 번에)이면 안 보임. 주소 ?unit=group · ?unit=person 이나 DRAW_CONFIG.unit 으로 다른 방법을 골랐을 때만 보임 -->
-    <p class="unitline" id="unitLine" data-testid="draw-unit-line" hidden>공개 방법: <b id="unitName" data-testid="draw-unit-name"></b>
+    <!-- 공개 방법(팀 뽑기만): 기본(전체 한 번에)이면 안 보임. 주소 ?unit=group · ?unit=person 이나 DRAW_CONFIG.unit 으로 다른 방법을 골랐을 때만 보임 -->
+    <p class="unitline" id="unitLine" data-testid="draw-unit-line" hidden>팀 뽑기 공개 방법: <b id="unitName" data-testid="draw-unit-name"></b>
       <a class="btn ghost" id="unitReset" href="draw.html" data-testid="draw-unit-reset">기본(전체 한 번에)으로 바꾸기</a></p>
     <div class="acts">
       <a class="btn ghost" id="toPractice" href="draw.html?practice=1" data-testid="draw-to-practice">연습 모드로 바꾸기</a>
@@ -136,6 +136,7 @@
     <h2 class="finale-title" id="finaleTitle" data-testid="draw-finale-title"></h2>
     <div class="board finale-board" id="finaleBoard" data-testid="draw-finale-board"></div>
     <p class="note" id="finaleNote" data-testid="draw-finale-note" hidden></p>
+    <p class="note warn" id="finaleWarn" data-testid="draw-room-warn" role="status" hidden></p>
     <div class="acts" id="finaleActs"></div>
   </section>
 
@@ -156,6 +157,6 @@
 
   <div class="sr-only" id="live" aria-live="polite"></div>
 </template>
-<script src="draw.js?v=8"></script>
+<script src="draw.js?v=9"></script>
 </body>
 </html>

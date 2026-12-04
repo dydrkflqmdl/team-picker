@@ -1,7 +1,7 @@
 // 한 곳에서 모든 명령: node run.mjs <명령> [옵션]
 //   db-up        postgres 시작 + supabase.sql 적용(DB 를 새로 만듦)
 //   db-down      postgres 끄기
-//   seed [--picked] [--no-gender]   견본 명단 다시 넣기
+//   seed [--picked] [--no-gender] [--rules]   견본 명단 다시 넣기(--rules: 남 20 = 임원 4·스키 10·휴식 6, 여 8 = 디자인 4·기타 4 + 방 규칙 설정 28명)
 //   server [포트]                   대리 서버(Ctrl-C 로 끔)
 //   dev          db-up + seed(+옵션) + server 를 한 번에 띄워 두고 Ctrl-C 로 전부 정리
 //   draw [번호...]  발표용 뽑기 화면(draw.html) 통합 시험(DB 올리기 → 시나리오 → 끄기)
@@ -17,7 +17,7 @@ import { startServer } from './server.mjs';
 
 const [cmd, ...rest] = process.argv.slice(2);
 const flags = new Set(rest);
-const seedOpts = { picked: flags.has('--picked'), noGender: flags.has('--no-gender') };
+const seedOpts = { picked: flags.has('--picked'), noGender: flags.has('--no-gender'), rules: flags.has('--rules') };
 
 async function seed() {
   const c = await connect();
@@ -130,5 +130,5 @@ switch (cmd) {
     process.exit(ok ? 0 : 1);
   }
   default:
-    console.log('사용법: node run.mjs <db-up|db-down|seed|server|dev|smoke|draw|score|reset|admin|shuffle|visit> [--picked] [--no-gender]'); process.exit(cmd ? 1 : 0);
+    console.log('사용법: node run.mjs <db-up|db-down|seed|server|dev|smoke|draw|score|reset|admin|shuffle|visit> [--picked] [--no-gender] [--rules]'); process.exit(cmd ? 1 : 0);
 }

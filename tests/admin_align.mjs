@@ -315,12 +315,12 @@ export async function adminAlignTests() {
       ok(await page.locator('#scoreLink').evaluate((el) => el.closest('.admin-only') === el), '[점수판 링크] 맨 위 링크는 관리자 전용(admin-only)');
       // 객실표 안내
       const room = (await page.locator('#roomNote').innerText()).replace(/\s+/g, ' ');
-      ok(room.includes('방은 현장에서 진행자가 발표용 뽑기 화면(draw.html)으로 뽑아요(남녀 따로·인원은 고르게·나머지는 무작위). 여기서는 결과를 확인하고 직접 고칠 수 있어요.') && room.includes('방을 비우면 발표용 화면에서 다시 뽑아요'), `[객실표 안내] ${room}`);
+      ok(room.includes('방은 현장에서 진행자가 발표용 뽑기 화면(draw.html)에서 한 번에 정해 보여 줘요(남녀 따로 → 인원은 고르게 → 남자 임원은 남자 1호실·여자 디자인팀은 여자 1호실 → 남자 나머지는 스키 타는 사람끼리·안 타는 사람끼리 → 나머지는 무작위). 여기서는 결과를 확인하고 직접 고칠 수 있어요.') && room.includes('방을 비우면 발표용 화면에서 다시 정해요'), `[객실표 안내] ${room}`);
       ok(!/참가자가 .*방 뽑기|방 뽑기로 직접/.test(room), '[객실표 안내] 참가자가 직접 방을 뽑는다는 말이 없음');
       seen.length = 0;
       await page.locator('#roomAuto').click(); // 이미 방이 정해진 사람이 있어 확인 상자가 뜸 → 취소
       await waitDialogs(page, seen);
-      ok(seen.length === 1 && seen[0].msg.includes('발표용 뽑기 화면에서 뽑은 방 포함') && !seen[0].msg.includes('참가자가 직접'), `[객실표 확인 문구] ${seen[0] && seen[0].msg.split('\n')[0]}`);
+      ok(seen.length === 1 && seen[0].msg.includes('발표용 뽑기 화면에서 정한 방 포함') && !seen[0].msg.includes('참가자가 직접'), `[객실표 확인 문구] ${seen[0] && seen[0].msg.split('\n')[0]}`);
       eq((await people()).filter((p) => p.room).length, 10, '[객실표 확인 문구] 취소하면 방 그대로');
       // 프로젝터 보기 경고
       const warn = page.locator('#tvWarn');
