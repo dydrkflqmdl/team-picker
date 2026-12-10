@@ -448,8 +448,10 @@ export async function adminAlignTests() {
       await page.locator('#planEditBtn').click();
       await page.locator('#planInput').fill('적던 일정 10:00 출발');
       await page.locator('#q').fill('견본');
-      await page.locator('#quickInput').fill('견본늦, 시험영업부');
-      await page.locator('#rosterInput').fill('견본새, 시험영업부');
+      await page.locator('#quickName').fill('견본늦');
+      await page.locator('#quickDept').fill('시험영업부');
+      await page.locator('#pasteBox > summary').click();
+      await page.locator('#rosterInput').fill('견본새\t사원\t남\t시험영업부');
       const openBefore = await openIds();
       const c0 = server.calls.length;
       await db.query("update public.people set activity = 'ski' where id = 20");
@@ -460,12 +462,14 @@ export async function adminAlignTests() {
       eq(await page.evaluate(() => [document.getElementById('actCard').open, document.getElementById('carCard').open]), [false, false], '[5초] 자유시간·탑승 차량 칸은 접힌 채로 제목 줄 숫자만 바뀜(7/29명)');
       ok(/자유시간 7\/29/.test(await page.locator('#glanceSum').innerText()) && /차량 7\/29/.test((await page.locator('#glanceSum').innerText()).replace(/\s+/g, ' ')), '[5초] 맨 위 타일도 바뀜(자유시간·차량 7/29)');
       eq(await openIds(), openBefore, '[5초] 열어 둔 칸이 그대로');
-      eq(await page.evaluate(() => ['#planInput', '#q', '#quickInput', '#rosterInput'].map((s) => document.querySelector(s).value).concat(document.activeElement.id, String(document.getElementById('planEdit').hidden))),
-        ['적던 일정 10:00 출발', '견본', '견본늦, 시험영업부', '견본새, 시험영업부', 'rosterInput', 'false'], '[5초] 입력하던 값·초점·일정 고치기 상자가 그대로');
+      eq(await page.evaluate(() => ['#planInput', '#q', '#quickName', '#quickDept', '#rosterInput'].map((s) => document.querySelector(s).value).concat(document.activeElement.id, String(document.getElementById('planEdit').hidden))),
+        ['적던 일정 10:00 출발', '견본', '견본늦', '시험영업부', '견본새\t사원\t남\t시험영업부', 'rosterInput', 'false'], '[5초] 입력하던 값·초점·일정 고치기 상자가 그대로');
       await page.locator('#planCancel').click();
       await page.locator('#q').fill('');
-      await page.locator('#quickInput').fill('');
+      await page.locator('#quickName').fill('');
+      await page.locator('#quickDept').fill('');
       await page.locator('#rosterInput').fill('');
+      await page.locator('#pasteBox > summary').click(); // 붙여넣기 칸 다시 접음
 
       // 각 칸을 접었다 편 뒤에도 기능이 그대로
       const reopen = async (id) => { await openCard(page, id); await page.locator(`#${id} > summary`).click(); await page.locator(`#${id} > summary`).click(); eq(await page.locator(`#${id}`).evaluate((d) => d.open), true, `[접고 편 뒤] #${id} 다시 펼침`); };
@@ -596,7 +600,7 @@ export async function adminAlignTests() {
       await openCard(p, 'carCard');
       await openCard(p, 'lunchCard');
       await openCard(p, 'teamCard');
-      await p.locator('#quickInput').fill('적던 이름, 시험영업부');
+      await p.locator('#quickName').fill('적던 이름');
       await p.locator('#lunchMove').check();
       const openBefore = await p.evaluate(() => [...document.querySelectorAll('#boardView > details.card')].filter((d) => d.open).map((d) => d.id));
       await p.clock.fastForward(61 * 60 * 1000); // 14:00 → 15:01
@@ -604,7 +608,7 @@ export async function adminAlignTests() {
       for (const [name, sel] of DEADLINE_SPEC) ok(CLOSED_RE.test(await textOf(p, sel)), `[마감 넘김] 화면을 연 채 마감을 넘기면 ${name} 안내가 바뀜: ${await textOf(p, sel)}`);
       ok(/참가자는 다시 뽑을 수 없어서 진행자가 직접 넣어요\.$/.test(await textOf(p, '#carNote')), '[마감 넘김] 탑승 차량의 마감 전 전용 문장도 바뀜');
       eq(await p.evaluate(() => [...document.querySelectorAll('#boardView > details.card')].filter((d) => d.open).map((d) => d.id)), openBefore, '[마감 넘김] 열어 둔 칸이 그대로(열림 상태가 풀리지 않음)');
-      eq(await p.evaluate(() => [document.querySelector('#quickInput').value, document.querySelector('#lunchMove').checked]), ['적던 이름, 시험영업부', true], '[마감 넘김] 입력하던 값·체크도 그대로');
+      eq(await p.evaluate(() => [document.querySelector('#quickName').value, document.querySelector('#lunchMove').checked]), ['적던 이름', true], '[마감 넘김] 입력하던 값·체크도 그대로');
       await p.close();
     }
 
@@ -701,19 +705,20 @@ export async function adminAlignTests() {
       await fill();
       const { page } = await openBoard({ width: 390 });
       await openCard(page, 'teamCard');
-      await page.locator('#quickInput').fill('견본가, 시험영업부'); // 이미 있는 사람
+      const quickFill = async (n, g, d) => { await page.locator('#quickName').fill(n); await page.locator('#quickGender').selectOption(g); await page.locator('#quickDept').fill(d); };
+      await quickFill('견본가', '남', '시험영업부'); // 이미 있는 사람
       await page.locator('#quickBtn').click();
       await page.waitForFunction(() => document.querySelector('#quickMsg').textContent, null, { timeout: 5000 });
       eq((await page.locator('#quickMsg').innerText()).trim(), '시험영업부의 견본가 님은 이미 명단에 있어요.', '[빠른 추가·오류] 같은 이름·부서 오류가 입력칸 아래 안내줄에 나옴');
       eq(await page.locator('#error').innerText(), '', '[빠른 추가·오류] 맨 위 #error 에는 안 나옴');
       ok(await page.locator('#quickMsg').isVisible() && await page.locator('#quickMsg').evaluate((e) => e.classList.contains('err') && getComputedStyle(e).color === getComputedStyle(document.querySelector('.error')).color), '[빠른 추가·오류] 안내줄이 보이고 오류 색(빨강)');
-      eq(await page.locator('#quickInput').inputValue(), '견본가, 시험영업부', '[빠른 추가·오류] 입력칸은 그대로 둠');
-      await page.locator('#quickInput').fill('이름만');
+      eq(await page.locator('#quickName').inputValue(), '견본가', '[빠른 추가·오류] 입력칸은 그대로 둠');
+      await quickFill('견본가', '', '시험영업부');
       await page.locator('#quickBtn').click();
-      await page.waitForFunction(() => /이름, 부서 순서/.test(document.querySelector('#quickMsg').textContent), null, { timeout: 5000 });
+      await page.waitForFunction(() => /성별을 골라/.test(document.querySelector('#quickMsg').textContent), null, { timeout: 5000 });
       eq(await page.locator('#error').innerText(), '', '[빠른 추가·오류] 형식 오류도 #quickMsg(#error 는 비어 있음)');
       // 성공하면 같은 자리에 성공 문구(빨강 아님)
-      await page.locator('#quickInput').fill('견본신, 시험영업부');
+      await quickFill('견본신', '여', '시험영업부');
       await page.locator('#quickBtn').click();
       await page.waitForFunction(() => /추가했어요/.test(document.querySelector('#quickMsg').textContent), null, { timeout: 5000 });
       ok(!(await page.locator('#quickMsg').evaluate((e) => e.classList.contains('err'))) && (await people()).length === 30, '[빠른 추가·성공] 추가되고 성공 문구는 오류 색이 아님');
@@ -1129,6 +1134,73 @@ export async function adminAlignTests() {
       ok(!reqs.some((u) => /miyeok/.test(u)), '[miyeok 뺌·참가자] 미역국 사진(menu_miyeok_*)을 불러오지 않음');
       pg.assertClean();
       await pctx.close();
+    }
+
+    // ── 16. 사람 추가 폼(이름·성별·부서 세 칸): 명단 관리 #addForm 과 팀 칸 빠른 추가 #quickAdd, 붙여넣기 #pasteBox ──
+    {
+      await fill();
+      let yes = false; // 확인창에 답할 값(새 부서 등)
+      const { page, seen } = await openBoard({ answer: () => yes });
+      await openCard(page, 'admin');
+      await openCard(page, 'teamCard');
+      const byName = async (n) => (await db.query('select name, dept, gender, title from public.people where name = $1', [n])).rows;
+      const count = async () => (await people()).length;
+      for (const [pre, msgSel, label] of [['add', '#addMsg', '명단 추가'], ['quick', '#quickMsg', '빠른 추가']]) {
+        const F = (n, g, d) => async () => { await page.locator(`#${pre}Name`).fill(n); await page.locator(`#${pre}Gender`).selectOption(g); await page.locator(`#${pre}Dept`).fill(d); };
+        const msg = () => page.locator(msgSel).innerText().then((t) => t.trim());
+        const submit = async () => { await page.locator(`#${pre}Btn`).click(); await page.waitForTimeout(400); };
+        eq(await page.locator(`#${pre}Gender option`).evaluateAll((o) => o.map((x) => [x.value, x.textContent])), [['', '성별'], ['남', '남'], ['여', '여']], `[${label}] 성별 칸: 빈 값(성별)·남·여`);
+        eq(await page.locator(`#${pre}Dept`).getAttribute('list'), 'deptList', `[${label}] 부서 칸은 부서 목록(datalist)과 이어짐`);
+        // (b) 빈 칸 하나씩: 추가 안 됨 + 어느 칸이 빈지 문구
+        const n0 = await count();
+        for (const [who, fn, re] of [['이름', F('', '남', '시험영업부'), /이름/], ['성별', F('견본새', '', '시험영업부'), /성별/], ['부서', F('견본새', '남', ''), /부서/]]) {
+          await fn(); await submit();
+          ok(re.test(await msg()) && await page.locator(msgSel).evaluate((e) => e.classList.contains('err')), `[${label}·빈 ${who}] ${who} 칸이 비었다는 오류 문구: ${await msg()}`);
+          eq(await count(), n0, `[${label}·빈 ${who}] 명단은 그대로`);
+        }
+        // (a) 세 칸으로 추가: 명단 표에 나타나고 성별 저장, 칸 비우고 이름 칸에 focus
+        await F('견본새', '여', '시험영업부')(); await submit();
+        eq((await byName('견본새')).map((r) => [r.dept, r.gender]), [['시험영업부', '여']], `[${label}] DB 에 부서·성별(여) 저장`);
+        ok(/추가했어요/.test(await msg()) && !(await page.locator(msgSel).evaluate((e) => e.classList.contains('err'))), `[${label}] 성공 문구(오류 색 아님): ${await msg()}`);
+        eq(await page.evaluate((p) => [`#${p}Name`, `#${p}Gender`, `#${p}Dept`].map((s) => document.querySelector(s).value).concat(document.activeElement.id), pre), ['', '', '', `${pre}Name`], `[${label}] 칸이 비워지고 이름 칸에 초점`);
+        await page.locator('#glanceBody tr', { hasText: '견본새' }).first().waitFor({ timeout: 8000 });
+        ok(true, `[${label}] 명단 표(한눈에 보기)에 견본새가 나타남`);
+        // 같은 이름·부서 중복
+        await F('견본새', '남', '시험영업부')(); await submit();
+        ok(/이미 명단에 있어요/.test(await msg()) && await count() === n0 + 1, `[${label}·중복] 같은 이름·부서는 안내하고 안 넣음: ${await msg()}`);
+        // (d) 새 부서: 확인창 → 취소하면 안 넣고 칸 유지, 확인하면 넣음
+        const s0 = seen.length;
+        await F('견본둘', '남', '시험신설부')(); yes = false; await submit();
+        ok(seen.length === s0 + 1 && seen[s0].type === 'confirm' && /새 부서 1개: 시험신설부/.test(seen[s0].msg), `[${label}·새 부서] 확인창에 새 부서 안내: ${seen[s0]?.msg.replace(/\n/g, ' / ')}`);
+        eq([(await byName('견본둘')).length, await page.locator(`#${pre}Name`).inputValue()], [0, '견본둘'], `[${label}·새 부서] 취소하면 안 넣고 입력은 그대로`);
+        yes = true; await submit();
+        eq((await byName('견본둘')).map((r) => [r.dept, r.gender]), [['시험신설부', '남']], `[${label}·새 부서] 확인하면 새 부서로 들어감`);
+        // (e) 부서 칸에서 Enter
+        await F('견본셋', '여', '시험영업부')(); await page.locator(`#${pre}Dept`).press('Enter'); await page.waitForTimeout(500);
+        eq((await byName('견본셋')).map((r) => r.gender), ['여'], `[${label}·Enter] 부서 칸에서 Enter 로 추가됨`);
+        await fill(); await page.waitForTimeout(100);
+        await page.reload(); await page.locator('#glanceBody tr').nth(28).waitFor({ timeout: 10000 });
+        await openCard(page, 'admin'); await openCard(page, 'teamCard');
+      }
+      // (f) 붙여넣기
+      eq(await page.locator('#pasteBox').evaluate((d) => d.open), false, '[붙여넣기] 처음에는 접혀 있음');
+      await page.locator('#pasteBox > summary').click();
+      const paste = async (t) => { await page.locator('#rosterInput').fill(t); await page.locator('#pasteBtn').click(); await page.waitForTimeout(600); };
+      const pmsg = () => page.locator('#pasteMsg').innerText().then((t) => t.trim());
+      const n1 = await count();
+      yes = true;
+      await paste('견본일, 시험영업부\n견본이\t사원\t\t시험영업부');
+      eq(await count(), n1, '[붙여넣기] 성별 없는 줄(2칸·성별 빈 4칸)은 추가되지 않음');
+      const perr = (await page.locator('#error').innerText()).trim(); // 한 줄도 못 넣은 오류는 맨 위 #error 로 감(guard)
+      ok(/한 줄도 추가하지 못했어요/.test(perr) && /성별이 없는 줄 2개/.test(perr), `[붙여넣기] 못 넣은 이유에 성별 없는 줄: ${perr}`);
+      eq(await page.locator('#rosterInput').inputValue(), '견본일, 시험영업부\n견본이\t사원\t\t시험영업부', '[붙여넣기] 못 넣은 줄은 입력칸에 그대로');
+      await paste('견본일, 시험영업부\n견본칠\t사원\t여\t시험영업부\n견본팔\t대리\t남\t시험영업부\n견본팔\t대리\t남\t시험영업부');
+      eq((await people()).filter((r) => /^견본(칠|팔)$/.test(r.name)).length, 2, '[붙여넣기] 4칸(성별 있는) 줄은 들어감, 같은 줄 중복은 한 번만');
+      ok(/2명 추가/.test(await pmsg()) && /같은 사람이 여러 번/.test(await pmsg()) && /견본팔\(시험영업부\) 2번/.test(await pmsg()), `[붙여넣기] 중복 안내: ${await pmsg()}`);
+      eq(await page.locator('#rosterInput').inputValue(), '견본일, 시험영업부', '[붙여넣기] 넣은 줄은 지우고 못 넣은 줄만 남음');
+      eq((await db.query("select gender from public.people where name = '견본칠'")).rows[0].gender, '여', '[붙여넣기] 성별이 저장됨');
+      await page.close();
+      await fill();
     }
 
     eq(errors, [], '페이지 오류 없음');
