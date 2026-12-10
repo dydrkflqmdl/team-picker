@@ -9,8 +9,9 @@
 //   smoke        DB 올리기 → 명단 → 서버 → 브라우저 시험 → 정리(DB 끄기)까지 한 번에
 //   reset        관리자 페이지 초기화 칸 통합 시험(DB 올리기 → 시나리오 → 끄기)
 //   visit [번호...] 사전 답사 화면(visit.html·visit.js: 비밀번호 입구 → 체크리스트) 화면+DB 시험(DB 올리기 → 시나리오 → 끄기)
+//   timer [번호...] 스톱워치·타이머 화면(timer.html·timer.js: 비밀번호 입구 → 스톱워치·타이머·유튜브 브금(가짜 재생기)) 화면 시험(DB 올리기 → 시나리오 → 끄기)
 //   shuffle      관리자 페이지 자동 섞기(팀·방·탑승 차량 × 안 뽑은 사람만·전부 새로)와 아침 메뉴 초기화(admin_clear('menu')) 시험
-//   all [--full] [-j N] [묶음...]  브라우저 묶음 7개 + DB 셸 시험 4개를 동시에(묶음마다 DB·포트 따로, 로그 tests/.out/all/). all.mjs 참고
+//   all [--full] [-j N] [묶음...]  브라우저 묶음 8개 + DB 셸 시험 4개를 동시에(묶음마다 DB·포트 따로, 로그 tests/.out/all/). all.mjs 참고
 //   admin        관리자 페이지를 참가자 화면에 맞춘 것 시험(차량 열·분류 단추·엑셀 열·마감 안내·발표용 링크·프로젝터 보기·390px·칸 통일·칸 순서·열림 기억)
 import { ADMIN_CODE, dbStop, dbUp, connect, PORT, isRunning } from './db.mjs';
 import { resetRoster } from './seed.mjs';
@@ -130,10 +131,22 @@ switch (cmd) {
     console.log(ok ? '통과' : '실패');
     process.exit(ok ? 0 : 1);
   }
+  case 'timer': { // 스톱워치·타이머 화면(timer.html) 시험: node run.mjs timer [시나리오 번호 ...]
+    const { timerTests } = await import('./timer.mjs');
+    let ok = false;
+    const t0 = Date.now();
+    try {
+      console.log('[1/2] 로컬 DB 올리기'); const warn = await dbUp(); if (warn) console.log('  안내: ' + warn.split('\n').join('\n  '));
+      console.log('[2/2] 스톱워치·타이머 시험'); const r = await timerTests(rest.filter((x) => /^\d+$/.test(x))); ok = r.ok; console.log(`  확인 ${r.pass}개${r.failed.length ? ' · 실패: ' + r.failed.join(', ') : ''} (${((Date.now() - t0) / 1000).toFixed(0)}초)`);
+    } catch (e) { console.error('실패:', e.stack || e); }
+    finally { dbStop(); console.log('postgres 끔.'); }
+    console.log(ok ? '통과' : '실패');
+    process.exit(ok ? 0 : 1);
+  }
   case 'all': { // 전체를 동시에: node run.mjs all [--full] [-j N] [묶음 이름...]
     const { runAll } = await import('./all.mjs');
     process.exit(await runAll(rest));
   }
   default:
-    console.log('사용법: node run.mjs <db-up|db-down|seed|server|dev|smoke|draw|score|reset|admin|shuffle|visit> [--picked] [--no-gender] [--rules]  |  node run.mjs all [--full] [-j N] [묶음...]'); process.exit(cmd ? 1 : 0);
+    console.log('사용법: node run.mjs <db-up|db-down|seed|server|dev|smoke|draw|score|reset|admin|shuffle|visit|timer> [--picked] [--no-gender] [--rules]  |  node run.mjs all [--full] [-j N] [묶음...]'); process.exit(cmd ? 1 : 0);
 }
