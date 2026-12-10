@@ -1,17 +1,20 @@
 // 스톱워치·타이머 화면(timer.html). 관리자 페이지 맨 위 단추로만 열린다. DB 는 쓰지 않고 입구 확인에만 board_state 를 부른다.
-//  - 입구: visit.js 와 같은 방식(기억 키만 timer-gate). 비밀번호를 넣기 전에는 본 화면이 <template id="appTpl"> 안에만 있고, 유튜브 스크립트도 통과한 뒤에만 불러온다.
+//  - 입구: visit.js 와 같은 방식(기억 키만 timer-gate). 비밀번호를 넣기 전에는 본 화면이 <template id="appTpl"> 안에만 있고, 브금 <audio> 도 통과한 뒤에만 만든다(그 전엔 mp3 를 받지 않음).
 //  - 시간은 now()(= performance.now())의 시작 시각·누적 경과 차이로만 계산한다(횟수를 세지 않음 → 탭이 뒤로 가도 안 틀림).
-//  - 브금: YouTube IFrame Player API 로 재생. 처음엔 꺼짐, 켜기 클릭 안에서만 소리. 끄기 = 재생 멈춤(pauseVideo). 켜고 끈 상태는 기억하지 않음.
-//  - 시험용 관측: window.__timer(gate · sw · tm · bgm · now · tick).
+//  - 브금: audio/stopwatch-bgm.mp3 를 화면에 안 보이는 <audio id="bgmAudio" loop> 로 재생. 처음엔 꺼짐, 켜기 클릭 안에서 play(). 끄기 = pause()(위치 유지). 켜고 끈 상태는 기억하지 않음.
+//  - 탭: 스톱워치·타이머 패널은 hidden 으로만 가리고 시계는 계속 돈다. <audio> 는 패널 밖에 한 번만 만들고 탭을 바꿔도 옮기지 않는다(끊김 없음).
+//  - 시험용 관측: window.__timer(gate · sw · tm · bgm · audio · tab · titleDone · now · tick).
 
 (() => {
   if (typeof rpc !== 'function') return; // common.js 를 못 받았으면 안내는 common.js 가 띄움
 
-  const YT_API_URL = 'https://www.youtube.com/iframe_api'; // 시험이 가짜로 바꿀 수 있게 한 곳에만 둠
-  const YT_VIDEO_ID = 'ZzHYbM0l4ec';
-  const BGM_LOAD_MS = 10000; // 재생기가 이 시간 안에 준비되지 않으면 안내(시험이 page.clock 으로 건너뜀)
-  const BGM_LOAD_FAIL = '브금 재생기를 불러오지 못했어요(인터넷 확인). 스톱워치·타이머는 그대로 쓸 수 있어요. 다시 누르면 다시 불러 봐요.';
+  const BGM_SRC = 'audio/stopwatch-bgm.mp3'; // 파일을 바꾸려면 같은 이름으로 덮어쓰기(캐시가 남으면 이 값 뒤에 ?v=2 처럼 붙임)
+  const BGM_LOADING = '브금을 불러오는 중이에요…';
+  const BGM_FILE_FAIL = '브금 파일을 불러오지 못했어요. 브금 없이 쓰세요. 단추를 다시 누르면 다시 불러 봐요.';
+  const BGM_BLOCKED = '브금을 시작하지 못했어요. 단추를 다시 눌러 주세요.';
   const now = () => performance.now(); // 시간 읽기는 여기 하나만
+  const TAB_KEY = 'timer-tab'; // localStorage: 'sw' | 'tm'
+  const DONE_TITLE = '⏰ 시간 종료 · 스톱워치 · 타이머';
 
   // ── 입구(visit.js 와 같은 방식) ─────────────────────────────────
   const GATE_KEY = 'timer-gate';
@@ -115,8 +118,10 @@
         sw: () => (app ? app.sw() : null),
         tm: () => (app ? app.tm() : null),
         bgm: () => (app ? app.bgm() : null),
+        audio: () => (app ? app.audio() : null),
+        tab: () => (app ? app.tab() : null),
+        titleDone: () => document.title === DONE_TITLE,
         now,
-        bgmLoadMs: BGM_LOAD_MS,
         tick: () => { if (app) app.tick(); },
       });
     },
@@ -140,68 +145,79 @@
       reset() { this.running = false; this.acc = 0; },
     });
 
-    // ── 브금 ──
+    // ── 탭 ──
+    const TABS = ['sw', 'tm'];
+    const tabBtn = { sw: $('#tabSw'), tm: $('#tabTm') }, tabPanel = { sw: $('#swCard'), tm: $('#tmCard') };
+    const tabBadge = $('.tab-badge'), baseTitle = document.title;
+    let tab = 'sw', bgDone = false; // bgDone: 타이머 탭이 아닌 곳에 있을 때 끝나서 아직 못 본 상태
+    const srDone = $('#tmSrDone');
+    const doneUi = () => { tabBadge.hidden = !bgDone; document.title = bgDone ? DONE_TITLE : baseTitle; srDone.textContent = bgDone ? '타이머 시간 종료' : ''; };
+    function selectTab(t, opt = {}) {
+      tab = t;
+      for (const k of TABS) { tabBtn[k].setAttribute('aria-selected', String(k === t)); tabBtn[k].tabIndex = k === t ? 0 : -1; tabPanel[k].hidden = k !== t; }
+      if (t === 'tm') bgDone = false;
+      doneUi();
+      if (opt.focus) tabBtn[t].focus();
+      if (opt.save) try { localStorage.setItem(TAB_KEY, t); } catch {}
+    }
+    for (const k of TABS) tabBtn[k].addEventListener('click', () => selectTab(k, { save: true }));
+    $('[role="tablist"]').addEventListener('keydown', (e) => {
+      if (e.altKey || e.ctrlKey || e.metaKey) return; // Alt+← 뒤로 가기 등은 막지 않음
+      const i = TABS.indexOf(tab);
+      const to = e.key === 'ArrowRight' ? TABS[(i + 1) % TABS.length] : e.key === 'ArrowLeft' ? TABS[(i + TABS.length - 1) % TABS.length] : e.key === 'Home' ? TABS[0] : e.key === 'End' ? TABS[TABS.length - 1] : null;
+      if (!to) return;
+      e.preventDefault();
+      selectTab(to, { focus: true, save: true });
+    });
+    try { if (localStorage.getItem(TAB_KEY) === 'tm') selectTab('tm'); } catch {} // 기억을 못 읽어도 기본(스톱워치)
+
+    // ── 브금: 보이는 재생기 없이 <audio> 하나(패널 밖, 한 번만 만듦) ──
     const bgm = { on: false, ready: false, error: false };
-    const bgmBtn = q('#bgmToggle'), bgmMsg = q('#bgmMsg');
-    let player = null, scriptTried = false, loadTimer = null;
+    const bgmBtn = $('#bgmToggle'), bgmMsg = $('#bgmMsg');
+    const audio = document.createElement('audio');
+    audio.id = 'bgmAudio';
+    audio.preload = 'none'; // 켜기 전에는 4MB 를 받지 않음
+    audio.loop = true;
+    audio.src = BGM_SRC;
+    $('#stage').append(audio);
+    let seq = 0, needLoad = false; // seq: 누른 차례(끄기·다시 켜기 뒤에 늦게 온 play 결과는 무시), needLoad: 파일 오류 뒤 다시 켤 때 load()
     const bgmUi = () => {
       bgmBtn.setAttribute('aria-pressed', String(bgm.on));
       bgmBtn.textContent = bgm.on ? '🔊 브금 켜짐' : '🔇 브금 꺼짐';
     };
-    const bgmFail = (msg) => { clearTimeout(loadTimer); bgm.error = true; bgm.on = false; bgmMsg.textContent = msg; bgmUi(); };
-    const watchLoad = () => { clearTimeout(loadTimer); loadTimer = setTimeout(() => { if (!bgm.ready) bgmFail(BGM_LOAD_FAIL); }, BGM_LOAD_MS); };
-    function makePlayer() {
-      if (player) return; // 느리게 온 스크립트와 다시 불러온 스크립트가 둘 다 부를 수 있음
-      try {
-        player = new window.YT.Player('bgmPlayer', {
-          width: 240, height: 200, videoId: YT_VIDEO_ID,
-          playerVars: { loop: 1, playlist: YT_VIDEO_ID, playsinline: 1, rel: 0 },
-          events: {
-            onReady: () => {
-              clearTimeout(loadTimer);
-              bgm.ready = true; bgm.error = false; bgmMsg.textContent = ''; // 불러오는 중·불러오기 실패 안내를 지움
-              if (bgm.on) { player.unMute(); player.playVideo(); }
-            },
-            onStateChange: (e) => { if (e.data === 0 && bgm.on) { player.seekTo(0); player.playVideo(); } }, // ENDED → 처음부터 다시
-            onError: (e) => bgmFail(e && (e.data === 101 || e.data === 150) ? '이 영상은 여기서 재생할 수 없어요. 브금 없이 쓰세요.' : '브금을 재생하지 못했어요. 브금 없이 쓰세요.'),
-          },
-        });
-      } catch { bgmFail('브금 재생기를 열지 못했어요. 브금 없이 쓰세요.'); }
-    }
-    function loadYt() { // 입구 통과 뒤에만 부름
-      if (scriptTried) return;
-      scriptTried = true;
-      watchLoad();
-      if (window.YT && window.YT.Player) return makePlayer();
-      window.onYouTubeIframeAPIReady = makePlayer;
-      const s = document.createElement('script');
-      s.src = YT_API_URL;
-      s.async = true;
-      s.onerror = () => bgmFail(BGM_LOAD_FAIL);
-      document.head.append(s);
-    }
+    const bgmFail = (msg, file) => { seq++; bgm.error = true; bgm.on = false; needLoad = !!file; bgmMsg.textContent = msg; bgmUi(); };
+    audio.addEventListener('canplay', () => { bgm.ready = true; });
+    audio.addEventListener('playing', () => { bgm.ready = true; bgm.error = false; bgmMsg.textContent = ''; }); // 불러오는 중·실패 안내를 지움
+    audio.addEventListener('pause', () => { // 바깥 원인(미디어 키·OS·bfcache)으로 멈춤 → 켜진 척하지 않고 꺼짐 표시. 우리 쪽 pause() 는 bgm.on=false 를 먼저 해서 여기 안 옴
+      if (!bgm.on) return;
+      seq++; bgm.on = false; bgmMsg.textContent = ''; bgmUi();
+    });
+    audio.addEventListener('error', () => { if (!bgm.on) return; bgm.ready = false; bgmFail(BGM_FILE_FAIL, true); });
     bgmBtn.addEventListener('click', () => {
-      if (bgm.on) { // 끄기 = 재생 멈춤
+      if (bgm.on) { // 끄기 = 멈춤(위치 유지). 대기 중이던 play 의 결과는 seq 로 무시
+        seq++;
         bgm.on = false;
-        try { if (player && bgm.ready) player.pauseVideo(); } catch {}
-      } else if (bgm.error && !(player && bgm.ready)) { // 재생기를 못 불러온 상태: 켜진 척하지 않고 다시 불러 봄(켜짐은 그대로 꺼짐)
-        bgm.error = false;
-        bgmMsg.textContent = '브금 재생기를 다시 불러오는 중이에요… 준비되면 한 번 더 눌러 주세요.';
-        if (player) watchLoad(); // 만들어졌지만 준비 안 된 재생기는 기다리기만
-        else { scriptTried = false; loadYt(); }
-      } else if (!(player && bgm.ready)) { // 아직 준비 중: 켜 두면 준비되는 대로 재생(onReady)
-        bgm.on = true;
-        bgmMsg.textContent = '브금 재생기를 불러오는 중이에요…';
-      } else { // 준비됨(오류 뒤 다시 누름 포함): 안내를 지우고 한 번 더 재생해 봄. 또 오류가 오면 onError 가 안내를 다시 보임
-        bgm.on = true;
-        bgm.error = false;
         bgmMsg.textContent = '';
-        try { player.unMute(); player.playVideo(); } catch {} // 클릭 안에서 바로(자동 재생 제한)
+        audio.pause();
+        return bgmUi();
       }
+      const my = ++seq;
+      bgm.on = true;
+      bgm.error = false;
+      bgmMsg.textContent = audio.readyState >= 3 ? '' : BGM_LOADING;
       bgmUi();
+      if (needLoad || audio.error) { needLoad = false; bgm.ready = false; audio.load(); } // 파일을 못 받았던 뒤: 다시 받기
+      const p = audio.play(); // 클릭 안에서 바로(자동 재생 제한). 오래 걸려도 끄기 단추는 계속 눌림
+      if (p && p.then) p.then(() => {
+        if (!bgm.on) return audio.pause(); // 기다리는 동안 껐으면 멈춘 채로
+        if (my === seq) bgm.ready = true;
+      }, (e) => {
+        if (my !== seq || !bgm.on || (e && e.name === 'AbortError')) return; // 끄거나 다시 눌러서 끊긴 것
+        if (e && e.name === 'NotAllowedError') bgmFail(BGM_BLOCKED);
+        else bgmFail(BGM_FILE_FAIL, true);
+      });
     });
     bgmUi();
-    loadYt();
 
     // 알림음(파일 없이 오실레이터). 브금이 꺼짐이면 내지 않음
     function beep() {
@@ -266,8 +282,10 @@
         tm.stop();
         tm.acc = tmTotal;
         tmFinished = true;
+        if (tab !== 'tm' || document.hidden) { bgDone = true; doneUi(); } // 다른 탭이거나 브라우저 탭·창이 가려져 있을 때
         beep();
       }
+      if (bgDone && !tmFinished) { bgDone = false; doneUi(); } // 초기화·다시 시작·값 바꿈
       const st = tmState(), rem = st === 'idle' ? readInputs() : tmRemain();
       const sec = Math.ceil(rem / 1000);
       tmDisp.textContent = `${pad(Math.floor(sec / 60))}:${pad(sec % 60)}`;
@@ -311,7 +329,7 @@
     // ── 화면 갱신: 값은 매번 시각 차이에서 계산. 탭이 돌아오면 바로 한 번 더 ──
     const tick = () => { swRender(); tmRender(); };
     const timerId = setInterval(tick, 30);
-    document.addEventListener('visibilitychange', tick);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && tab === 'tm' && bgDone) { bgDone = false; doneUi(); } tick(); });
     tick();
 
     document.querySelector('#lockBtn').addEventListener('click', () => {
@@ -319,13 +337,15 @@
       if (busy && !confirm('스톱워치·타이머가 지워져요. 잠글까요?')) return;
       lockNow('lock');
     });
-    stopApp = () => { clearInterval(timerId); try { if (player && bgm.ready) player.pauseVideo(); } catch {} };
+    stopApp = () => { clearInterval(timerId); try { audio.pause(); } catch {} };
 
     return {
       tick,
       sw: () => ({ running: sw.running, elapsedMs: sw.elapsed(), laps: laps.map((l) => ({ ...l })) }),
       tm: () => ({ running: tm.running, remainingMs: tmRemain(), finished: tmFinished, totalMs: tmTotal }),
       bgm: () => ({ on: bgm.on, ready: bgm.ready, error: bgm.error }),
+      audio: () => ({ src: audio.getAttribute('src'), loop: audio.loop, paused: audio.paused, preload: audio.preload }),
+      tab: () => tab,
     };
   }
 

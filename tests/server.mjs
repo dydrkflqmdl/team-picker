@@ -7,7 +7,7 @@ import pg from 'pg';
 import { DB, PORT as PGPORT, ROOT } from './db.mjs';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
+  '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg' };
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-expose-headers': '*' };
 
 // missing: 예전 DB 흉내 — 이 이름의 함수는 DB 에 있어도 없는 것처럼 404 PGRST202 로 답함(배포 순서가 어긋난 경우 시험). 돌려받은 server.missing(Set)으로 시험 중에 바꿀 수 있음
