@@ -261,10 +261,7 @@ eq "건너뛴 사람 id 가 명단 id" "$(sql "select id from people where name 
 
 RUNS_ROOM=300; [ "$FULL" = 1 ] && RUNS_ROOM=1500
 title "방: 완전 무작위 기준과 비교(tests/room-random/stats.mjs 잣대, 시작 상황마다 ${RUNS_ROOM}번)"
-# 방 규칙 설정(room_exec·room_design_dept)이 없고 자유시간도 비어 있으면 예전 규칙(남녀 · 인원 · 나머지 완전 무작위)과 같아야 한다.
-# (자유시간이 있으면 남자 방은 스키/스키 아님으로 나뉘므로 이 기준과 다르다 — 새 규칙은 tests/room-random/rules_test.sh 가 본다)
-sql "select t.seed29(false); update people set activity = null; truncate t.room_res" >/dev/null
-eq "방 규칙 설정 없음" "0" "$(sql "select count(*) from config where key in ('room_exec', 'room_design_dept')")"
+sql "select t.seed29(false); truncate t.room_res" >/dev/null
 B='{"M01":"m1","M02":"m1","M06":"m2","M10":"m3","F01":"f1","F04":"f1","F06":"f1","M20":"f2"}'
 B2='{"M01":"m1","M02":"m1","M06":"m2","M10":"m3","F01":"f1","F04":"f1","F06":"f1"}'
 C='{"M01":"m1","M02":"m1","M03":"m1","M04":"m1","M05":"m1","M06":"m1","F01":"f1","F02":"f1","F03":"f1","F04":"f1","F05":"f1"}'
@@ -574,6 +571,165 @@ wait
 eq "오류 없음" "" "$(errs "mc-")"
 eq "고른 29명의 메뉴가 모두 DB 에 있음" "29" "$(sql "select count(*) from people where gender is not null and menu = (array['ugeoji','hwangtae'])[1 + id % 2]")"
 eq "차량 29명·팀 30명 정해짐" "29/30" "$(sql "select count(*) from people where car is not null")/$(sql "select count(*) from people where team is not null")"
+
+# ── 팀 뽑기 제외(config 'team_exclude') ───────────────────────
+# 준비팀처럼 레크리에이션 팀에 들지 않는 사람을 config 에 id 배열로 적으면 pick·자동 섞기에서 빠진다. 견본 이름은 지어낸 것.
+OLD_PICK_REV=${OLD_PICK_REV:-9583736}   # 팀 제외를 넣기 전 판(이 판의 pick 과 지금 pick 을 같은 난수로 비교)
+exc_sql() {  # $@ = 뺄 사람 이름들 → config 'team_exclude' 를 그 사람들의 id 배열로(이름으로 찾아 넣음)
+  local names; names=$(printf "'%s'," "$@"); names=${names%,}
+  echo "insert into config (key, value) select 'team_exclude', '[' || string_agg(id::text, ',' order by id) || ']' from people where name in ($names) on conflict (key) do update set value = excluded.value"
+}
+exc_set() { sql "$(exc_sql "$@")" >/dev/null; }
+exc_raw() { sql "insert into config (key, value) values ('team_exclude', \$v\$$1\$v\$) on conflict (key) do update set value = excluded.value" >/dev/null; }
+exc_off() { sql "delete from config where key = 'team_exclude'" >/dev/null; }
+pickn() { anon "select pick('$(sql "select dept from people where name = '$1'")', '$1')"; }
+team_sizes() { sql "select string_agg(c::text, ',' order by c desc) from (select count(*) c from people where team is not null group by team) s"; }
+xteams() { sql "select coalesce(string_agg(name || ':' || coalesce(team, '-'), ',' order by name), '') from people where id = any (team_exclude_ids())"; }
+XN="'M03','F04','M14'"   # 뺄 3명: D1 남·D2 여·D4 남 이사(임원)
+
+title "팀 제외: 설정 읽기 · 권한 · board · 형식 오류"
+sql "select t.seed29(true)" >/dev/null
+exc_off
+eq "설정 없음: team_exclude_error false, team_excluded 0명" "false|0" "$(anon "select (j->>'team_exclude_error') || '|' || (select count(*) from json_array_elements(j->'people') e where (e->>'team_excluded')::boolean) from (select board_state('$CODE') j) s")"
+exc_set M03 F04 M14
+eq "3명 설정: team_exclude_error false" "false" "$(anon "select board_state('$CODE')->>'team_exclude_error'")"
+eq "board 의 team_excluded = 그 3명" "F04,M03,M14" "$(anon "select string_agg(e->>'name', ',' order by e->>'name') from json_array_elements(board('$CODE')) e where (e->>'team_excluded')::boolean")"
+eq "board 의 모든 사람에 team_excluded(boolean) 가 있음" "30" "$(anon "select count(*) from json_array_elements(board('$CODE')) e where json_typeof(e->'team_excluded') = 'boolean'")"
+has "anon 은 team_exclude_ids() 를 못 부름" "permission denied for function team_exclude_ids" "$(anon "select team_exclude_ids()")"
+has "authenticated 도 못 부름" "permission denied for function team_exclude_ids" "$($PSQL -At -c "set role authenticated" -c "select team_exclude_ids()" 2>&1)"
+for v in '' '[]' ' [ ] '; do
+  exc_raw "$v"; eq "빈 설정('$v'): 오류 아님·빠진 사람 0" "false|0" "$(anon "select (j->>'team_exclude_error') || '|' || (select count(*) from json_array_elements(j->'people') e where (e->>'team_excluded')::boolean) from (select board_state('$CODE') j) s")"
+done
+for v in '[1,' 'abc' '[1,,2]' '{"a":1}'; do
+  exc_raw "$v"; eq "틀린 형식('$v'): team_exclude_error true·빠진 사람 0" "true|0" "$(anon "select (j->>'team_exclude_error') || '|' || (select count(*) from json_array_elements(j->'people') e where (e->>'team_excluded')::boolean) from (select board_state('$CODE') j) s")"
+done
+exc_raw '[1,'
+eq "틀린 형식이면 아무도 안 빠짐: 섞기 0/30/" "0/30/" "$(SHUF team fill)"
+eq "틀린 형식: 팀 인원 고르게·팀 없는 사람 없음" "size:0/none:0" "$(sql "select t.team_check()" | cut -d, -f1)/$(sql "select t.team_check()" | cut -d, -f5)"
+exc_set M03 F04 M14
+eq "명단에 없는 id 는 무시(3명 + 없는 id 999999)" "F04,M03,M14" "$(sql "update config set value = rtrim(value, ']') || ',999999]' where key = 'team_exclude'" >/dev/null; anon "select string_agg(e->>'name', ',' order by e->>'name') from json_array_elements(board('$CODE')) e where (e->>'team_excluded')::boolean")"
+
+title "팀 제외: 빈 설정·틀린 형식이면 pick 이 예전 판($OLD_PICK_REV)과 같은 난수에서 한 글자도 같음"
+if git -C "$ROOT" cat-file -e "$OLD_PICK_REV:supabase.sql" 2>/dev/null; then
+  git -C "$ROOT" show "$OLD_PICK_REV:supabase.sql" | awk '/^create or replace function public.pick\(/,/^end \$\$;/' \
+    | sed 's/^create or replace function public.pick(/create or replace function t.pick_old(/' >"$OUT/pick_old.sql"
+  if ! grep -q 'team_exclude' "$OUT/pick_old.sql" && run_file "$OUT/pick_old.sql" "$OUT/pick_old.log"; then
+    ok "예전 pick 을 t.pick_old 로 설치"
+    same=0; total=0
+    for cfg in none '' '[]' '[1,' 'abc'; do
+      sql "select t.seed29(true)" >/dev/null
+      sql "select pick(dept, name) from people where name in ('M01','F02','M11')" >/dev/null   # 3명 먼저 뽑아 둔 상태에서
+      if [ "$cfg" = none ]; then exc_off; else exc_raw "$cfg"; fi
+      for s in 0.12 -0.37 0.58 0.81; do
+        a=$(seeded "$s" "select t.pick_all_with('public.pick')")
+        b=$(seeded "$s" "select t.pick_all_with('t.pick_old')")
+        total=$((total + 1))
+        if [ "$a" = "$b" ] && [ -n "$a" ] && [[ "$a" != *ERROR* ]]; then same=$((same + 1)); else echo "        다름($cfg, $s): 지금 [$a] / 예전 [$b]"; fi
+      done
+    done
+    eq "설정 5가지(없음·''·[]·[1,·abc) × 씨앗 4개 = 20판 모두 같음" "20/20" "$same/$total"
+  else
+    ng "예전 pick 설치" "$(cat "$OUT/pick_old.log" 2>/dev/null)"
+  fi
+else
+  echo "  (건너뜀: git 에 $OLD_PICK_REV 판이 없음 — OLD_PICK_REV=판 으로 정해 주세요)"
+fi
+
+title "팀 제외: 3명 빼기 — pick 거절 · 섞기에서 빠짐 · 나머지 27명은 7·7·7·6"
+sql "select t.seed29(true)" >/dev/null
+exc_set M03 F04 M14
+lg0=$(sql "select count(*) from people_log")
+for n in M03 F04 M14; do has "pick($n) 거절(문구 그대로)" "ERROR:  팀 뽑기에서 빠진 사람이에요." "$(pickn $n)"; done
+eq "거절된 뒤 아무것도 안 바뀜(팀·기록)" "F04:-,M03:-,M14:-|$lg0" "$(xteams)|$(sql "select count(*) from people_log")"
+other=$(sql "select t.rowsig(array['team','picked_at'])")
+eq "안 뽑은 사람만: 비운 0 / 정한 27 / 건너뜀 없음(빠진 사람은 skipped 에도 없음)" "0/27/" "$(SHUF team fill)"
+eq "빠진 3명은 팀 없음" "F04:-,M03:-,M14:-" "$(xteams)"
+eq "나머지 27명 전원 팀 있음" "27" "$(sql "select count(*) from people where team is not null")"
+eq "팀 크기 7·7·7·6" "7,7,7,6" "$(team_sizes)"
+eq "팀 인원 고르게(뺀 명단 기준)·팀 없는 사람 없음" "size:0/none:0" "$(sql "select t.team_check()" | cut -d, -f1)/$(sql "select t.team_check()" | cut -d, -f5)"
+eq "다른 칸 그대로" "$other" "$(sql "select t.rowsig(array['team','picked_at'])")"
+eq "전부 새로: 비운 27 / 정한 27" "27/27/" "$(SHUF team all)"
+eq "전부 새로 뒤 빠진 3명 팀 없음·크기 7·7·7·6" "F04:-,M03:-,M14:-|7,7,7,6" "$(xteams)|$(team_sizes)"
+has "전부 새로 뒤에도 pick(M14) 거절" "ERROR:  팀 뽑기에서 빠진 사람이에요." "$(pickn M14)"
+exc_set M03 F04
+eq "2명 빼기(28명, 나눠떨어짐): 전부 새로 — 비운 27 / 정한 28" "27/28/" "$(SHUF team all)"
+eq "2명 빼기: 크기 7·7·7·7, 빠진 2명 팀 없음, 고르게" "7,7,7,7|F04:-,M03:-|size:0/none:0" "$(team_sizes)|$(xteams)|$(sql "select t.team_check()" | cut -d, -f1)/$(sql "select t.team_check()" | cut -d, -f5)"
+
+title "팀 제외: 차례를 기다리는 사이 빠지게 된 사람도 차례가 온 뒤 거절(잠금 뒤 다시 읽기)"
+sql "select t.seed29(true)" >/dev/null
+exc_off
+lock_hold 1 || exit 1
+pickn M05 >"$OUT/xlate.out" 2>&1 &
+lock_wait 1 1 || exit 1
+exc_set M05
+lock_release 1
+wait
+has "기다리던 pick(M05) 거절" "ERROR:  팀 뽑기에서 빠진 사람이에요." "$(cat "$OUT/xlate.out")"
+eq "M05 팀 없음" "M05:-" "$(xteams)"
+
+title "팀 제외: 같은 난수에서 자동 섞기 = 무작위 순서로 한 명씩 pick(빠진 사람은 줄에 안 세움)"
+EXC_PRE="select t.seed29(true); $(exc_sql M03 F04 M14)"
+cmp_seeded "팀 · 3명 빼고 · 안 뽑은 사람만(5명 먼저 뽑음)" team fill "$EXC_PRE; select pick(dept, name) from people where name in ('M01','F02','M11','X01','M20')"
+cmp_seeded "팀 · 3명 빼고 · 전부 새로" team all "$EXC_PRE"
+
+RUNS_TEAMX=20; [ "$FULL" = 1 ] && RUNS_TEAMX=60
+for path in shuffle pick; do
+  ref=false; [ "$path" = pick ] && ref=true
+  title "팀 제외: 3명 빼고 전부 새로를 ${RUNS_TEAMX}번($([ $path = pick ] && echo '한 명씩 무작위 순서로 pick — 참가자·발표 화면 경로' || echo '자동 섞기'))"
+  sql "select t.seed29(true)" >/dev/null
+  exc_set M03 F04 M14
+  $PSQL -c "call t.team_runs('$CODE', $RUNS_TEAMX, $ref)" >"$OUT/team_runs_x.log" 2>&1 || ng "팀 반복($path)" "$(cat "$OUT/team_runs_x.log")"
+  sum=$(sql "select t.team_summary()")
+  echo "  (인원 완벽 / 인원·임원·성별 완벽 / 부서까지 완벽 / 판 수 = $sum)"
+  eq "[$path] 모든 판에서 인원 고르게·27명 전원 팀·빠진 3명 팀 없음" "$RUNS_TEAMX" "$(echo "$sum" | cut -d/ -f1)"
+  ieg=$(echo "$sum" | cut -d/ -f2); all_ok=$(echo "$sum" | cut -d/ -f3)
+  if [ "$ieg" -ge $((RUNS_TEAMX * 90 / 100)) ]; then ok "[$path] 인원·임원·성별까지 고른 판이 90% 이상($ieg/$RUNS_TEAMX)"; else ng "[$path] 인원·임원·성별까지 고른 판이 90% 이상" "$ieg/$RUNS_TEAMX"; fi
+  if [ "$all_ok" -ge $((RUNS_TEAMX * 80 / 100)) ]; then ok "[$path] 부서까지 모두 고른 판이 80% 이상($all_ok/$RUNS_TEAMX)"; else ng "[$path] 부서까지 모두 고른 판이 80% 이상" "$all_ok/$RUNS_TEAMX"; fi
+done
+
+title "팀 제외: 빠진 사람에게 이미 팀이 있으면(제외 전에 뽑음) — pick 은 그 팀, fill 은 그대로, all 은 비우고 안 넣음"
+sql "select t.seed29(true)" >/dev/null
+exc_off
+sql "select pick(dept, name) from people where name in ('M03','F04')" >/dev/null
+pre=$(sql "select string_agg(name || ':' || team, ',' order by name) from people where name in ('M03','F04')")
+exc_set M03 F04 M14
+eq "pick(M03) 은 이미 있는 팀을 돌려줌" "$(sql "select team from people where name = 'M03'")" "$(pickn M03)"
+eq "안 뽑은 사람만: 0 / 27 (팀 있는 빠진 2명은 그대로, 팀 없는 M14 는 빠짐)" "0/27/" "$(SHUF team fill)"
+eq "M03·F04 팀 그대로, M14 팀 없음" "$pre,M14:-" "$(xteams)"
+eq "팀 있는 빠진 2명을 고정 인원으로 셈: 29명 → 8·7·7·7, 고르게" "8,7,7,7|size:0/none:0" "$(team_sizes)|$(sql "select t.team_check()" | cut -d, -f1)/$(sql "select t.team_check()" | cut -d, -f5)"
+eq "전부 새로: 비운 29 / 정한 27" "29/27/" "$(SHUF team all)"
+eq "전부 새로 뒤 빠진 3명 모두 팀 없음" "F04:-,M03:-,M14:-" "$(xteams)"
+has "이제 pick(M03) 은 거절" "ERROR:  팀 뽑기에서 빠진 사람이에요." "$(pickn M03)"
+
+title "팀 제외: 초기화(admin_reset_all·admin_reset 전원·admin_clear) 뒤에도 설정이 남음"
+sql "select t.seed29(true)" >/dev/null
+exc_set M03 F04 M14
+cfg0=$(sql "select value from config where key = 'team_exclude'")
+anon "select admin_reset_all('$CODE')" >/dev/null
+anon "select admin_reset('$CODE', null)" >/dev/null
+for w in room activity lunch menu score; do anon "select admin_clear('$CODE', '$w')" >/dev/null; done
+anon "select admin_clear_cars('$CODE')" >/dev/null
+eq "config 'team_exclude' 그대로" "$cfg0" "$(sql "select value from config where key = 'team_exclude'")"
+eq "board 의 team_excluded 도 그대로 3명" "3" "$(anon "select count(*) from json_array_elements(board('$CODE')) e where (e->>'team_excluded')::boolean")"
+
+title "팀 제외: 방·차량 섞기에는 영향 없음(같은 난수에서 설정이 있든 없든 결과가 같고, 빠진 사람도 방·차량을 받음)"
+same=0; total=0
+for what in room car; do
+  for s in 0.21 -0.64 0.77; do
+    sql "select t.seed29(true)" >/dev/null
+    exc_off
+    a=$(seeded "$s" "select admin_shuffle('$CODE', '$what', 'all')" "select t.col('$what')")
+    b=$(seeded "$s" "$(exc_sql M03 F04 M14)" "select admin_shuffle('$CODE', '$what', 'all')" "select t.col('$what')")
+    total=$((total + 1))
+    if [ "$a" = "$b" ] && [ -n "$a" ] && [[ "$a" != *ERROR* ]]; then same=$((same + 1)); else echo "        다름($what, $s): 없음 [$a] / 있음 [$b]"; fi
+  done
+done
+eq "방·차량 × 씨앗 3개 = 6판 모두 같음" "6/6" "$same/$total"
+sql "select t.seed29(true)" >/dev/null
+exc_set M03 F04 M14
+SHUF room all >/dev/null; SHUF car all >/dev/null
+eq "빠진 3명도 방·차량 있음" "3/3" "$(sql "select count(*) filter (where room is not null) || '/' || count(*) filter (where car is not null) from people where name in ($XN)")"
+exc_off
 
 # ── 시험용 choices_closed() 되돌리기 ───────────────────────
 title "정리"

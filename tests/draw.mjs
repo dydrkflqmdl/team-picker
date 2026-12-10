@@ -1,6 +1,6 @@
 // 발표용 뽑기 화면(draw.html) 통합 시험.  실행: cd tests && node run.mjs draw [시나리오 번호 ...]   (예: node run.mjs draw 1 5)
 //   30~30.4: 부서 숨김(모든 공개 화면에 부서 문자열 없음·같은 이름 구분 표시·이름 글자 크기·넘침)
-//   2·방 부분(3·4·6·9·10·11·12·24~30 안): 방은 뽑는 연출 없이 단추 한 번(방 정하기)에 admin_shuffle 로 전원을 정하고 바로 결과판. 경고(warnings)는 scenario 31
+//   2·방 부분(3·4·6·9·10·11·12·24~30 안): 방은 뽑는 연출 없이 단추 한 번(방 정하기)에 admin_shuffle 로 전원을 정하고 바로 결과판. 예전 DB 대비·미리 넣은 방은 scenario 31
 //   1~12·16~19: 기본 진행 '전체 한 번에'(unit=all) · 13~15: 권한·관리자 페이지·키 · 21~29: 남겨 둔 '한 팀씩'(?unit=group)·'한 명씩'(?unit=person) 회귀
 //   40~47: 입구(관리자 비밀번호 — 통과 전 화면·명단 DOM 없음·주소 옵션·저장된 비밀번호 무시·같은 탭 새로 고침·새 탭·잠그기·통신 오류·키·노출·캡처). 캡처 폴더: LOCK_SHOTS (기본 DRAW_SHOTS/lock)
 //   모든 시나리오: openLive·enterGate 가 입구에서 비밀번호를 직접 넣음(같은 탭은 sessionStorage 로 저절로). 콘솔에 비밀번호가 나오면 실패
@@ -260,11 +260,9 @@ export async function drawTests(only = []) {
     s.eq(calls('admin_shuffle').map((c) => [c.args.p_what, c.args.p_mode]), [['room', 'fill']], 'admin_shuffle(room, fill) 한 번');
     s.eq(calls('pick_room').length + calls('pick').length + calls('admin_clear').length, 0, '한 명씩 뽑기·팀·비우기 요청 없음');
     s.eq(r.d.revealed, 29, '__draw.revealed = 29');
-    s.eq(r.d.warnings, [], '설정이 없으면 경고 없음');
-    s.ok(!(await visible(page, 'draw-room-warn')), '경고 안내 안 보임');
     s.ok(await visible(page, 'draw-next-kind') && /팀 뽑기로/.test(await text(page, 'draw-next-kind')), '① 팀 뽑기로 → 단추');
     s.ok(await visible(page, 'draw-redo'), '모두 비우고 다시 정하기 단추');
-    // 새로 고침하면 첫 화면, 다시 들어가면 곧바로 결과판(요청: 경고만 읽음)
+    // 새로 고침하면 첫 화면, 다시 들어가면 곧바로 결과판
     resetCalls();
     await page.reload(); await waitView(page, 'menu');
     s.ok(/모두 정해졌어요 \(29명\)/.test(await text(page, 'draw-menu-room-status')), `첫 화면 방 상태: ${await text(page, 'draw-menu-room-status')}`);
@@ -272,7 +270,6 @@ export async function drawTests(only = []) {
     s.eq(d1.view, 'finale', '방이 이미 정해져 있으면 바로 결과판');
     s.eq(await finaleMap(page), mapOf(rs, 'room'), '다시 들어가도 같은 결과');
     s.eq(calls('admin_shuffle').length + calls('pick_room').length + calls('admin_clear').length, 0, '다시 들어가도 쓰기 요청 없음');
-    s.eq(calls('room_rule_report').length, 1, '경고는 room_rule_report 로 읽음');
     // 성별 없는 1명
     await resetRoster(db, { noGender: true }); resetCalls();
     ({ page } = await newCtx({ code: true }));
@@ -607,14 +604,14 @@ export async function drawTests(only = []) {
     s.eq([(await st(page)).mode, (await st(page)).unit], ['practice', 'all'], '연습·전체 한 번에');
     s.ok(await visible(page, 'draw-practice-badge'), "'연습' 표시");
     await chooseKind(page, 'team');
-    s.ok(/전체 30명/.test(await text(page, 'draw-intro-summary')), `요약: ${await text(page, 'draw-intro-summary')}`);
+    s.ok(/전체 27명/.test(await text(page, 'draw-intro-summary')), `요약: ${await text(page, 'draw-intro-summary')}`);
     await startBtn(page);
     let r = await runAll(page);
     s.eq(r.presses, 1, '[팀] 누른 횟수 1');
     const tr = await traceOf(page);
     s.ok(phasesOf(tr).includes('play:landing'), '[팀] 룰렛 → 멈춤 → 전체 결과');
     const names = await page.evaluate(() => [...document.querySelectorAll('[data-testid="draw-finale-board"] li .nm')].map((x) => x.textContent));
-    s.eq(names.length, 30, '[팀] 전체 결과 30명');
+    s.eq(names.length, 27, '[팀] 전체 결과 27명');
     s.ok(names.every((n) => /^견본 /.test(n)), '[팀] 견본 이름만');
     s.ok(/연습/.test(await text(page, 'draw-finale-title')), '[팀] 제목에 연습 표시');
     s.note(`[연습·팀] 누름~전체 결과 ${r.ms}ms`);
@@ -623,18 +620,16 @@ export async function drawTests(only = []) {
     s.ok(await visible(page, 'draw-nogender'), '[방] 성별 없는 견본 안내');
     r = { d: await assignRoom(page) };
     s.eq(r.d.revealed, 29, '[방] 결과판 29명(성별 없는 1명 빼고)');
-    s.eq(r.d.calls, { board_state: 0, pick: 0, pick_room: 0, admin_reset: 0, admin_clear: 0, admin_shuffle: 0, room_rule_report: 0 }, '화면 안 DB 호출 기록 0');
-    // 연습 방 배정도 같은 모양: 남 임원 4 → 남자 1호실, 여자 디자인팀 4 → 여자 1호실, 인원 고르게, 스키/스키 아님 섞인 방 ≤1
+    s.eq(r.d.calls, { board_state: 0, pick: 0, pick_room: 0, admin_reset: 0, admin_clear: 0, admin_shuffle: 0 }, '화면 안 DB 호출 기록 0');
+    // 연습 방 배정도 같은 모양: 남녀 따로, 같은 성별 안에서 인원 차이 ≤1
     const rm = await finaleMap(page);
-    const SKI = ['고래', '사자', '하마', '펭귄', '기린', '오리', '두더지', '너구리', '코알라', '미어캣'].map((n) => `견본 ${n}`);
-    const REST = ['알파카', '부엉이', '햄스터', '거북이', '다람쥐', '고슴도치'].map((n) => `견본 ${n}`);
-    s.eq(rm.m1.slice().sort(), ['견본 토끼', '견본 판다', '견본 여우', '견본 수달'].sort(), '[방·연습] 남자 임원 4명이 남자 1호실');
+    const MEN = ['토끼', '판다', '여우', '수달', '고래', '사자', '하마', '펭귄', '기린', '오리', '두더지', '너구리', '코알라', '미어캣', '알파카', '부엉이', '햄스터', '거북이', '다람쥐', '고슴도치'].map((n) => `견본 ${n}`);
+    s.eq(['m1', 'm2', 'm3', 'm4', 'm5'].every((k) => rm[k].every((n) => MEN.includes(n))) && ['f1', 'f2'].every((k) => rm[k].every((n) => !MEN.includes(n))), true, '[방·연습] 남녀가 섞인 방 없음');
     s.eq(['m1', 'm2', 'm3', 'm4', 'm5'].map((k) => rm[k].length), [4, 4, 4, 4, 4], '[방·연습] 남자 방 인원 고르게');
-    s.eq(Math.abs(rm.f1.length - rm.f2.length) <= 1 && ['사과', '포도', '자두', '레몬'].every((n) => rm.f1.includes(`견본 ${n}`)), true, `[방·연습] 여자 디자인팀 4명이 여자 1호실, 인원 고르게: ${JSON.stringify([rm.f1, rm.f2])}`);
-    s.eq(['m2', 'm3', 'm4', 'm5'].filter((k) => rm[k].some((n) => SKI.includes(n)) && rm[k].some((n) => REST.includes(n))).length <= 1, true, '[방·연습] 스키·휴식이 섞인 방 ≤ 1');
+    s.eq(Math.abs(rm.f1.length - rm.f2.length) <= 1 && rm.f1.length + rm.f2.length === 9, true, `[방·연습] 여자 방 인원 고르게: ${JSON.stringify([rm.f1, rm.f2])}`);
     // 새로 고침하면 처음으로(연습은 기억하지 않음)
     await page.reload(); await waitView(page, 'menu');
-    s.ok(/뽑음 0 \/ 30명/.test(await text(page, 'draw-menu-team-status')), `새로 고침 뒤 처음으로: ${await text(page, 'draw-menu-team-status')}`);
+    s.ok(/뽑음 0 \/ 27명/.test(await text(page, 'draw-menu-team-status')), `새로 고침 뒤 처음으로: ${await text(page, 'draw-menu-team-status')}`);
     s.eq(server.calls.map((c) => c.fn), ['board_state', 'board_state'], '서버가 받은 rpc 는 입구 확인 board_state 뿐(처음 + 새로 고침 뒤 다시 확인)');
     s.eq(guard.proxied.filter((u) => !/\/rpc\/board_state$/.test(String(u.url || u))).length, 0, '브라우저가 supabase 로 보낸 요청은 입구 확인뿐');
     s.eq(diffRows(before, await rows()), [], 'DB 변화 0');
@@ -842,7 +837,6 @@ export async function drawTests(only = []) {
       await shot(p2, vp, 'a12_finale_all_drawn_direct');
       // 긴 이름 + 성별 없음 + 이미 뽑은 사람 섞임
       await resetRoster(db, { picked: true, noGender: true }); await longNames();
-      await db.query('update public.people set activity = null'); // 먼저 넣어 둔 방의 스키·휴식 섞임 경고가 결과판 자리를 차지하지 않게(글자 크기 점검용)
       c = await newCtx({ viewport, code: true });
       const p3 = c.page;
       await openLive(p3); await chooseKind(p3, 'team');
@@ -857,14 +851,14 @@ export async function drawTests(only = []) {
       await assignRoom(p3);
       await shot(p3, vp, 'a16_finale_room_long_names_note');
       sizes.push(['방 긴 이름', await finaleReadable(s, p3, '방 긴 이름')]);
-      // 연습 모드(30명, '견본 고슴도치' 등)
+      // 연습 모드(30명, 팀은 견본 3명이 빠져 27명, '견본 고슴도치' 등)
       c = await newCtx({ viewport });
       const p4 = c.page;
       await openLive(p4, '?practice=1');
       await shot(p4, vp, 'a17_practice_menu');
       await chooseKind(p4, 'team'); await startBtn(p4); await runAll(p4);
       await shot(p4, vp, 'a18_practice_finale_team');
-      sizes.push(['연습 팀 30명', await finaleReadable(s, p4, '연습 팀 30명')]);
+      sizes.push(['연습 팀 27명', await finaleReadable(s, p4, '연습 팀 27명')]);
       await unguard(p4);
       await tid(p4, 'draw-next-kind').click(); await waitView(p4, 'intro'); await assignRoom(p4);
       await shot(p4, vp, 'a19_practice_finale_room');
@@ -1366,12 +1360,12 @@ export async function drawTests(only = []) {
     s.ok(!(await visible(page, 'draw-login')), '입구를 지나면 첫 화면(입구는 숨김)');
     s.ok(/^연습/.test(await page.title()), `탭 제목: ${await page.title()}`);
     await chooseKind(page, 'team');
-    s.ok(/전체 30명/.test(await text(page, 'draw-intro-summary')), `요약: ${await text(page, 'draw-intro-summary')}`);
+    s.ok(/전체 27명/.test(await text(page, 'draw-intro-summary')), `요약: ${await text(page, 'draw-intro-summary')}`);
     await startBtn(page);
     let r = await playAll(page);
     s.eq(r.presses, 5, '[팀] 누른 횟수');
     const names = await page.evaluate(() => [...document.querySelectorAll('[data-testid="draw-finale-board"] li .nm')].map((x) => x.textContent));
-    s.eq(names.length, 30, '[팀] 마지막 장면 30명');
+    s.eq(names.length, 27, '[팀] 마지막 장면 27명');
     s.ok(names.every((n) => /^견본 /.test(n)), '[팀] 견본 이름만 나옴');
     s.ok(/연습/.test(await text(page, 'draw-finale-title')), '[팀] 마지막 장면 제목에 연습 표시');
     // 방: 마지막 장면의 다음 단추
@@ -1379,24 +1373,24 @@ export async function drawTests(only = []) {
     s.ok(await visible(page, 'draw-nogender'), '[방] 성별 없는 견본 안내');
     r = { d: await assignRoom(page) };
     s.eq(r.d.revealed, 29, '[방] 공개 방법과 상관없이 단추 한 번에 결과판 29명');
-    s.eq(r.d.calls, { board_state: 0, pick: 0, pick_room: 0, admin_reset: 0, admin_clear: 0, admin_shuffle: 0, room_rule_report: 0 }, '화면 안 DB 호출 기록 0');
+    s.eq(r.d.calls, { board_state: 0, pick: 0, pick_room: 0, admin_reset: 0, admin_clear: 0, admin_shuffle: 0 }, '화면 안 DB 호출 기록 0');
     // 한 명씩 + 모두 공개 + 비우기
     await page.goto(`${server.url}/draw.html?practice=1&unit=person`); await waitView(page, 'menu');
     await chooseKind(page, 'team'); await startBtn(page);
     await page.keyboard.press('Space'); await waitReady(page, 30000);
     await tid(page, 'draw-all').click(); await wait(page, () => window.__draw.dialog === 'all');
     await tid(page, 'draw-dialog-ok').click(); await waitFinale(page, 60000);
-    s.eq((await st(page)).revealed, 30, '[한 명씩] 모두 공개 뒤 30명');
+    s.eq((await st(page)).revealed, 27, '[한 명씩] 모두 공개 뒤 27명');
     await tid(page, 'draw-finale-home').click(); await waitView(page, 'menu');
     await chooseKind(page, 'team');
     s.ok(await visible(page, 'draw-clear'), '[연습] 이미 뽑은 사람 → 모두 비우기 단추');
     await tid(page, 'draw-clear').click(); await wait(page, () => window.__draw.dialog === 'clear');
     s.ok(/연습/.test(await page.locator('#dlgBody').innerText()), '[연습] 확인 상자에 연습 안내');
     await tid(page, 'draw-dialog-ok').click(); await waitView(page, 'play');
-    s.eq((await st(page)).remaining, 30, '[연습] 비운 뒤 30명 모두 남음');
+    s.eq((await st(page)).remaining, 27, '[연습] 비운 뒤 27명 모두 남음');
     // 새로 고침하면 처음으로
     await page.reload(); await waitView(page, 'menu');
-    s.ok(/뽑음 0 \/ 30명/.test(await text(page, 'draw-menu-team-status')), `새로 고침 뒤 처음으로: ${await text(page, 'draw-menu-team-status')}`);
+    s.ok(/뽑음 0 \/ 27명/.test(await text(page, 'draw-menu-team-status')), `새로 고침 뒤 처음으로: ${await text(page, 'draw-menu-team-status')}`);
     s.eq(server.calls.filter((c) => c.fn !== 'board_state').length, 0, '서버가 받은 rpc 는 입구 확인 board_state 뿐');
     s.eq(server.calls.length, 3, `입구 확인 = 페이지를 연 횟수(처음·한 명씩으로 이동·새로 고침): ${server.calls.length}`);
     s.eq(guard.proxied.filter((u) => !/\/rpc\/board_state$/.test(String(u.url || u))).length, 0, '브라우저가 supabase 로 보낸 요청은 입구 확인뿐');
@@ -1626,7 +1620,6 @@ export async function drawTests(only = []) {
     await scenario(30.1, `[부서 숨김] ${w}×${h}: 견본 명단(긴 이름 없음)·이미 뽑은 사람 섞임 전체 결과의 이름 크기`, async (s) => {
       const vp = String(w);
       await resetRoster(db, { picked: true });
-      await db.query('update public.people set activity = null'); // 먼저 넣어 둔 방의 스키·휴식 섞임 경고가 결과판 자리를 차지하지 않게(글자 크기 점검용)
       const { page } = await newCtx({ viewport: { width: w, height: h }, code: true });
       await openLive(page); await chooseKind(page, 'team');
       await tid(page, 'draw-keep').click(); await waitView(page, 'play');
@@ -1773,78 +1766,41 @@ export async function drawTests(only = []) {
     s.ok(await visible(page, 'draw-error'), '오류 상자 보임');
   });
 
-  // ══ 31. 방 규칙 경고(warnings)·규칙 설정·예전 DB ══════════════════════
   const setCfg = async (k, v) => { if (v == null) await db.query('delete from public.config where key = $1', [k]); else await db.query('insert into public.config (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value', [k, v]); };
-  await scenario(31, '[방] 규칙 경고 표시(정하면서·다시 들어가서) · 임원 m1·디자인 f1 · 예전 DB(함수 없음)에서도 정상 · 규칙 확인이 실패하면 안내', async (s) => {
+  // ══ 31. 미리 넣은 방 유지 · 예전 DB(함수 없음) ══════════════════════
+  await scenario(31, '[방] 미리 넣은 방은 그대로 두고 나머지만 정함(성별 안 섞임·인원 차이 ≤1) · 예전 DB(admin_shuffle 없음)에서도 정상', async (s) => {
     try {
-      // 31-a 설정이 틀리면: 정하는 순간 경고가 결과판에 작게 보임, 다시 들어가면 room_rule_report 로 읽음
+      // 31-a 몇 명이 미리 방에 들어 있으면 그 방은 그대로, 나머지만 DB 가 정함
       await resetRoster(db); resetCalls();
-      await setCfg('room_exec', 'abc'); await setCfg('room_design_dept', '없는부서');
+      await db.query("update public.people set room = 'm1' where name in ('견본가', '견본나') and gender = '남'");
+      await db.query("update public.people set room = 'f2' where id = 3");
+      const before = await rows();
       let { page } = await newCtx({ code: true });
       await openLive(page); await openRoom(page);
-      let d = await assignRoom(page);
-      s.eq(d.warnings.length, 2, `[경고] 결과판 경고 2개: ${JSON.stringify(d.warnings)}`);
-      s.ok(await visible(page, 'draw-room-warn'), '[경고] 경고 안내 보임');
-      const w = await text(page, 'draw-room-warn');
-      s.ok(/임원 설정\(room_exec\)/.test(w) && /없는부서/.test(w), `[경고] 문구: ${w}`);
-      s.eq((await rows()).filter((x) => x.room).length, 29, '[경고] 경고가 있어도 방은 정해짐');
-      s.eq(calls('room_rule_report').length, 0, '[경고] 정하면서는 admin_shuffle 가 준 경고를 씀(추가 요청 없음)');
-      await shot(page, '1280', 'c01_room_warn');
-      await tid(page, 'draw-finale-home').click(); await waitView(page, 'menu');
-      d = await openRoom(page);
-      s.eq(d.view, 'finale', '[경고] 다시 들어가면 곧바로 결과판');
-      s.eq(d.warnings.length, 2, '[경고] 다시 들어가도 경고 2개(room_rule_report)');
-      s.eq(calls('room_rule_report').length, 1, '[경고] room_rule_report 1번');
-      s.ok(await visible(page, 'draw-room-warn'), '[경고] 다시 들어가도 안내 보임');
-      await setCfg('room_exec', null); await setCfg('room_design_dept', null);
-      // 31-b 설정이 맞으면 규칙대로(임원 → 남자 1호실, 디자인 부서 여자 → 여자 1호실), 경고 없음
-      await resetRoster(db); resetCalls();
-      const ps = await rows();
-      const exec = ps.filter((x) => x.gender === '남' && ['대표이사', '상무', '이사', '전무'].includes(x.title)).map((x) => x.id);
-      await setCfg('room_exec', JSON.stringify(exec)); await setCfg('room_design_dept', '시험생산부');
-      ({ page } = await newCtx({ code: true }));
-      await openLive(page); await openRoom(page);
-      d = await assignRoom(page);
+      await assignRoom(page);
       const rs = await rows();
-      s.eq(d.warnings, [], `[규칙] 설정이 맞으면 경고 없음: ${JSON.stringify(d.warnings)}`);
-      s.ok(!(await visible(page, 'draw-room-warn')), '[규칙] 경고 안내 없음');
-      s.eq(rs.filter((x) => exec.includes(x.id)).map((x) => x.room), exec.map(() => 'm1'), `[규칙] 남자 임원 ${exec.length}명 모두 남자 1호실`);
-      s.eq(rs.filter((x) => x.gender === '여' && x.dept === '시험생산부').map((x) => x.room), rs.filter((x) => x.gender === '여' && x.dept === '시험생산부').map(() => 'f1'), '[규칙] 디자인 부서 여자 모두 여자 1호실');
+      s.eq(rs.filter((x) => x.room).length, 29, '[미리 넣음] 전원 방');
+      s.eq(before.filter((x) => x.room).every((x) => rs.find((y) => y.id === x.id).room === x.room), true, '[미리 넣음] 미리 넣은 방은 그대로');
+      s.eq(rs.filter((x) => x.room[0] !== (x.gender === '남' ? 'm' : 'f')).length, 0, '[미리 넣음] 성별 섞인 방 없음');
       const men = counts(rs, 'room', ['m1', 'm2', 'm3', 'm4', 'm5']); const women = counts(rs, 'room', ['f1', 'f2']);
-      s.ok(spread(men) <= 1 && spread(women) <= 1, `[규칙] 인원 차이 ≤1: 남 ${JSON.stringify(men)} 여 ${JSON.stringify(women)}`);
-      await setCfg('room_exec', null); await setCfg('room_design_dept', null);
-      // 31-c 예전 DB: admin_shuffle·room_rule_report 가 없으면(404 PGRST202) 한 명씩 pick_room 으로 대신, 경고 없이 결과판
+      s.ok(spread(men) <= 1 && spread(women) <= 1, `[미리 넣음] 인원 차이 ≤1: 남 ${JSON.stringify(men)} 여 ${JSON.stringify(women)}`);
+      s.eq(await finaleMap(page), mapOf(rs, 'room'), '[미리 넣음] 결과판 = DB');
+      // 31-b 예전 DB: admin_shuffle 가 없으면(404 PGRST202) 한 명씩 pick_room 으로 대신 정하고 결과판
       await resetRoster(db); resetCalls();
-      server.missing.add('admin_shuffle'); server.missing.add('room_rule_report');
+      server.missing.add('admin_shuffle');
       ({ page } = await newCtx({ code: true }));
       await openLive(page); await openRoom(page);
-      d = await assignRoom(page);
+      let d = await assignRoom(page);
       const rs2 = await rows();
       s.eq(rs2.filter((x) => x.room).length, 29, '[예전 DB] 전원 방(pick_room 한 명씩으로 대신)');
       s.eq(calls('pick_room').length, 29, '[예전 DB] pick_room 29번');
-      s.eq(d.warnings, [], '[예전 DB] 경고 없음');
       s.eq(await text(page, 'draw-page-error'), '', '[예전 DB] 오류 글 없음');
       s.eq(await finaleMap(page), mapOf(rs2, 'room'), '[예전 DB] 결과판 = DB');
       await tid(page, 'draw-finale-home').click(); await waitView(page, 'menu');
       d = await openRoom(page);
-      s.eq([d.view, d.warnings, await text(page, 'draw-page-error')], ['finale', [], ''], '[예전 DB] 다시 들어가도 안내·오류 없이 결과판(room_rule_report 없음)');
-      // 31-d room_rule_report 가 통신·서버 오류로 실패하면: 조용히 '경고 없음'이 아니라 '규칙 확인을 못 했다'는 안내 한 줄(결과판은 그대로)
-      server.missing.delete('admin_shuffle'); server.missing.delete('room_rule_report');
-      await resetRoster(db); resetCalls();
-      ({ page } = await newCtx({ code: true }));
-      await openLive(page); await openRoom(page);
-      await assignRoom(page);
-      await tid(page, 'draw-finale-home').click(); await waitView(page, 'menu');
-      await page.route(/\/rpc\/room_rule_report$/, (r) => r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: '시험용 서버 오류', code: 'XX000', details: null, hint: null }) }));
-      d = await openRoom(page);
-      const rs3 = await rows();
-      s.eq([d.view, d.warnings.length], ['finale', 1], '[규칙 확인 실패] 결과판은 그대로 나오고 안내 1개');
-      s.ok(await visible(page, 'draw-room-warn') && /확인하지 못했어요/.test(await text(page, 'draw-room-warn')), `[규칙 확인 실패] 안내: ${await text(page, 'draw-room-warn')}`);
-      s.eq(await finaleMap(page), mapOf(rs3, 'room'), '[규칙 확인 실패] 결과판 = DB');
-      s.eq(await text(page, 'draw-page-error'), '', '[규칙 확인 실패] 오류 상자는 안 뜸');
+      s.eq([d.view, await text(page, 'draw-page-error')], ['finale', ''], '[예전 DB] 다시 들어가도 오류 없이 결과판');
     } finally {
-      server.missing.delete('admin_shuffle'); server.missing.delete('room_rule_report');
-      await setCfg('room_exec', null); await setCfg('room_design_dept', null);
+      server.missing.delete('admin_shuffle');
     }
   });
 
@@ -1870,6 +1826,102 @@ export async function drawTests(only = []) {
       };
     }, { ids: APP_IDS, names });
   }
+  // ══ 32. 팀 뽑기 제외(config team_exclude): 팀 뽑기에서만 빠지고 방에는 그대로 ══════════════════════
+  await scenario(32, '[팀 제외] 견본 3명이 빠진 명단: 줄·결과·남은 수에서 빠지고 나머지 전원이 팀(차이 ≤1), 방에는 그대로, 이미 팀이 있으면 그 팀에 보임, 연습 모드도 같음', async (s) => {
+    try {
+      await resetRoster(db); resetCalls();
+      const all0 = await rows();
+      const OUT = [5, 12, 20]; // 지어낸 견본 id 3개
+      const outNames = all0.filter((r) => OUT.includes(r.id)).map((r) => r.name);
+      await setCfg('team_exclude', JSON.stringify(OUT));
+      let { page } = await newCtx({ code: true });
+      await openLive(page);
+      s.ok(/뽑음 0 \/ 26명/.test(await text(page, 'draw-menu-team-status')), `첫 화면 팀 상태에서 제외 뺌: ${await text(page, 'draw-menu-team-status')}`);
+      s.ok(/정해짐 0 \/ 29명/.test(await text(page, 'draw-menu-room-status')), `방 상태는 29명 그대로: ${await text(page, 'draw-menu-room-status')}`);
+      await chooseKind(page, 'team');
+      s.ok(/전체 26명/.test(await text(page, 'draw-intro-summary')), `시작 화면 요약: ${await text(page, 'draw-intro-summary')}`);
+      const note = await text(page, 'draw-nogender');
+      s.ok(await visible(page, 'draw-nogender') && /팀 뽑기에서 빠진 사람 3명/.test(note), `빠진 사람 안내: ${note}`);
+      s.ok(outNames.every((n) => !note.includes(n)), '안내에 이름은 안 나옴');
+      await startBtn(page);
+      let d = await st(page);
+      s.eq([d.remaining, d.total], [26, 26], '줄(남은 수)·전체 수 26');
+      s.ok(/26명/.test(await page.locator('#idleSub').innerText()), `준비 안내에 26명: ${await page.locator('#idleSub').innerText()}`);
+      const r = await runAll(page);
+      s.eq([r.d.revealed, r.d.saveDone, r.d.saveTotal], [26, 26, 26], '공개 26 · 진행 막대 26 / 26');
+      const rs = await rows();
+      const c = counts(rs, 'team', TEAM_ORDER);
+      s.eq(rs.filter((x) => x.team).length, 26, 'DB 팀이 정해진 사람 26명');
+      s.eq(rs.filter((x) => OUT.includes(x.id) && x.team).length, 0, '제외 3명은 팀 없음');
+      s.ok(spread(c) <= 1, `팀 인원 차이 ≤1(26명 = 7·7·6·6): ${JSON.stringify(c)}`);
+      const fm = await finaleMap(page);
+      s.eq(Object.values(fm).flat().length, 26, '전체 결과 26명');
+      s.ok(Object.values(fm).flat().every((n) => !outNames.includes(n)), '전체 결과에 제외 3명 없음');
+      s.eq(fm, mapOf(rs, 'team'), '전체 결과 = DB');
+      s.eq(calls('pick').length, 26, 'pick 요청 26건');
+      s.ok(calls('pick').every((x) => !outNames.includes(x.args.p_name)), 'pick 에 제외 3명은 안 불림');
+      s.ok(!/아직 안 뽑은/.test(await text(page, 'draw-finale-title')) && /팀이 모두 정해졌어요/.test(await text(page, 'draw-finale-title')), `끝 제목: ${await text(page, 'draw-finale-title')}`);
+      // 방: 제외 3명도 그대로 방을 받음
+      await unguard(page); await tid(page, 'draw-next-kind').click(); await waitView(page, 'intro');
+      const room = await assignRoom(page);
+      s.eq(room.revealed, 29, '방 결과판 29명(제외 3명 포함)');
+      const rm = await finaleMap(page);
+      s.ok(outNames.every((n) => Object.values(rm).flat().includes(n)), '제외 3명도 방 결과판에 나옴');
+      const rs2 = await rows();
+      s.eq(rs2.filter((x) => OUT.includes(x.id) && x.room).length, 3, 'DB 방: 제외 3명도 정해짐');
+      // 모두 비우고 처음부터: 팀을 비워도 제외 3명은 계속 빠짐
+      await page.goto(`${server.url}/draw.html`); await enterGate(page); await waitView(page, 'menu'); await chooseKind(page, 'team');
+      await tid(page, 'draw-clear').click(); await wait(page, () => window.__draw.dialog === 'clear');
+      s.ok(/26명/.test(await page.locator('#dlgBody').innerText()), `비우기 확인 문구에 26명: ${await page.locator('#dlgBody').innerText()}`);
+      await tid(page, 'draw-dialog-ok').click(); await waitView(page, 'play');
+      s.eq((await st(page)).remaining, 26, '비운 뒤 남은 26명(제외 3명은 안 들어옴)');
+      // 한 명씩: 줄에도 제외 3명이 없음
+      await page.goto(`${server.url}/draw.html?unit=person`); await enterGate(page); await waitView(page, 'menu'); await chooseKind(page, 'team');
+      await startBtn(page);
+      d = await st(page);
+      s.eq(d.remaining, 26, '[한 명씩] 줄 26명');
+      await page.close();
+
+      // 제외 대상에게 이미 팀이 있으면(예전 결과) 그 팀에 그대로 보이고 줄에는 안 들어감
+      await resetRoster(db); await setCfg('team_exclude', JSON.stringify(OUT));
+      await db.query("update public.people set team = 'red', picked_at = now() where id = 5");
+      ({ page } = await newCtx({ code: true }));
+      await openLive(page); await chooseKind(page, 'team');
+      s.ok(/전체 27명 가운데 이미 1명이 뽑았어요/.test(await text(page, 'draw-intro-summary')), `이미 팀 있는 제외 대상은 대상에 셈: ${await text(page, 'draw-intro-summary')}`);
+      s.ok(/팀 뽑기에서 빠진 사람 2명/.test(await text(page, 'draw-nogender')), `안내는 팀 없는 2명: ${await text(page, 'draw-nogender')}`);
+      await startBtn(page);
+      const r2 = await runAll(page);
+      s.eq(r2.d.revealed, 27, '전체 결과 27명(이미 팀 있는 제외 대상 포함)');
+      const fm2 = await finaleMap(page);
+      s.ok((fm2.red || []).includes(outNames[0]), '이미 팀이 있는 제외 대상은 그 팀에 보임');
+      const rs3 = await rows();
+      s.eq(rs3.filter((x) => [12, 20].includes(x.id) && x.team).length, 0, '나머지 제외 2명은 팀 없음');
+      s.ok(spread(counts(rs3, 'team', TEAM_ORDER)) <= 1, '팀 인원 차이 ≤1');
+      await page.close();
+
+      // 설정이 틀리면 아무도 안 빠짐(예전과 같음)
+      await resetRoster(db); await setCfg('team_exclude', 'abc');
+      ({ page } = await newCtx({ code: true }));
+      await openLive(page); await chooseKind(page, 'team');
+      s.ok(/전체 29명/.test(await text(page, 'draw-intro-summary')) && !(await visible(page, 'draw-nogender')), `형식이 틀리면 전원: ${await text(page, 'draw-intro-summary')}`);
+      await page.close();
+
+      // 연습 모드: 견본 3명이 빠진 모양
+      ({ page } = await newCtx());
+      await openLive(page, '?practice=1'); await chooseKind(page, 'team');
+      s.ok(/팀 뽑기에서 빠진 사람 3명/.test(await text(page, 'draw-nogender')), `[연습] 빠진 사람 안내: ${await text(page, 'draw-nogender')}`);
+      await startBtn(page);
+      const pr = await runAll(page);
+      const pn = Object.values(await finaleMap(page)).flat();
+      s.eq([pn.length, pr.d.revealed], [27, 27], '[연습] 팀 결과 27명');
+      s.ok(['견본 거북이', '견본 다람쥐', '견본 고슴도치'].every((n) => !pn.includes(n)), '[연습] 견본 3명은 팀에 없음');
+      await unguard(page); await tid(page, 'draw-next-kind').click(); await waitView(page, 'intro'); await assignRoom(page);
+      const prm = Object.values(await finaleMap(page)).flat();
+      s.ok(['견본 거북이', '견본 다람쥐', '견본 고슴도치'].every((n) => prm.includes(n)), '[연습] 견본 3명도 방은 받음');
+      await page.close();
+    } finally { await setCfg('team_exclude', null); }
+  });
+
   const NO_LEAK = { appEls: [], textNames: [], domNames: [], practice: false, menuText: false, stageKids: ['error', 'loginView'], lis: 0 };
   const gateIdle = (page) => wait(page, () => { const d = window.__draw; return d && d.view === 'login' && !d.busy && d.gate !== 'checking'; });
   const gateState = (page) => page.evaluate(() => window.__draw.gate);

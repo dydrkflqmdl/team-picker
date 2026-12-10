@@ -10,7 +10,7 @@
        비밀번호를 넣기 전에는 아래 입구(#loginView)만 있고, 화면(첫 화면·시작·뽑기·결과)은 <template id="appTpl"> 안에 있다가 통과한 뒤에 만들어짐(draw.js).
        style.css·common.js·draw.css·draw.js 를 고치면 아래 v 숫자를 올린다(style.css·common.js 는 board.html·index.html 과 같은 숫자로) -->
   <link rel="stylesheet" href="style.css?v=6" />
-  <link rel="stylesheet" href="draw.css?v=11" />
+  <link rel="stylesheet" href="draw.css?v=12" />
   <script src="supabase.js?v=2.117.3" integrity="sha384-BWcjm9OdFth9TbhCxZPdm+gAOUMAzQy9nmTs12ioXdCcbVnJaPMn+fMUoQCLt60R"></script>
   <script src="common.js?v=16"></script>
 </head>
@@ -136,7 +136,6 @@
     <h2 class="finale-title" id="finaleTitle" data-testid="draw-finale-title"></h2>
     <div class="board finale-board" id="finaleBoard" data-testid="draw-finale-board"></div>
     <p class="note" id="finaleNote" data-testid="draw-finale-note" hidden></p>
-    <p class="note warn" id="finaleWarn" data-testid="draw-room-warn" role="status" hidden></p>
     <div class="acts" id="finaleActs"></div>
   </section>
 
@@ -157,6 +156,6 @@
 
   <div class="sr-only" id="live" aria-live="polite"></div>
 </template>
-<script src="draw.js?v=10"></script>
+<script src="draw.js?v=11"></script>
 </body>
 </html>
