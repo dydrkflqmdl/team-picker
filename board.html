@@ -460,7 +460,7 @@
     <!-- 객실표: 방은 현장에서 진행자가 발표용 뽑기 화면(draw.html)에서 한 번에 정해 보여 주고(뽑는 연출 없음), 여기서는 결과를 확인하고 나누기·직접 옮기기를 할 수 있음(진행자 화면에만 있음. 모두 비우기는 맨 끝 초기화 칸의 '방 초기화') -->
     <details class="card admin-only" id="roomCard">
       <summary><span class="sum-t">객실표</span> <small class="sum-n" id="roomCount"></small></summary>
-      <p class="draw-ref" id="roomNote"><span class="msg">방은 현장에서 진행자가 발표용 뽑기 화면(draw.html)에서 한 번에 정해 보여 줘요(남녀 따로 → 인원은 고르게 → 남자 임원은 남자 1호실·여자 디자인팀은 여자 1호실 → 남자 나머지는 스키 타는 사람끼리·안 타는 사람끼리 → 나머지는 무작위). 여기서는 결과를 확인하고 직접 고칠 수 있어요. 방이 없는 사람은 <b>방 자동 섞기 · 안 뽑은 사람만</b>으로 채우고, <b>방 전부 새로 섞기</b>는 이미 정해진 방까지 전부 새로 나눠요. 방을 비우면 발표용 화면에서 다시 정해요.</span><a class="btn" id="drawLinkRoom" href="draw.html">발표용 뽑기 화면(팀·방)</a></p>
+      <p class="draw-ref" id="roomNote"><span class="msg">방은 현장에서 진행자가 발표용 뽑기 화면(draw.html)에서 한 번에 정해 보여 줘요(남녀 따로·인원은 고르게·나머지는 무작위). 여기서는 결과를 확인하고 직접 고칠 수 있어요. 방이 없는 사람은 <b>방 자동 섞기 · 안 뽑은 사람만</b>으로 채우고, <b>방 전부 새로 섞기</b>는 이미 정해진 방까지 전부 새로 나눠요. 방을 비우면 발표용 화면에서 다시 정해요.</span><a class="btn" id="drawLinkRoom" href="draw.html">발표용 뽑기 화면(팀·방)</a></p>
       <div class="rooms" id="rooms"></div>
       <div id="roomless"></div>
       <div class="row tools2">
@@ -1327,7 +1327,7 @@ Day 3 · 12/19(토) — 함께 만드는 내년
   // ⚠️ 지금은 대신 동작에만 씀: 방 자동 섞기는 DB 함수 admin_shuffle('room') 이 정하고, DB 가 예전 판이라 그 함수가 없을 때만 아래 assignRooms 가 이 계산을 씀
   //    (tests/room-random/board_test.mjs 가 아래 shuffle ~ assignRooms 앞까지를 떼어 와 시험하므로 이 구간의 모양을 바꾸지 않는다)
   // 객실 나누기 계획 [{ id, value: 방 }]. 기준은 두 가지뿐: 남녀는 따로, 같은 성별 안에서 방 인원은 고르게(차이 1명 이내).
-  // 그 밖에는 전부 무작위 — 부서·직급·임원 여부·명단 순서는 보지 않는다(옛 DB 용 기준이라 임원·디자인·스키 규칙은 없다).
+  // 그 밖에는 전부 무작위 — 부서·직급·임원 여부·명단 순서는 보지 않는다.
   // 성별마다: roomSeats 로 방마다 더 넣을 인원을 정하고, 넣을 사람을 무작위로 섞어 그 자리에 차례로 넣는다.
   // onlyNew 면 이미 방이 있는 사람은 그대로 두고 방 없는 사람만 넣는다(지금 인원이 적은 방부터 채움). 아니면 전원을 새로 나눈다.
   const shuffle = (list) => {
@@ -1796,7 +1796,7 @@ Day 3 · 12/19(토) — 함께 만드는 내년
   // DB 가 예전 판이라 admin_shuffle 이 없으면(PGRST202): 방은 예전 방식(roomPlan + admin_assign)으로 대신, 팀·차량은 안내만 하고 아무것도 안 바꿈
   const SHUFFLE = {
     team: { label: '팀', msg: '#teamMsg', rule: '팀 인원·임원·부서·남녀를 고르게 — 팀 뽑기와 같은 규칙' },
-    room: { label: '방', msg: '#roomMsg', rule: '남녀 따로·인원은 고르게·남자 임원은 남자 1호실·여자 디자인팀은 여자 1호실·남자 나머지는 스키 타는 사람끼리·안 타는 사람끼리·나머지는 무작위' },
+    room: { label: '방', msg: '#roomMsg', rule: '남녀 따로·인원은 고르게·나머지는 무작위' },
     car: { label: '탑승 차량', msg: '#carMsg', rule: '운전자는 빼고 차량마다 고르게·나머지는 무작위' },
   };
   // 건너뛴 사람의 이유(admin_shuffle 의 skipped[].reason) → 사람 말
@@ -1855,7 +1855,6 @@ Day 3 · 12/19(토) — 함께 만드는 내년
     lines.push(`${S.label}만 바뀌고 다른 항목과 명단${what === 'car' ? '·차량 목록(운전자 지정 포함)' : ''}은 그대로예요.`);
     return lines.join('\n');
   }
-  const warnHtml = (w) => (Array.isArray(w) && w.length ? `<br>⚠️ 방 규칙을 다 지키지 못했어요: ${w.map(esc).join(' ')}` : '');
   const shuffleBtns = () => [...document.querySelectorAll('[data-shuffle]')];
   let shuffling = false; // 섞는 중(세 칸의 단추 여섯 개를 모두 잠금 — 두 번 누르거나 다른 항목을 겹쳐 누르지 않게)
   async function runShuffle(what, mode) {
@@ -1909,7 +1908,6 @@ Day 3 · 12/19(토) — 함께 만드는 내년
       const closedCar = what === 'car' && Date.now() >= CHOICE_DEADLINE && r.assigned;
       say(`${r.legacy ? '<b>예전 방식으로 나눴어요</b>(DB가 아직 새 버전이 아니라 이 화면이 계산했어요. supabase.sql을 다시 적용하면 DB가 정해요). ' : ''}`
         + `${esc(S.label)}: ${done}(${esc(S.rule)}).${skippedHtml(r.skipped)}`
-        + warnHtml(r.warnings) // 방 규칙을 다 못 지킨 점(예전 DB 는 이 키가 없음)
         + (closedCar ? ' 마감이 지나 참가자가 다시 뽑을 수 없으니 이 결과가 최종이에요. 바꾸려면 <b>직접 옮기기</b>를 켜서 고쳐 주세요.' : ''));
     } finally {
       shuffling = false;

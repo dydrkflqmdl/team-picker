@@ -121,7 +121,7 @@ export async function shuffleTests() {
         const m = await text(page, it.msg);
         ok(m.startsWith(`${it.label}: ${mode === 'all' ? `${have}명의 기록을 지우고 ${n}명을 새로 정했어요` : `안 뽑은 ${n}명을 자동으로 넣었어요`}(`), `${tag} 결과 안내: ${m}`);
         if (what === 'car') ok(m.includes(`운전자라서 차량을 따로 안 정해요: ${who(29)}.`) && !m.includes('최종'), `${tag} 운전자 안내(이름·부서), 마감 전이라 "최종" 없음`);
-        if (what === 'room') ok(m.includes('남녀 따로'), `${tag} 규칙 안내(남녀 따로)`);
+        if (what === 'room') ok(m.includes('(남녀 따로·인원은 고르게·나머지는 무작위)') && !m.includes('⚠️'), `${tag} 규칙 안내(남녀 따로·인원 고르게·무작위), 경고 없음`);
         // 화면도 새로 받음
         const tile = { team: '팀', room: '방', car: '차량' }[what];
         await page.waitForFunction((t) => new RegExp(`${t} 29/29`).test(document.querySelector('#glanceSum').innerText.replace(/\s+/g, ' ')), tile, { timeout: 10000 }); // 차량은 손님 28 + 운전자 1
@@ -282,26 +282,6 @@ export async function shuffleTests() {
       ok(true, '[답 못 받음] 화면을 새로 받아 "팀 29/29"');
       await page.unroute('**/rest/v1/rpc/admin_shuffle');
       await page.close();
-    }
-
-    // ── 7b. 방 규칙 경고: 설정이 틀리면 방 자동 섞기 결과 줄에 경고가 함께 나옴(설정이 없으면 없음) ──
-    try {
-      for (const bad of [false, true]) {
-        await fill(db);
-        await db.query('update public.people set room = null'); // 먼저 넣어 둔 방이 없으면 설정이 맞을 때 경고가 없음
-        await db.query("delete from public.config where key in ('room_exec', 'room_design_dept')");
-        if (bad) await db.query("insert into public.config (key, value) values ('room_exec', 'abc'), ('room_design_dept', '없는부서')");
-        const { page, d } = await openBoard();
-        await openCard(page, 'roomCard');
-        await press(page, d, '#roomFill', true);
-        const m = await text(page, '#roomMsg');
-        eq(await page.locator('#roomMsg').evaluate((el) => el.classList.contains('err')), false, `[방 경고·${bad ? '설정 틀림' : '설정 없음'}] 결과 줄은 오류 색이 아님`);
-        if (bad) ok(m.includes('⚠️ 방 규칙을 다 지키지 못했어요') && m.includes('임원 설정(room_exec)') && m.includes('없는부서'), `[방 경고·설정 틀림] 결과 줄에 경고: ${m}`);
-        else ok(!m.includes('⚠️') && m.includes('남자 임원은 남자 1호실'), `[방 경고·설정 없음] 경고 없이 새 규칙 안내: ${m}`);
-        await page.close();
-      }
-    } finally {
-      await db.query("delete from public.config where key in ('room_exec', 'room_design_dept')");
     }
 
     // ── 8. 함수 없는 예전 DB(admin_shuffle → 404 PGRST202): 방은 예전 방식으로 대신, 팀·차량은 안내만 ──

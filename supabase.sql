@@ -8,10 +8,7 @@
 --   departments() / login() / choose_lunch() / choose_menu() / choose_activity() / pick() / pick_room() / schedule() / team_members() / room_members()  ← 참가자용 (누구나)
 --   로그인 뒤 일정·방 뽑기·팀 뽑기·18일 점심·아침 메뉴·자유시간은 아무 순서로나 할 수 있다(서로 먼저 해야 하는 것이 없다).
 --   board() / admin_add() / admin_update() / admin_remove() / admin_reset() / admin_reset_all()  ← 진행자용 (관리자 비밀번호 필요)
---   room_rule_report()  ← 진행자용: 방 규칙 점검(설정 값·방별 구성·지키지 못하게 된 규칙 경고). 읽기만 한다
--- 방 규칙(pick_room): 남녀 따로 → 인원 고르게(차이 1명 이내, 이것이 가장 먼저) → 남자 임원은 m1·여자 디자인 부서는 f1
---   → 남자 나머지는 스키/스키 아님이 섞인 방을 가장 적게 → 나머지 무작위. 임원·디자인 부서는 config 의 'room_exec'(사람 id 의
---   JSON 배열)·'room_design_dept'(부서 이름)로 정하고, 이 파일에는 넣지 않는다(비어 있으면 그 규칙만 꺼짐). 자세한 것은 pick_room 위 설명.
+-- 방 규칙(pick_room): 남녀 따로 · 같은 성별 안에서 인원 고르게(차이 1명 이내) · 나머지 무작위. 자세한 것은 pick_room 위 설명.
 -- 팀 뽑기 제외(pick): config 의 'team_exclude'(사람 id 의 JSON 배열 — 준비팀처럼 레크리에이션 팀에 들지 않는 사람)에 적은 사람은
 --   팀을 뽑지 못하고 팀 계획·자동 섞기에서도 빠진다. 방·차량·메뉴 등 다른 것은 그대로. 이 파일에는 넣지 않는다. 자세한 것은 pick 위 설명.
 -- 일정표: 진행자가 진행자 화면에서 적고(admin_set), 참가자 화면이 schedule() 로 받아 보여준다.
@@ -31,6 +28,12 @@
 drop table if exists public.members, public.draws;
 -- 이전 버전에 잠깐 있던 참가자용 함수 정리(일정표·객실·자유시간을 참가자 화면에 켜는 장치). choose_activity 는 아래에서 다시 만든다.
 drop function if exists public.extras(text, text);
+-- 방 규칙(임원 방·디자인 부서 방·스키 나누기)을 없애며 지운 함수 정리. 쓰던 config 'room_exec'·'room_design_dept' 는 이제 아무도 읽지 않는다.
+drop function if exists public.room_rule_report(text);
+drop function if exists public.room_plan(text, boolean);
+drop function if exists public.room_dp(int[], int[], int[], int);
+drop function if exists public.room_exec_ids();
+drop function if exists public.room_design_dept();
 
 -- ── 테이블 ──────────────────────────────────────────────
 create table if not exists public.people (
@@ -78,7 +81,6 @@ end $$;
 alter table public.people add column if not exists lunch text check (lunch in ('plain', 'spicy'));
 
 -- 설정: 'admin_code'(관리자 비밀번호), 'schedule'(일정표 글 — 진행자가 적고 참가자 화면에도 보임),
---   'room_exec'·'room_design_dept'(방 규칙 — pick_room 위 설명. 이 파일은 넣지 않고 SQL Editor 에서 따로 넣는다)
 --   'team_exclude'(팀 뽑기에서 뺄 사람 — pick 위 설명. 이것도 SQL Editor 에서 따로 넣는다. 초기화 함수들은 config 를 건드리지 않아 남는다)
 -- 변경 기록(되돌리기용): people 의 줄이 바뀌거나 지워질 때마다 예전 값을 남긴다. 진행자가 실수로 전체 삭제·전체 다시 뽑기를 해도
 -- SQL Editor 에서 되살릴 수 있다(README "실수로 지웠을 때"). 참가자·진행자 화면은 이 표를 읽지 못한다.
@@ -271,7 +273,7 @@ end $$;
 --   한 명에 3ms 남짓(개발용 Mac 기준)이라 29명이 한꺼번에 눌러도 0.2초 안에 끝난다. Supabase 무료 플랜이 5배 느려도 1초 안쪽.
 --   기다리다 제한 시간을 넘기면 Postgres 오류(57014 등)를 코드 그대로 돌려준다. 참가자 화면이 잠시 뒤 다시 보내고,
 --   같은 사람이 다시 보내도 처음 뽑은 팀이 나온다.
--- 팀 뽑기 제외 id 배열(안쪽 함수 — room_exec_ids 와 같은 방식). 없거나 비면 빈 배열, 형식이 틀리면 null(쓰는 쪽은 빈 배열로 봄).
+-- 팀 뽑기 제외 id 배열(안쪽 함수). 없거나 비면 빈 배열, 형식이 틀리면 null(쓰는 쪽은 빈 배열로 봄).
 create or replace function public.team_exclude_ids() returns bigint[]
 language sql stable set search_path = public as $$
   select case
@@ -501,241 +503,44 @@ begin
   return teams[myteam];
 end $$;
 
--- 방 뽑기 규칙(위가 이긴다):
---   1) 남녀를 섞지 않는다. 성별이 없는 사람은 뽑을 수 없다.
---   2) 같은 성별 안에서 방 인원을 고르게(방끼리 차이 1명 이내). 진행자가 어떤 방에 이미 많이 넣어 두었으면 그 방은 그대로 두고
---      나머지 방끼리 고르게(그때는 차이가 1명을 넘을 수 있지만, 가능한 가장 고른 모양). 아래 규칙과 부딪혀도 이것이 이긴다.
---   3) 남자: 임원(config 'room_exec' 에 적은 사람 id)은 m1 에 모은다. 임원이 m1 인원보다 적으면 남는 자리는 4)의 사람으로,
---      많으면 넘치는 임원만 4)로. 여자: 디자인 부서(config 'room_design_dept' 의 부서) 사람은 f1, 나머지는 f2.
---      f1 에 다 못 들어가면 넘치는 사람은 무작위(f1 이 남으면 다른 부서 사람이 무작위로).
---   4) 남자 나머지는 자유시간 스키('ski')와 스키 아님('rest'·안 고름)으로 나누고, 두 무리가 함께 있는 방(섞인 방)을 가능한 한 적게.
---      m1 의 임원은 이 셈에 들지 않는다(m1 의 다른 사람·m1 밖의 임원은 든다).
---   5) 그 밖에는 전부 무작위다: 위 규칙을 가장 잘 지키는 배정이 여럿이면 그 가운데 하나를 똑같은 확률로 고른다
---      (누가 어느 방인지, 어느 방이 스키 방·섞인 방인지, 넘치는 사람이 누구인지 모두 무작위).
--- 설정(config): 'room_exec' = 임원 id 의 JSON 배열 텍스트(예: [3,7,12,19]), 'room_design_dept' = 부서 이름.
---   없거나 비면 그 규칙만 꺼진다. 명단에 없는 id 와 여자 id 는 무시한다. 형식이 틀리면 임원 규칙이 꺼진다(room_rule_report 가 알려 줌).
---   스키 나누기(4)는 설정 없이 남자 방에 늘 켜져 있다(자유시간을 아무도 안 골랐으면 한 무리라 예전과 같다).
---   두 설정이 다 비고 자유시간도 비어 있으면 예전 규칙(남녀 따로 · 인원 고르게 · 나머지 무작위)과 같은 결과다.
--- 한 번 뽑으면 끝(다시 부르면 같은 방을 돌려줌). 다시 뽑게 하려면 진행자가 그 사람(또는 전원)의 방을 비운다(admin_assign·admin_clear).
+-- 방 뽑기. 기준은 두 가지뿐: 남녀를 섞지 않고, 같은 성별 안에서 방 인원을 고르게(방끼리 차이 1명 이내).
+-- 그 밖에는 전부 무작위다. 부서·직급·임원 여부·명단 순서 등 어떤 것도 보지 않는다. 한 번 뽑으면 끝(다시 부르면 같은 방을 돌려줌).
+-- 다시 뽑게 하려면 진행자가 그 사람(또는 전원)의 방을 비운다(admin_assign·admin_clear).
 -- 생각은 팀 뽑기(pick)와 같다: 누를 때마다 '같은 성별에서 아직 방이 없는 사람 전원(나 포함)을 그 성별의 방에 넣는 계획'을
--- 새로 세우고(room_plan), 그 계획의 내 방을 준다. 이미 방이 있는 사람(뽑았거나 진행자가 넣은 사람)은 그대로 둔다.
--- 계획은 '이미 정해진 사람과 맞는 배정 가운데 규칙을 가장 잘 지키는 것 전부'에서 똑같은 확률로 하나를 고른 것이다.
--- 그래서 앞사람의 계획대로 한 명이 정해져도 가장 좋은 마무리가 늘 남고, 한 명씩 아무 순서로 뽑아도(중간에 끊겼다 이어도)
--- 처음부터 한꺼번에 똑같은 확률로 고른 것과 같다. 진행자가 규칙과 어긋나게 미리 넣었으면 그 상태에서 가장 좋은 배정이 되고,
--- 지키지 못하는 규칙은 진행자용 room_rule_report()·admin_shuffle('room') 의 warnings 로 알려 준다.
+-- 새로 세우고, 그 계획의 내 방을 준다. 이미 방이 있는 사람(뽑았거나 진행자가 넣은 사람)은 그대로 둔다.
+-- 1) 방마다 마지막 인원(목표): 방 없는 사람을 '지금 인원이 가장 적은 방'부터 한 명씩 채웠을 때의 인원.
+--    예: 남 20명 5실 → 4명씩, 여 9명 2실 → 5·4명. 진행자가 어떤 방에 이미 많이 넣어 두었으면 그 방은 그대로 두고
+--    나머지 방끼리 고르게 채운다(그때는 차이가 1명을 넘을 수 있지만, 가능한 가장 고른 모양이다).
+--    한 명 더 들어가는 방(예: 여 9명이면 5명 방)은 무작위로 정하되, 그렇게 나누는 경우의 수에 비례하게 고른다.
+-- 2) 방 없는 사람 전원을 무작위로 섞어 그 목표 자리에 차례로 넣는다.
+-- 이렇게 하면 계획 하나가 '목표 인원을 지키는 모든 나눔 가운데 하나를 똑같은 확률로 고른 것'이 되고, 한 명씩 차례로 뽑아도
+-- (처음부터 한꺼번에 똑같은 확률로 나눈 것과 같아서) 같은 성별 안에서는 누구나 어느 방에든 같은 확률로 들어간다.
 -- 뽑는 도중의 방 인원은 맞추지 않는다(예: 첫 두 사람이 같은 방일 수 있다). 마지막 인원은 계획이 맞춘다.
--- (가짜 명단으로 한 명씩 무작위 순서로 다 뽑기를 여러 번 시험: tests/room-random/rules_test.sh. README '규칙' 참고.)
+-- (가짜 29명 명단(남 20·여 9, 부서 6개)으로 한 명씩 무작위 순서로 다 뽑기를 여러 번 시험: 성별이 섞이거나 방 인원 차이가
+--  1명을 넘은 적이 없고, 같은 방에 같은 부서가 모이는 정도·사람마다 방이 나온 횟수가 완전 무작위와 같았다. README '규칙' 참고.)
 -- ⚠️ 명단에 있는데 안 누르는 사람이 있으면 그 자리만큼 방 인원이 어긋날 수 있다 → 진행자가 '방 자동 섞기 · 안 뽑은 사람만'으로 채운다.
 -- 성별이 빈 사람은 뽑을 수 없고(진행자가 성별을 넣거나 직접 방을 넣음) 계획에서도 뺀다.
 -- 진행자가 다른 성별의 방에 직접 넣은 사람도 계획에서 뺀다(그 사람은 그 방에 그대로 둠).
 -- 여럿이 동시에 누르면 pick_room 끼리만 한 명씩 차례로 처리한다(잠금 번호 261112, 2 — 팀 뽑기의 261112, 1 과 달라 서로 기다리지 않음).
 --   메뉴 고르기·팀 뽑기·진행자 저장·읽기는 이 차례를 기다리지 않는다. 기다리다 제한 시간을 넘기면 Postgres 오류(57014 등)를
 --   코드 그대로 돌려준다. 참가자 화면이 잠시 뒤 다시 보내고, 같은 사람이 다시 보내도 처음 뽑은 방이 나온다.
-
--- 방 규칙 설정 읽기(안쪽 함수). 임원 id 배열: 설정이 없거나 비면 빈 배열, 형식이 틀리면 null(임원 규칙 꺼짐).
-create or replace function public.room_exec_ids() returns bigint[]
-language sql stable set search_path = public as $$
-  select case
-    when v is null or btrim(v) = '' then '{}'::bigint[]
-    when v ~ '^\s*\[\s*(\d{1,18}\s*(,\s*\d{1,18}\s*)*)?\]\s*$'
-      -- 숫자만 꺼낸다(v::jsonb 는 [01] 이나 \v·\f 공백에서 오류를 내 남자 방 뽑기 전체가 멈춤)
-      then (select coalesce(array_agg(m[1]::bigint), '{}') from regexp_matches(v, '\d+', 'g') m)
-  end
-  from (select (select value from config where key = 'room_exec') as v) s
-$$;
--- 디자인 부서 이름(정리된 꼴). 없거나 비면 null(디자인 규칙 꺼짐).
-create or replace function public.room_design_dept() returns text
-language sql stable set search_path = public as $$
-  select nullif(norm_dept((select value from config where key = 'room_design_dept')), '')
-$$;
-
--- 방 나누기 한 단계(안쪽 함수): 방마다 남은 자리 capr 에 스키 sn 명·스키 아님(나머지) 을 넣을 때
--- 섞인 방 수의 최솟값(mixed), 그 최솟값이 되는 사람 배정 수(weight), 그 배정들 가운데 배정 수에 비례해 하나 고른 방별 스키 수(xs).
--- fs·ft = 방마다 이미 있는(셈에 드는) 스키·스키 아님 인원. 방이 많아야 5개라 표(방 × 남은 스키 수)로 정확히 센다.
-create or replace function public.room_dp(capr int[], fs int[], ft int[], sn int, out mixed int, out weight float8, out xs int[])
-language plpgsql set search_path = public as $$
-declare
-  nr   int := cardinality(capr);
-  w    int := sn + 1;
-  rem  int[] := array_fill(0, array[nr + 1]);   -- rem[k] = capr[k..nr] 합
-  f    float8[] := '{1}';                       -- f[i + 1] = i!
-  best int[];
-  wt   float8[];
-  k int; s int; t int; x int; m int; v int; idx int; q float8; tot float8;
-begin
-  for k in reverse nr..1 loop rem[k] := rem[k + 1] + capr[k]; end loop;
-  for k in 1..rem[1] loop f := f || f[k] * k; end loop;
-  best := array_fill(1000000, array[(nr + 1) * w]);
-  wt := array_fill(0::float8, array[(nr + 1) * w]);
-  best[nr * w + 1] := 0;
-  wt[nr * w + 1] := 1;
-  for k in reverse nr..1 loop
-    for s in 0..least(sn, rem[k]) loop
-      t := rem[k] - s;
-      idx := (k - 1) * w + s + 1;
-      for x in greatest(0, capr[k] - t, s - rem[k + 1])..least(s, capr[k]) loop
-        v := best[k * w + s - x + 1];
-        continue when v >= 1000000;
-        m := v + (fs[k] + x > 0 and ft[k] + capr[k] - x > 0)::int;
-        q := wt[k * w + s - x + 1] * f[s + 1] / (f[x + 1] * f[s - x + 1]) * f[t + 1] / (f[capr[k] - x + 1] * f[t - capr[k] + x + 1]);
-        if m < best[idx] then best[idx] := m; wt[idx] := q;
-        elsif m = best[idx] then wt[idx] := wt[idx] + q;
-        end if;
-      end loop;
-    end loop;
-  end loop;
-  mixed := best[sn + 1];
-  weight := wt[sn + 1];
-  if mixed >= 1000000 then weight := 0; return; end if;  -- 넣을 수 없음(자리 수와 사람 수가 맞으면 일어나지 않음)
-  xs := '{}';
-  s := sn;
-  for k in 1..nr loop  -- 앞 방부터: 최솟값이 되는 선택지 가운데 배정 수에 비례해 하나씩
-    t := rem[k] - s;
-    tot := 0;
-    v := null;
-    for x in greatest(0, capr[k] - t, s - rem[k + 1])..least(s, capr[k]) loop
-      continue when best[k * w + s - x + 1] >= 1000000
-        or best[k * w + s - x + 1] + (fs[k] + x > 0 and ft[k] + capr[k] - x > 0)::int <> best[(k - 1) * w + s + 1];
-      q := wt[k * w + s - x + 1] * f[s + 1] / (f[x + 1] * f[s - x + 1]) * f[t + 1] / (f[capr[k] - x + 1] * f[t - capr[k] + x + 1]);
-      tot := tot + q;
-      if random() * tot < q then v := x; end if;
-    end loop;
-    xs := xs || v;
-    s := s - v;
-  end loop;
-end $$;
-
--- 방 계획(안쪽 함수 — pick_room·room_rule_report 가 부름. 참가자·진행자가 직접 부르지 못함).
--- p_gender 의 사람(방이 없거나 그 성별의 방에 있는 사람) 가운데 방이 없는 사람 전원을 위 규칙으로 넣는 계획 하나를 고른다.
--- p_ignore_fixed = true 면 이미 정해진 방도 없다고 보고 세운다(아무도 안 정해졌을 때의 최선 — 경고를 만들 때 비교용).
--- 돌려주는 값: {"sizes": [방별 마지막 인원], "xout": m1·f1 밖에 있게 되는 임원·디자인팀 수, "mixed": 섞인 방 수(여자는 0),
---               "plan": {"사람 id": "방", ...}(방 없던 사람만)}
--- 고르는 방법: 마지막 인원 모양(가능한 가장 고른 모양 가운데 어느 방이 한 명 더) × m1·f1 에 들어갈 임원·디자인팀의 스키 수 a 마다
---   room_dp 로 섞인 방 최솟값과 배정 수를 세고, (밖 인원, 섞인 방) 이 가장 작은 것들 가운데 배정 수에 비례해 하나를 고른다.
---   배정 수는 사람 단위로 센 것이라, 결과는 '규칙을 가장 잘 지키는 모든 사람 배정 가운데 하나를 똑같은 확률로'가 된다.
-create or replace function public.room_plan(p_gender text, p_ignore_fixed boolean default false) returns jsonb
-language plpgsql set search_path = public as $$
-declare
-  rooms text[] := case p_gender when '남' then array['m1', 'm2', 'm3', 'm4', 'm5'] else array['f1', 'f2'] end;
-  nr    int := case p_gender when '남' then 5 else 2 end;
-  ex    bigint[] := '{}';
-  dd    text;
-  x     record;
-  d     record;
-  cnt   int[]; fs int[]; ft int[];       -- 방별 정해진 인원, 그 가운데 섞인 방 셈에 드는 스키·스키 아님
-  fx    int := 0;                        -- 정해진 임원·디자인팀 가운데 m1·f1 밖에 있는 수
-  pxs bigint[] := '{}'; pxt bigint[] := '{}';   -- 방 없는 임원·디자인팀(스키 / 아님)
-  pks bigint[] := '{}'; pkt bigint[] := '{}';   -- 방 없는 나머지(스키 / 아님)
-  f     float8[] := '{1}';
-  n int := 0; lv int; extra int; el int[] := '{}'; ne int; s int; c int; mask int; i int; k int; j int;
-  base int[]; tgt int[]; cap int[]; capr int[];
-  e1 int; a int; xo int; sc int; w float8; wsum float8 := 0;
-  bsc int; btgt int[]; bcapr int[]; ba int; be1 int; bxs int[];
-  plan jsonb := '{}';
-  poolS bigint[]; poolT bigint[];
-begin
-  if p_gender = '남' then
-    ex := coalesce(room_exec_ids(), '{}');
-  else
-    dd := room_design_dept();
-  end if;
-  cnt := array_fill(0, array[nr]); fs := cnt; ft := cnt;
-  for x in
-    select p.id, case when p_ignore_fixed then 0 else coalesce(array_position(rooms, p.room), 0) end as r,
-           case when p_gender = '남' then p.id = any (ex) else coalesce(p.dept = dd, false) end as sp,
-           (p_gender = '남' and coalesce(p.activity = 'ski', false)) as sk
-    from people p
-    where p.gender = p_gender and (p.room is null or p.room = any (rooms))
-    order by p.id
-  loop
-    n := n + 1;
-    if x.r > 0 then
-      cnt[x.r] := cnt[x.r] + 1;
-      if x.sp and x.r <> 1 then fx := fx + 1; end if;
-      if not (x.sp and x.r = 1) then
-        if x.sk then fs[x.r] := fs[x.r] + 1; else ft[x.r] := ft[x.r] + 1; end if;
-      end if;
-    elsif x.sp and x.sk then pxs := pxs || x.id;
-    elsif x.sp then pxt := pxt || x.id;
-    elsif x.sk then pks := pks || x.id;
-    else pkt := pkt || x.id;
-    end if;
-  end loop;
-  for i in 1..n loop f := f || f[i] * i; end loop;
-
-  -- 마지막 인원(가능한 가장 고른 모양). lv = '모든 방을 적어도 lv 명(이미 더 많으면 지금 인원)으로 채울 수 있는' 가장 큰 수.
-  -- 그러고 남는 extra 명은 지금 인원이 lv 이하인 방(el) 가운데 서로 다른 방에 한 명씩 더 들어간다.
-  lv := 0;
-  loop
-    s := 0;
-    for k in 1..nr loop s := s + greatest(cnt[k], lv + 1); end loop;
-    exit when s > n;
-    lv := lv + 1;
-  end loop;
-  base := array_fill(0, array[nr]);
-  extra := n;
-  for k in 1..nr loop
-    base[k] := greatest(cnt[k], lv);
-    extra := extra - base[k];
-    if cnt[k] <= lv then el := el || k; end if;
-  end loop;
-  ne := cardinality(el);
-
-  for mask in 0..(1 << ne) - 1 loop
-    tgt := base;
-    c := 0;
-    for i in 1..ne loop
-      if (mask >> (i - 1)) & 1 = 1 then c := c + 1; tgt[el[i]] := tgt[el[i]] + 1; end if;
-    end loop;
-    continue when c <> extra;
-    cap := '{}';
-    for k in 1..nr loop cap := cap || (tgt[k] - cnt[k]); end loop;
-    e1 := least(cardinality(pxs) + cardinality(pxt), cap[1]);    -- m1·f1 에 넣을 수 있는 만큼 임원·디자인팀을
-    xo := fx + cardinality(pxs) + cardinality(pxt) - e1;
-    capr := cap;
-    capr[1] := cap[1] - e1;
-    for a in greatest(0, e1 - cardinality(pxt))..least(cardinality(pxs), e1) loop  -- 그 가운데 스키 a 명
-      select * into d from room_dp(capr, fs, ft, cardinality(pks) + cardinality(pxs) - a);
-      continue when d.weight = 0;
-      sc := xo * 1000 + d.mixed;
-      w := d.weight * f[cardinality(pxs) + 1] / (f[a + 1] * f[cardinality(pxs) - a + 1])
-                    * f[cardinality(pxt) + 1] / (f[e1 - a + 1] * f[cardinality(pxt) - e1 + a + 1]);
-      if bsc is null or sc < bsc then
-        bsc := sc; wsum := 0;
-      end if;
-      if sc = bsc then
-        wsum := wsum + w;
-        if random() * wsum < w then  -- 하나씩 보며 무게에 비례해 바꿔 들기
-          btgt := tgt; bcapr := capr; ba := a; be1 := e1; bxs := d.xs;
-        end if;
-      end if;
-    end loop;
-  end loop;
-  if bsc is null then  -- 늘 하나는 있지만, 혹시 없으면 다시 누르게
-    raise exception '잠시 뒤 다시 눌러 주세요.';
-  end if;
-
-  -- 사람 앉히기: 무리마다 무작위로 섞어 자리 수만큼 차례로
-  select coalesce(array_agg(v order by random()), '{}') into pxs from unnest(pxs) v;
-  select coalesce(array_agg(v order by random()), '{}') into pxt from unnest(pxt) v;
-  for i in 1..ba loop plan := plan || jsonb_build_object(pxs[i]::text, rooms[1]); end loop;
-  for i in 1..be1 - ba loop plan := plan || jsonb_build_object(pxt[i]::text, rooms[1]); end loop;
-  select coalesce(array_agg(v order by random()), '{}') into poolS from unnest(pxs[ba + 1:] || pks) v;
-  select coalesce(array_agg(v order by random()), '{}') into poolT from unnest(pxt[be1 - ba + 1:] || pkt) v;
-  i := 0; j := 0;
-  for k in 1..nr loop
-    for c in 1..bxs[k] loop i := i + 1; plan := plan || jsonb_build_object(poolS[i]::text, rooms[k]); end loop;
-    for c in 1..bcapr[k] - bxs[k] loop j := j + 1; plan := plan || jsonb_build_object(poolT[j]::text, rooms[k]); end loop;
-  end loop;
-  return jsonb_build_object('sizes', to_jsonb(btgt), 'xout', bsc / 1000, 'mixed', bsc % 1000, 'plan', plan);
-end $$;
-
 create or replace function public.pick_room(p_dept text, p_name text) returns text
 language plpgsql security definer set search_path = public as $$
 declare
   me     people;
   mid    bigint;                       -- 내 id(차례가 온 뒤 다시 읽을 때)
-  myroom text;
+  rooms  text[];                       -- 내 성별의 방 키
+  nr     int;                          -- 방 수
+  pid    bigint[];                     -- 계획에 드는 사람(같은 성별) id
+  cur    int[];                        -- 사람별 방 번호 1~nr. 방이 있는 사람은 고정, 나머지는 계획
+  cnt    int[];                        -- 방별 지금 인원(이미 방이 있는 사람)
+  tgt    int[];                        -- 방별 목표 인원
+  el     int[] := '{}';                -- 한 명 더 들어갈 수 있는 방(지금 인원이 lv 이하인 방)
+  todo   int[] := '{}';                -- 아직 방이 없는 사람(나 포함)
+  seats  int[] := '{}';                -- 남은 자리(방 번호를 자리 수만큼)
+  n int; nf int; mi int; lv int; extra int; ne int; s int; mask int; pickm int; c int;
+  i int; k int; myroom int;
+  w float8; wsum float8 := 0;
 begin
   -- 지나치게 긴 입력은 바로 거절(누구나 부를 수 있는 함수라, 큰 입력으로 차례를 오래 쥐어 다른 사람을 막지 못하게)
   if char_length(p_dept) > 100 or char_length(p_name) > 100 then
@@ -768,15 +573,93 @@ begin
   if me.gender is null then
     raise exception '명단에 성별이 없어 방을 뽑을 수 없어요. 진행자에게 말해 주세요.';
   end if;
+  rooms := case me.gender when '남' then array['m1', 'm2', 'm3', 'm4', 'm5'] else array['f1', 'f2'] end;
+  nr := cardinality(rooms);
 
-  -- 같은 성별에서 방 없는 사람 전원(나 포함)의 계획을 세우고 내 방을 꺼낸다
-  myroom := room_plan(me.gender) -> 'plan' ->> mid::text;
-  if myroom is null then  -- 두 번 읽는 사이 진행자가 이 사람을 고친 경우(사실상 없음)
+  -- 같은 성별 사람(방이 없거나 이 성별의 방에 있는 사람)과 방을 한 문장으로 읽는다(부서·직급 등은 읽지 않는다)
+  with g as (
+    select id, coalesce(array_position(rooms, room), 0) as r
+    from people
+    where gender = me.gender and (room is null or room = any (rooms)))
+  select array_agg(id order by id), array_agg(r order by id)
+  into pid, cur from g;
+  n  := coalesce(cardinality(pid), 0);
+  mi := array_position(pid, mid);
+  if mi is null then  -- 두 번 읽는 사이 진행자가 이 사람을 고친 경우(사실상 없음)
     raise exception '잠시 뒤 다시 눌러 주세요.';
   end if;
 
+  cnt := array_fill(0, array[nr]);
+  for i in 1..n loop
+    if cur[i] > 0 then
+      cnt[cur[i]] := cnt[cur[i]] + 1;
+    else
+      todo := todo || i;
+    end if;
+  end loop;
+  nf := cardinality(todo);
+
+  -- 1) 목표 인원. lv = '모든 방을 적어도 lv 명(이미 더 많으면 지금 인원)으로 채울 수 있는' 가장 큰 수.
+  --    그러고 남는 extra 명은 지금 인원이 lv 이하인 방(el) 가운데 서로 다른 방에 한 명씩 더 들어간다(extra < el 의 방 수).
+  lv := 0;
+  loop
+    s := 0;
+    for k in 1..nr loop
+      s := s + greatest(cnt[k], lv + 1);
+    end loop;
+    exit when s > n;
+    lv := lv + 1;
+  end loop;
+  tgt := array_fill(0, array[nr]);
+  extra := n;
+  for k in 1..nr loop
+    tgt[k] := greatest(cnt[k], lv);
+    extra := extra - tgt[k];
+    if cnt[k] <= lv then el := el || k; end if;
+  end loop;
+  --    한 명 더 들어갈 방 묶음 고르기: el 에서 extra 개를 고르는 모든 묶음을 훑어, 묶음마다 '그렇게 나누는 경우의 수'에
+  --    비례하는 확률로 하나를 고른다(경우의 수 비 = 묶음에 든 방마다 1 / (lv + 1 - 지금 인원)). 방이 많아야 5개라 묶음은 32개 이하.
+  --    이렇게 해야 이미 방이 있는 사람이 있을 때도 '목표를 지키는 모든 나눔이 같은 확률'이 된다.
+  ne := cardinality(el);
+  pickm := 0;
+  for mask in 0..(1 << ne) - 1 loop
+    c := 0;
+    w := 1;
+    for i in 1..ne loop
+      if (mask >> (i - 1)) & 1 = 1 then
+        c := c + 1;
+        w := w / (lv + 1 - cnt[el[i]]);
+      end if;
+    end loop;
+    if c = extra then
+      wsum := wsum + w;
+      if random() * wsum < w then pickm := mask; end if;  -- 하나씩 보며 무게에 비례해 바꿔 들기(끝나면 무게 비례로 하나가 남음)
+    end if;
+  end loop;
+  for i in 1..ne loop
+    if (pickm >> (i - 1)) & 1 = 1 then
+      tgt[el[i]] := tgt[el[i]] + 1;
+    end if;
+  end loop;
+
+  -- 2) 남은 자리(방 번호를 '목표 - 지금 인원' 개씩)를 늘어놓고, 방 없는 사람을 무작위로 섞어 차례로 앉힌다.
+  for k in 1..nr loop
+    for i in 1..tgt[k] - cnt[k] loop
+      seats := seats || k;
+    end loop;
+  end loop;
+  if cardinality(seats) <> nf then  -- 늘 같지만, 혹시 다르면 다시 누르게
+    raise exception '잠시 뒤 다시 눌러 주세요.';
+  end if;
+  i := 0;
+  for k in select x from unnest(todo) x order by random() loop
+    i := i + 1;
+    cur[k] := seats[i];
+  end loop;
+  myroom := cur[mi];
+
   -- 계획을 세우는 사이 진행자가 이 사람에게 방을 넣었거나, 지웠거나, 성별을 바꿨으면 그것을 따른다
-  update people set room = myroom
+  update people set room = rooms[myroom]
   where id = mid and room is null and gender = me.gender;
   if not found then
     select * into me from people where id = mid;
@@ -791,7 +674,7 @@ begin
     end if;
     raise exception '잠시 뒤 다시 눌러 주세요.';  -- 그사이 성별이 바뀐 경우: 다시 누르면 바뀐 성별의 방에서 뽑음
   end if;
-  return myroom;
+  return rooms[myroom];
 end $$;
 
 -- 일정표 글(진행자가 진행자 화면에서 적음). 명단에 있는 사람만 받을 수 있다: 명단에 없으면 null, 적어 둔 일정이 없으면 ''.
@@ -1019,108 +902,8 @@ begin
   end if;
 end $$;
 
--- 방 규칙 점검(진행자용, 읽기만): 설정 값·방별 구성·지금 정해진 방 때문에 지키지 못하게 된 규칙을 알려 준다.
--- 돌려주는 값(json):
---   {"config": {"room_exec": {"set": 설정이 있음, "valid": 형식이 맞음, "ids": 적힌 id 수, "men": 그 가운데 명단의 남자, "women": 여자(무시),
---                             "no_gender": 성별 없음, "missing": 명단에 없음(무시)},
---               "room_design_dept": {"dept": 부서 이름 또는 null, "women": 그 부서 여자 수, "men": 그 부서 남자 수(무시)},
---               "split_ski": true},
---    "genders": [{"gender": "남"|"여", "people": 계획에 드는 사람 수, "unassigned": 아직 방 없는 사람 수,
---                 "rooms": [{"room", "size", 남자: "exec"·"ski"·"rest" / 여자: "design"·"other"} (지금 정해진 사람만)],
---                 "plan":  {"sizes", "xout", "mixed"}  (지금 정해진 방은 그대로 두고 나머지를 가장 좋게 채웠을 때),
---                 "ideal": {"sizes", "xout", "mixed"}  (아무도 방이 없을 때의 최선)}],
---    "warnings": [사람이 읽을 한국어 문장, ...]}  — 지킬 수 있는 규칙을 다 지키면(설정도 맞으면) 빈 배열
---   xout = m1(남자: 임원)·f1(여자: 디자인팀) 밖에 있게 되는 수, mixed = 스키·스키 아님이 섞인 방 수(여자는 늘 0).
--- 경고는 '지금 정해진 방 때문에 아무도 안 정해졌을 때보다 나빠지는 것'(인원 → 임원·디자인 → 섞인 방)과 설정 문제를 알린다.
-create or replace function public.room_rule_report(p_code text) returns json
-language plpgsql security definer set search_path = public as $$
-declare
-  raw   text := (select value from config where key = 'room_exec');
-  ex    bigint[];
-  dd    text;
-  g     text;
-  rk    text[];
-  pl    jsonb;
-  id_   jsonb;
-  warn  text[] := '{}';
-  gl    jsonb := '[]';
-  cfg   jsonb;
-  nm int; nw int; nn int; nmiss int; nids int; dw int; dm int; nbad int;
-  sp_now int; sp_best int;
-begin
-  perform check_admin(p_code);
-  ex := room_exec_ids();
-  dd := room_design_dept();
-  if ex is null then
-    warn := warn || '임원 설정(room_exec)이 사람 id 의 JSON 배열(예: [3,7,12,19])이 아니라서 임원 방 규칙을 껐어요.'::text;
-  end if;
-  ex := coalesce(ex, '{}');
-  select count(distinct e), count(distinct e) filter (where p.gender = '남'), count(distinct e) filter (where p.gender = '여'),
-         count(distinct e) filter (where p.id is not null and p.gender is null), count(distinct e) filter (where p.id is null)
-  into nids, nm, nw, nn, nmiss
-  from unnest(ex) e left join people p on p.id = e;
-  if nmiss > 0 then warn := warn || format('임원 설정의 id %s개는 명단에 없어서 무시해요.', nmiss); end if;
-  if nw > 0 then warn := warn || format('임원 설정의 %s명은 여자라서 무시해요(임원 방 규칙은 남자 방에만 써요).', nw); end if;
-  if nn > 0 then warn := warn || format('임원 설정의 %s명은 성별이 없어서 방을 뽑을 수 없어요.', nn); end if;
-  select count(*) filter (where gender = '여'), count(*) filter (where gender = '남') into dw, dm from people where dept = dd;
-  if dd is not null and dw = 0 then
-    warn := warn || format('디자인 부서 설정(%s)과 같은 부서의 여자가 명단에 없어요. 부서 이름을 확인해 주세요.', dd);
-  end if;
-  cfg := jsonb_build_object(
-    'room_exec', jsonb_build_object('set', coalesce(btrim(raw), '') <> '', 'valid', room_exec_ids() is not null,
-                                    'ids', nids, 'men', nm, 'women', nw, 'no_gender', nn, 'missing', nmiss),
-    'room_design_dept', jsonb_build_object('dept', dd, 'women', coalesce(dw, 0), 'men', coalesce(dm, 0)),
-    'split_ski', true);
-
-  select count(*) into nbad from people where gender = '남' and room like 'f%';
-  if nbad > 0 then warn := warn || format('남자 %s명이 여자 방에 있어요.', nbad); end if;
-  select count(*) into nbad from people where gender = '여' and room like 'm%';
-  if nbad > 0 then warn := warn || format('여자 %s명이 남자 방에 있어요.', nbad); end if;
-  select count(*) into nbad from people where gender is null and room is null;
-  if nbad > 0 then warn := warn || format('성별이 없어 방을 뽑을 수 없는 사람이 %s명 있어요.', nbad); end if;
-
-  foreach g in array array['남', '여'] loop
-    rk := case g when '남' then array['m1', 'm2', 'm3', 'm4', 'm5'] else array['f1', 'f2'] end;
-    pl := room_plan(g, false);
-    id_ := room_plan(g, true);
-    select max(v::int) - min(v::int) into sp_now from jsonb_array_elements_text(pl->'sizes') v;
-    select max(v::int) - min(v::int) into sp_best from jsonb_array_elements_text(id_->'sizes') v;
-    if sp_now > sp_best then
-      warn := warn || format('%s 방 인원을 1명 차이 안으로 맞출 수 없어요(이미 정해진 방 때문). 가장 고르게 채워도 %s명이에요.',
-        case g when '남' then '남자' else '여자' end,
-        (select string_agg(v, '·' order by v::int desc) from jsonb_array_elements_text(pl->'sizes') v));
-    end if;
-    if (pl->>'xout')::int > (id_->>'xout')::int then
-      warn := warn || case g
-        when '남' then format('임원 가운데 %s명이 m1 밖에 있게 돼요(이미 정해진 방 때문 — 아무도 안 정해졌다면 %s명).', pl->>'xout', id_->>'xout')
-        else format('디자인팀 가운데 %s명이 f1 밖에 있게 돼요(이미 정해진 방 때문 — 아무도 안 정해졌다면 %s명).', pl->>'xout', id_->>'xout') end;
-    end if;
-    if (pl->>'mixed')::int > (id_->>'mixed')::int then
-      warn := warn || format('스키·휴식이 섞인 방이 %s개가 돼요(이미 정해진 방 때문 — 아무도 안 정해졌다면 %s개).', pl->>'mixed', id_->>'mixed');
-    end if;
-    gl := gl || jsonb_build_object(
-      'gender', g,
-      'people', (select count(*) from people where gender = g and (room is null or room = any (rk))),
-      'unassigned', (select count(*) from people where gender = g and room is null),
-      'rooms', (select jsonb_agg(o order by r) from (
-                  select r, case g
-                    when '남' then jsonb_build_object('room', r, 'size', count(p.id),
-                      'exec', count(p.id) filter (where p.id = any (ex)),
-                      'ski', count(p.id) filter (where not p.id = any (ex) and p.activity = 'ski'),
-                      'rest', count(p.id) filter (where not p.id = any (ex) and p.activity is distinct from 'ski'))
-                    else jsonb_build_object('room', r, 'size', count(p.id),
-                      'design', count(p.id) filter (where p.dept = dd),
-                      'other', count(p.id) filter (where p.dept is distinct from dd)) end as o
-                  from unnest(rk) r left join people p on p.room = r and p.gender = g group by r) s),
-      'plan', pl - 'plan',
-      'ideal', id_ - 'plan');
-  end loop;
-  return json_build_object('config', cfg, 'genders', gl, 'warnings', to_jsonb(warn));
-end $$;
-
 -- ── 실행 권한 ────────────────────────────────────────────
 revoke all on function public.norm_dept(text), public.norm_name(text), public.check_admin(text), public.choices_closed(),
-  public.room_exec_ids(), public.room_design_dept(), public.room_dp(int[], int[], int[], int), public.room_plan(text, boolean),
   public.team_exclude_ids()
   from public, anon, authenticated;
 
@@ -1128,15 +911,13 @@ revoke all on function
   public.departments(), public.login(text, text), public.choose_lunch(text, text, text), public.choose_menu(text, text, text), public.choose_activity(text, text, text), public.pick(text, text), public.pick_room(text, text), public.schedule(text, text), public.team_members(text, text), public.room_members(text, text),
   public.board(text), public.admin_add(text, jsonb), public.admin_update(text, bigint, jsonb),
   public.admin_remove(text, bigint), public.admin_reset(text, bigint), public.admin_reset_all(text),
-  public.board_state(text), public.admin_assign(text, text, jsonb), public.admin_clear(text, text), public.admin_set(text, text, text),
-  public.room_rule_report(text)
+  public.board_state(text), public.admin_assign(text, text, jsonb), public.admin_clear(text, text), public.admin_set(text, text, text)
   from public;
 grant execute on function
   public.departments(), public.login(text, text), public.choose_lunch(text, text, text), public.choose_menu(text, text, text), public.choose_activity(text, text, text), public.pick(text, text), public.pick_room(text, text), public.schedule(text, text), public.team_members(text, text), public.room_members(text, text),
   public.board(text), public.admin_add(text, jsonb), public.admin_update(text, bigint, jsonb),
   public.admin_remove(text, bigint), public.admin_reset(text, bigint), public.admin_reset_all(text),
-  public.board_state(text), public.admin_assign(text, text, jsonb), public.admin_clear(text, text), public.admin_set(text, text, text),
-  public.room_rule_report(text)
+  public.board_state(text), public.admin_assign(text, text, jsonb), public.admin_clear(text, text), public.admin_set(text, text, text)
   to anon, authenticated;
 
 -- ── 참가자 요청의 제한 시간 ───────────────────────────────
@@ -1664,8 +1445,8 @@ grant execute on function
 --   'fill' 은 그 사람에게 이미 있는 팀을 그대로 두고, 'all' 은 전원의 팀을 비운 뒤 빠진 사람은 다시 넣지 않는다.
 -- 돌려주는 값: {"what": p_what, "mode": p_mode, "cleared": 비운 사람 수('fill' 은 0), "assigned": 이번에 정해진 사람 수,
 --               "skipped": [{"id", "dept", "name", "reason"}] (이유·부서·이름 순),
---               "warnings": 방이면 room_rule_report() 의 warnings(섞은 뒤 지키지 못한 방 규칙·설정 문제, 한국어 문장 배열), 팀·차량은 []}
---   방은 '무작위 순서로 한 명씩 pick_room' 그대로라 결과가 방 규칙(남녀·인원·임원 m1·디자인 f1·스키 나누기)을 따른다.
+--               "warnings": 늘 [](예전 방 규칙 경고 자리 — 예전 화면이 이 키를 읽어도 깨지지 않게 남겨 둠)}
+--   방은 '무작위 순서로 한 명씩 pick_room' 그대로라 결과가 방 규칙(남녀 따로 · 인원 고르게 · 나머지 무작위)을 따른다.
 -- 한 번의 호출이 한 트랜잭션이라 중간에 실패하면 아무것도 바뀌지 않는다. 두 번 불러도 괜찮다('fill' 이면 두 번째는 assigned 0).
 -- 마감(choices_closed())과 상관없이 된다(진행자용 — 차량도 마감 뒤에 쓸 수 있음).
 -- 차례: 1) 그 항목의 참가자 뽑기와 같은 잠금(팀 261112,1 · 방 261112,2 · 차량 261112,3)을 먼저 잡고
@@ -1763,7 +1544,7 @@ begin
     'what', p_what, 'mode', p_mode, 'cleared', n_clear, 'assigned', n_done,
     'skipped', (select coalesce(jsonb_agg(e order by e->>'reason', e->>'dept', e->>'name'), '[]'::jsonb)
                 from jsonb_array_elements(skipped) e),
-    'warnings', case when p_what = 'room' then room_rule_report(p_code)->'warnings' else '[]'::json end);
+    'warnings', '[]'::json);
 end $$;
 revoke all on function public.admin_shuffle(text, text, text) from public;
 grant execute on function public.admin_shuffle(text, text, text) to anon, authenticated;

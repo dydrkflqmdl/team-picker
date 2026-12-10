@@ -1,6 +1,6 @@
 // 발표용 뽑기 화면(draw.html) 통합 시험.  실행: cd tests && node run.mjs draw [시나리오 번호 ...]   (예: node run.mjs draw 1 5)
 //   30~30.4: 부서 숨김(모든 공개 화면에 부서 문자열 없음·같은 이름 구분 표시·이름 글자 크기·넘침)
-//   2·방 부분(3·4·6·9·10·11·12·24~30 안): 방은 뽑는 연출 없이 단추 한 번(방 정하기)에 admin_shuffle 로 전원을 정하고 바로 결과판. 경고(warnings)는 scenario 31
+//   2·방 부분(3·4·6·9·10·11·12·24~30 안): 방은 뽑는 연출 없이 단추 한 번(방 정하기)에 admin_shuffle 로 전원을 정하고 바로 결과판. 예전 DB 대비·미리 넣은 방은 scenario 31
 //   1~12·16~19: 기본 진행 '전체 한 번에'(unit=all) · 13~15: 권한·관리자 페이지·키 · 21~29: 남겨 둔 '한 팀씩'(?unit=group)·'한 명씩'(?unit=person) 회귀
 //   40~47: 입구(관리자 비밀번호 — 통과 전 화면·명단 DOM 없음·주소 옵션·저장된 비밀번호 무시·같은 탭 새로 고침·새 탭·잠그기·통신 오류·키·노출·캡처). 캡처 폴더: LOCK_SHOTS (기본 DRAW_SHOTS/lock)
 //   모든 시나리오: openLive·enterGate 가 입구에서 비밀번호를 직접 넣음(같은 탭은 sessionStorage 로 저절로). 콘솔에 비밀번호가 나오면 실패
@@ -260,11 +260,9 @@ export async function drawTests(only = []) {
     s.eq(calls('admin_shuffle').map((c) => [c.args.p_what, c.args.p_mode]), [['room', 'fill']], 'admin_shuffle(room, fill) 한 번');
     s.eq(calls('pick_room').length + calls('pick').length + calls('admin_clear').length, 0, '한 명씩 뽑기·팀·비우기 요청 없음');
     s.eq(r.d.revealed, 29, '__draw.revealed = 29');
-    s.eq(r.d.warnings, [], '설정이 없으면 경고 없음');
-    s.ok(!(await visible(page, 'draw-room-warn')), '경고 안내 안 보임');
     s.ok(await visible(page, 'draw-next-kind') && /팀 뽑기로/.test(await text(page, 'draw-next-kind')), '① 팀 뽑기로 → 단추');
     s.ok(await visible(page, 'draw-redo'), '모두 비우고 다시 정하기 단추');
-    // 새로 고침하면 첫 화면, 다시 들어가면 곧바로 결과판(요청: 경고만 읽음)
+    // 새로 고침하면 첫 화면, 다시 들어가면 곧바로 결과판
     resetCalls();
     await page.reload(); await waitView(page, 'menu');
     s.ok(/모두 정해졌어요 \(29명\)/.test(await text(page, 'draw-menu-room-status')), `첫 화면 방 상태: ${await text(page, 'draw-menu-room-status')}`);
@@ -272,7 +270,6 @@ export async function drawTests(only = []) {
     s.eq(d1.view, 'finale', '방이 이미 정해져 있으면 바로 결과판');
     s.eq(await finaleMap(page), mapOf(rs, 'room'), '다시 들어가도 같은 결과');
     s.eq(calls('admin_shuffle').length + calls('pick_room').length + calls('admin_clear').length, 0, '다시 들어가도 쓰기 요청 없음');
-    s.eq(calls('room_rule_report').length, 1, '경고는 room_rule_report 로 읽음');
     // 성별 없는 1명
     await resetRoster(db, { noGender: true }); resetCalls();
     ({ page } = await newCtx({ code: true }));
@@ -623,15 +620,13 @@ export async function drawTests(only = []) {
     s.ok(await visible(page, 'draw-nogender'), '[방] 성별 없는 견본 안내');
     r = { d: await assignRoom(page) };
     s.eq(r.d.revealed, 29, '[방] 결과판 29명(성별 없는 1명 빼고)');
-    s.eq(r.d.calls, { board_state: 0, pick: 0, pick_room: 0, admin_reset: 0, admin_clear: 0, admin_shuffle: 0, room_rule_report: 0 }, '화면 안 DB 호출 기록 0');
-    // 연습 방 배정도 같은 모양: 남 임원 4 → 남자 1호실, 여자 디자인팀 4 → 여자 1호실, 인원 고르게, 스키/스키 아님 섞인 방 ≤1
+    s.eq(r.d.calls, { board_state: 0, pick: 0, pick_room: 0, admin_reset: 0, admin_clear: 0, admin_shuffle: 0 }, '화면 안 DB 호출 기록 0');
+    // 연습 방 배정도 같은 모양: 남녀 따로, 같은 성별 안에서 인원 차이 ≤1
     const rm = await finaleMap(page);
-    const SKI = ['고래', '사자', '하마', '펭귄', '기린', '오리', '두더지', '너구리', '코알라', '미어캣'].map((n) => `견본 ${n}`);
-    const REST = ['알파카', '부엉이', '햄스터', '거북이', '다람쥐', '고슴도치'].map((n) => `견본 ${n}`);
-    s.eq(rm.m1.slice().sort(), ['견본 토끼', '견본 판다', '견본 여우', '견본 수달'].sort(), '[방·연습] 남자 임원 4명이 남자 1호실');
+    const MEN = ['토끼', '판다', '여우', '수달', '고래', '사자', '하마', '펭귄', '기린', '오리', '두더지', '너구리', '코알라', '미어캣', '알파카', '부엉이', '햄스터', '거북이', '다람쥐', '고슴도치'].map((n) => `견본 ${n}`);
+    s.eq(['m1', 'm2', 'm3', 'm4', 'm5'].every((k) => rm[k].every((n) => MEN.includes(n))) && ['f1', 'f2'].every((k) => rm[k].every((n) => !MEN.includes(n))), true, '[방·연습] 남녀가 섞인 방 없음');
     s.eq(['m1', 'm2', 'm3', 'm4', 'm5'].map((k) => rm[k].length), [4, 4, 4, 4, 4], '[방·연습] 남자 방 인원 고르게');
-    s.eq(Math.abs(rm.f1.length - rm.f2.length) <= 1 && ['사과', '포도', '자두', '레몬'].every((n) => rm.f1.includes(`견본 ${n}`)), true, `[방·연습] 여자 디자인팀 4명이 여자 1호실, 인원 고르게: ${JSON.stringify([rm.f1, rm.f2])}`);
-    s.eq(['m2', 'm3', 'm4', 'm5'].filter((k) => rm[k].some((n) => SKI.includes(n)) && rm[k].some((n) => REST.includes(n))).length <= 1, true, '[방·연습] 스키·휴식이 섞인 방 ≤ 1');
+    s.eq(Math.abs(rm.f1.length - rm.f2.length) <= 1 && rm.f1.length + rm.f2.length === 9, true, `[방·연습] 여자 방 인원 고르게: ${JSON.stringify([rm.f1, rm.f2])}`);
     // 새로 고침하면 처음으로(연습은 기억하지 않음)
     await page.reload(); await waitView(page, 'menu');
     s.ok(/뽑음 0 \/ 27명/.test(await text(page, 'draw-menu-team-status')), `새로 고침 뒤 처음으로: ${await text(page, 'draw-menu-team-status')}`);
@@ -842,7 +837,6 @@ export async function drawTests(only = []) {
       await shot(p2, vp, 'a12_finale_all_drawn_direct');
       // 긴 이름 + 성별 없음 + 이미 뽑은 사람 섞임
       await resetRoster(db, { picked: true, noGender: true }); await longNames();
-      await db.query('update public.people set activity = null'); // 먼저 넣어 둔 방의 스키·휴식 섞임 경고가 결과판 자리를 차지하지 않게(글자 크기 점검용)
       c = await newCtx({ viewport, code: true });
       const p3 = c.page;
       await openLive(p3); await chooseKind(p3, 'team');
@@ -1379,7 +1373,7 @@ export async function drawTests(only = []) {
     s.ok(await visible(page, 'draw-nogender'), '[방] 성별 없는 견본 안내');
     r = { d: await assignRoom(page) };
     s.eq(r.d.revealed, 29, '[방] 공개 방법과 상관없이 단추 한 번에 결과판 29명');
-    s.eq(r.d.calls, { board_state: 0, pick: 0, pick_room: 0, admin_reset: 0, admin_clear: 0, admin_shuffle: 0, room_rule_report: 0 }, '화면 안 DB 호출 기록 0');
+    s.eq(r.d.calls, { board_state: 0, pick: 0, pick_room: 0, admin_reset: 0, admin_clear: 0, admin_shuffle: 0 }, '화면 안 DB 호출 기록 0');
     // 한 명씩 + 모두 공개 + 비우기
     await page.goto(`${server.url}/draw.html?practice=1&unit=person`); await waitView(page, 'menu');
     await chooseKind(page, 'team'); await startBtn(page);
@@ -1626,7 +1620,6 @@ export async function drawTests(only = []) {
     await scenario(30.1, `[부서 숨김] ${w}×${h}: 견본 명단(긴 이름 없음)·이미 뽑은 사람 섞임 전체 결과의 이름 크기`, async (s) => {
       const vp = String(w);
       await resetRoster(db, { picked: true });
-      await db.query('update public.people set activity = null'); // 먼저 넣어 둔 방의 스키·휴식 섞임 경고가 결과판 자리를 차지하지 않게(글자 크기 점검용)
       const { page } = await newCtx({ viewport: { width: w, height: h }, code: true });
       await openLive(page); await chooseKind(page, 'team');
       await tid(page, 'draw-keep').click(); await waitView(page, 'play');
@@ -1773,78 +1766,41 @@ export async function drawTests(only = []) {
     s.ok(await visible(page, 'draw-error'), '오류 상자 보임');
   });
 
-  // ══ 31. 방 규칙 경고(warnings)·규칙 설정·예전 DB ══════════════════════
   const setCfg = async (k, v) => { if (v == null) await db.query('delete from public.config where key = $1', [k]); else await db.query('insert into public.config (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value', [k, v]); };
-  await scenario(31, '[방] 규칙 경고 표시(정하면서·다시 들어가서) · 임원 m1·디자인 f1 · 예전 DB(함수 없음)에서도 정상 · 규칙 확인이 실패하면 안내', async (s) => {
+  // ══ 31. 미리 넣은 방 유지 · 예전 DB(함수 없음) ══════════════════════
+  await scenario(31, '[방] 미리 넣은 방은 그대로 두고 나머지만 정함(성별 안 섞임·인원 차이 ≤1) · 예전 DB(admin_shuffle 없음)에서도 정상', async (s) => {
     try {
-      // 31-a 설정이 틀리면: 정하는 순간 경고가 결과판에 작게 보임, 다시 들어가면 room_rule_report 로 읽음
+      // 31-a 몇 명이 미리 방에 들어 있으면 그 방은 그대로, 나머지만 DB 가 정함
       await resetRoster(db); resetCalls();
-      await setCfg('room_exec', 'abc'); await setCfg('room_design_dept', '없는부서');
+      await db.query("update public.people set room = 'm1' where name in ('견본가', '견본나') and gender = '남'");
+      await db.query("update public.people set room = 'f2' where id = 3");
+      const before = await rows();
       let { page } = await newCtx({ code: true });
       await openLive(page); await openRoom(page);
-      let d = await assignRoom(page);
-      s.eq(d.warnings.length, 2, `[경고] 결과판 경고 2개: ${JSON.stringify(d.warnings)}`);
-      s.ok(await visible(page, 'draw-room-warn'), '[경고] 경고 안내 보임');
-      const w = await text(page, 'draw-room-warn');
-      s.ok(/임원 설정\(room_exec\)/.test(w) && /없는부서/.test(w), `[경고] 문구: ${w}`);
-      s.eq((await rows()).filter((x) => x.room).length, 29, '[경고] 경고가 있어도 방은 정해짐');
-      s.eq(calls('room_rule_report').length, 0, '[경고] 정하면서는 admin_shuffle 가 준 경고를 씀(추가 요청 없음)');
-      await shot(page, '1280', 'c01_room_warn');
-      await tid(page, 'draw-finale-home').click(); await waitView(page, 'menu');
-      d = await openRoom(page);
-      s.eq(d.view, 'finale', '[경고] 다시 들어가면 곧바로 결과판');
-      s.eq(d.warnings.length, 2, '[경고] 다시 들어가도 경고 2개(room_rule_report)');
-      s.eq(calls('room_rule_report').length, 1, '[경고] room_rule_report 1번');
-      s.ok(await visible(page, 'draw-room-warn'), '[경고] 다시 들어가도 안내 보임');
-      await setCfg('room_exec', null); await setCfg('room_design_dept', null);
-      // 31-b 설정이 맞으면 규칙대로(임원 → 남자 1호실, 디자인 부서 여자 → 여자 1호실), 경고 없음
-      await resetRoster(db); resetCalls();
-      const ps = await rows();
-      const exec = ps.filter((x) => x.gender === '남' && ['대표이사', '상무', '이사', '전무'].includes(x.title)).map((x) => x.id);
-      await setCfg('room_exec', JSON.stringify(exec)); await setCfg('room_design_dept', '시험생산부');
-      ({ page } = await newCtx({ code: true }));
-      await openLive(page); await openRoom(page);
-      d = await assignRoom(page);
+      await assignRoom(page);
       const rs = await rows();
-      s.eq(d.warnings, [], `[규칙] 설정이 맞으면 경고 없음: ${JSON.stringify(d.warnings)}`);
-      s.ok(!(await visible(page, 'draw-room-warn')), '[규칙] 경고 안내 없음');
-      s.eq(rs.filter((x) => exec.includes(x.id)).map((x) => x.room), exec.map(() => 'm1'), `[규칙] 남자 임원 ${exec.length}명 모두 남자 1호실`);
-      s.eq(rs.filter((x) => x.gender === '여' && x.dept === '시험생산부').map((x) => x.room), rs.filter((x) => x.gender === '여' && x.dept === '시험생산부').map(() => 'f1'), '[규칙] 디자인 부서 여자 모두 여자 1호실');
+      s.eq(rs.filter((x) => x.room).length, 29, '[미리 넣음] 전원 방');
+      s.eq(before.filter((x) => x.room).every((x) => rs.find((y) => y.id === x.id).room === x.room), true, '[미리 넣음] 미리 넣은 방은 그대로');
+      s.eq(rs.filter((x) => x.room[0] !== (x.gender === '남' ? 'm' : 'f')).length, 0, '[미리 넣음] 성별 섞인 방 없음');
       const men = counts(rs, 'room', ['m1', 'm2', 'm3', 'm4', 'm5']); const women = counts(rs, 'room', ['f1', 'f2']);
-      s.ok(spread(men) <= 1 && spread(women) <= 1, `[규칙] 인원 차이 ≤1: 남 ${JSON.stringify(men)} 여 ${JSON.stringify(women)}`);
-      await setCfg('room_exec', null); await setCfg('room_design_dept', null);
-      // 31-c 예전 DB: admin_shuffle·room_rule_report 가 없으면(404 PGRST202) 한 명씩 pick_room 으로 대신, 경고 없이 결과판
+      s.ok(spread(men) <= 1 && spread(women) <= 1, `[미리 넣음] 인원 차이 ≤1: 남 ${JSON.stringify(men)} 여 ${JSON.stringify(women)}`);
+      s.eq(await finaleMap(page), mapOf(rs, 'room'), '[미리 넣음] 결과판 = DB');
+      // 31-b 예전 DB: admin_shuffle 가 없으면(404 PGRST202) 한 명씩 pick_room 으로 대신 정하고 결과판
       await resetRoster(db); resetCalls();
-      server.missing.add('admin_shuffle'); server.missing.add('room_rule_report');
+      server.missing.add('admin_shuffle');
       ({ page } = await newCtx({ code: true }));
       await openLive(page); await openRoom(page);
-      d = await assignRoom(page);
+      let d = await assignRoom(page);
       const rs2 = await rows();
       s.eq(rs2.filter((x) => x.room).length, 29, '[예전 DB] 전원 방(pick_room 한 명씩으로 대신)');
       s.eq(calls('pick_room').length, 29, '[예전 DB] pick_room 29번');
-      s.eq(d.warnings, [], '[예전 DB] 경고 없음');
       s.eq(await text(page, 'draw-page-error'), '', '[예전 DB] 오류 글 없음');
       s.eq(await finaleMap(page), mapOf(rs2, 'room'), '[예전 DB] 결과판 = DB');
       await tid(page, 'draw-finale-home').click(); await waitView(page, 'menu');
       d = await openRoom(page);
-      s.eq([d.view, d.warnings, await text(page, 'draw-page-error')], ['finale', [], ''], '[예전 DB] 다시 들어가도 안내·오류 없이 결과판(room_rule_report 없음)');
-      // 31-d room_rule_report 가 통신·서버 오류로 실패하면: 조용히 '경고 없음'이 아니라 '규칙 확인을 못 했다'는 안내 한 줄(결과판은 그대로)
-      server.missing.delete('admin_shuffle'); server.missing.delete('room_rule_report');
-      await resetRoster(db); resetCalls();
-      ({ page } = await newCtx({ code: true }));
-      await openLive(page); await openRoom(page);
-      await assignRoom(page);
-      await tid(page, 'draw-finale-home').click(); await waitView(page, 'menu');
-      await page.route(/\/rpc\/room_rule_report$/, (r) => r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: '시험용 서버 오류', code: 'XX000', details: null, hint: null }) }));
-      d = await openRoom(page);
-      const rs3 = await rows();
-      s.eq([d.view, d.warnings.length], ['finale', 1], '[규칙 확인 실패] 결과판은 그대로 나오고 안내 1개');
-      s.ok(await visible(page, 'draw-room-warn') && /확인하지 못했어요/.test(await text(page, 'draw-room-warn')), `[규칙 확인 실패] 안내: ${await text(page, 'draw-room-warn')}`);
-      s.eq(await finaleMap(page), mapOf(rs3, 'room'), '[규칙 확인 실패] 결과판 = DB');
-      s.eq(await text(page, 'draw-page-error'), '', '[규칙 확인 실패] 오류 상자는 안 뜸');
+      s.eq([d.view, await text(page, 'draw-page-error')], ['finale', ''], '[예전 DB] 다시 들어가도 오류 없이 결과판');
     } finally {
-      server.missing.delete('admin_shuffle'); server.missing.delete('room_rule_report');
-      await setCfg('room_exec', null); await setCfg('room_design_dept', null);
+      server.missing.delete('admin_shuffle');
     }
   });
 

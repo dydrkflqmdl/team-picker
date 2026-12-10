@@ -1,6 +1,5 @@
 // 견본 명단(지어낸 29명: 남 20·여 9, 부서 6, 임원 4). 이름은 모두 '견본○'꼴이라 실명이 아님이 분명하다.
-// 사용: node seed.mjs [--picked] [--no-gender] [--rules]   (DB 가 떠 있어야 함: node run.mjs db-up)
-//   --rules: 새 방 규칙 구성(남 20 = 임원 4·스키 10·휴식 6, 여 8 = 디자인 4·기타 4, 모두 지어낸 28명) + 설정(room_exec·room_design_dept)
+// 사용: node seed.mjs [--picked] [--no-gender]   (DB 가 떠 있어야 함: node run.mjs db-up)
 import { ADMIN_CODE, connect } from './db.mjs';
 
 const SYL = '가나다라마바사아자차카타파하거너더러머버서어저처커터퍼허고'.split(''); // 29글자
@@ -20,30 +19,13 @@ export function roster({ noGender = false } = {}) {
 /** 명단을 비우고(되돌리기 기록 포함, id 도 1부터) 견본 29명을 다시 넣는다 */
 export async function resetRoster(c, opts = {}) {
   await c.query('truncate public.people, public.people_log restart identity');
-  await c.query("delete from public.config where key in ('schedule', 'room_exec', 'room_design_dept', 'team_exclude')");
-  if (opts.rules) return seedRules(c);
+  await c.query("delete from public.config where key in ('schedule', 'team_exclude')");
   const rows = roster(opts);
   for (const p of rows) {
     await c.query('insert into public.people (dept, name, title, gender) values ($1,$2,$3,$4)', [p.dept, p.name, p.title, p.gender]);
   }
   if (opts.picked) await applyPicked(c);
   return rows.length;
-}
-
-/** 새 방 규칙 시험용 28명: 남 20 = 임원 4(시험본부)·스키 10·휴식 6, 여 8 = 디자인 4(시험디자인부)·기타 4. 임원 id·디자인 부서는 config 에 넣음 */
-async function seedRules(c) {
-  const ins = async (dept, name, title, gender, activity) => Number((await c.query(
-    'insert into public.people (dept, name, title, gender, activity) values ($1,$2,$3,$4,$5) returning id', [dept, name, title, gender, activity])).rows[0].id);
-  let i = 0;
-  const nm = () => `견본${SYL[i++]}`;
-  const exec = [];
-  for (const t of ['대표이사', '상무', '이사', '전무']) exec.push(await ins('시험본부', nm(), t, '남', i % 2 ? 'ski' : 'rest'));
-  for (let k = 0; k < 10; k++) await ins(DEPTS[k % 6], nm(), '사원', '남', 'ski');
-  for (let k = 0; k < 6; k++) await ins(DEPTS[k % 6], nm(), '사원', '남', 'rest');
-  for (let k = 0; k < 4; k++) await ins('시험디자인부', nm(), '사원', '여', k % 2 ? 'ski' : 'rest');
-  for (let k = 0; k < 4; k++) await ins('시험관리부', nm(), '사원', '여', k % 2 ? 'ski' : 'rest');
-  await c.query("insert into public.config (key, value) values ('room_exec', $1), ('room_design_dept', '시험디자인부')", [JSON.stringify(exec)]);
-  return i;
 }
 
 /** "일부는 이미 뽑은 상태": id 1~12 는 팀·조식, 1~10 중 성별 있는 사람은 방, 1~8 은 점심, 1~6 은 자유시간.
@@ -91,7 +73,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const a = new Set(process.argv.slice(2));
   const c = await connect();
   try {
-    const n = await resetRoster(c, { picked: a.has('--picked'), noGender: a.has('--no-gender'), rules: a.has('--rules') });
-    console.log(`견본 명단 ${n}명을 넣었어요.${a.has('--picked') ? ' (일부 뽑은 상태)' : ''}${a.has('--no-gender') ? ' (성별 없는 1명 포함)' : ''}${a.has('--rules') ? ' (방 규칙 구성: 남 20·여 8 + 설정)' : ''}`);
+    const n = await resetRoster(c, { picked: a.has('--picked'), noGender: a.has('--no-gender') });
+    console.log(`견본 명단 ${n}명을 넣었어요.${a.has('--picked') ? ' (일부 뽑은 상태)' : ''}${a.has('--no-gender') ? ' (성별 없는 1명 포함)' : ''}`);
   } finally { await c.end(); }
 }
