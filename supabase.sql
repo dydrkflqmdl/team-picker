@@ -12,6 +12,8 @@
 -- 방 규칙(pick_room): 남녀 따로 → 인원 고르게(차이 1명 이내, 이것이 가장 먼저) → 남자 임원은 m1·여자 디자인 부서는 f1
 --   → 남자 나머지는 스키/스키 아님이 섞인 방을 가장 적게 → 나머지 무작위. 임원·디자인 부서는 config 의 'room_exec'(사람 id 의
 --   JSON 배열)·'room_design_dept'(부서 이름)로 정하고, 이 파일에는 넣지 않는다(비어 있으면 그 규칙만 꺼짐). 자세한 것은 pick_room 위 설명.
+-- 팀 뽑기 제외(pick): config 의 'team_exclude'(사람 id 의 JSON 배열 — 준비팀처럼 레크리에이션 팀에 들지 않는 사람)에 적은 사람은
+--   팀을 뽑지 못하고 팀 계획·자동 섞기에서도 빠진다. 방·차량·메뉴 등 다른 것은 그대로. 이 파일에는 넣지 않는다. 자세한 것은 pick 위 설명.
 -- 일정표: 진행자가 진행자 화면에서 적고(admin_set), 참가자 화면이 schedule() 로 받아 보여준다.
 -- 객실은 참가자가 직접 뽑고(pick_room — 한 번 뽑으면 끝) 참가자 화면이 room_members() 로 같은 방 사람을 받아 보여준다.
 --   진행자는 방을 직접 옮기거나, 비워서(admin_assign·admin_clear) 다시 뽑게 하거나, 방 없는 사람을 한꺼번에 넣을 수 있다.
@@ -77,6 +79,7 @@ alter table public.people add column if not exists lunch text check (lunch in ('
 
 -- 설정: 'admin_code'(관리자 비밀번호), 'schedule'(일정표 글 — 진행자가 적고 참가자 화면에도 보임),
 --   'room_exec'·'room_design_dept'(방 규칙 — pick_room 위 설명. 이 파일은 넣지 않고 SQL Editor 에서 따로 넣는다)
+--   'team_exclude'(팀 뽑기에서 뺄 사람 — pick 위 설명. 이것도 SQL Editor 에서 따로 넣는다. 초기화 함수들은 config 를 건드리지 않아 남는다)
 -- 변경 기록(되돌리기용): people 의 줄이 바뀌거나 지워질 때마다 예전 값을 남긴다. 진행자가 실수로 전체 삭제·전체 다시 뽑기를 해도
 -- SQL Editor 에서 되살릴 수 있다(README "실수로 지웠을 때"). 참가자·진행자 화면은 이 표를 읽지 못한다.
 -- 일정표도 진행자가 고칠 때마다(admin_set) 고치기 전 글을 op = 'SCHEDULE' 로 남긴다. 관리자 비밀번호는 남기지 않는다.
@@ -257,15 +260,33 @@ end $$;
 -- (명단 29명으로 400번 시뮬레이션: 팀 인원·임원·남녀는 400번 모두 고르게, 부서까지 모두 고른 건 98%. 예전 규칙은 7%)
 -- (같은 계획을 3배 빠르게 계산하도록 고친 뒤, 가짜 29명 명단으로 예전 함수와 400번씩 비교해 결과가 같은 것을 확인함)
 -- ⚠️ 명단에 있는데 안 누르는 사람이 있으면 그 자리만큼 팀 인원이 어긋날 수 있다 → 안 온 사람은 뽑기 전에 명단에서 지운다.
+-- 팀 뽑기 제외: config 'team_exclude' = 사람 id 의 JSON 배열 텍스트(예: [3,7,12] — 준비팀처럼 팀에 들지 않는 사람).
+--   그 사람이 팀이 없으면 pick 이 '팀 뽑기에서 빠진 사람이에요.' 로 거절하고, 계획은 그 사람을 명단에서 아예 뺀 것처럼 세운다
+--   (전체·임원·부서·성별 그룹의 인원과 최소·최대 모두). 이미 팀이 있으면(제외 전에 뽑았거나 SQL Editor 로 넣음) 그 팀을 그대로 돌려주고
+--   계획에서도 그 팀의 고정 인원으로 센다. 없거나 비면 아무도 빠지지 않아 예전과 같다. 형식이 틀리면 아무도 빼지 않고
+--   board_state() 의 team_exclude_error 가 true 가 된다. 명단에 없는 id 는 무시한다. 방·차량 뽑기에는 영향이 없다.
+--   진행자 함수(admin_update·admin_assign 등)는 제외 여부를 따지지 않는다(뽑기가 아니라 진행자의 직접 선택이라. 지금 이 둘은 팀 칸을 쓰지 않으므로 팀을 직접 넣으려면 SQL Editor).
 -- 여럿이 동시에 누르면 pick 끼리만 한 명씩 차례로 처리한다(잠금 번호 261112, 1 — 트랜잭션이 끝나면 저절로 풀림).
 --   메뉴 고르기·진행자 저장·읽기는 이 차례를 기다리지 않는다.
 --   한 명에 3ms 남짓(개발용 Mac 기준)이라 29명이 한꺼번에 눌러도 0.2초 안에 끝난다. Supabase 무료 플랜이 5배 느려도 1초 안쪽.
 --   기다리다 제한 시간을 넘기면 Postgres 오류(57014 등)를 코드 그대로 돌려준다. 참가자 화면이 잠시 뒤 다시 보내고,
 --   같은 사람이 다시 보내도 처음 뽑은 팀이 나온다.
+-- 팀 뽑기 제외 id 배열(안쪽 함수 — room_exec_ids 와 같은 방식). 없거나 비면 빈 배열, 형식이 틀리면 null(쓰는 쪽은 빈 배열로 봄).
+create or replace function public.team_exclude_ids() returns bigint[]
+language sql stable set search_path = public as $$
+  select case
+    when v is null or btrim(v) = '' then '{}'::bigint[]
+    when v ~ '^\s*\[\s*(\d{1,18}\s*(,\s*\d{1,18}\s*)*)?\]\s*$'
+      then (select coalesce(array_agg(m[1]::bigint), '{}') from regexp_matches(v, '\d+', 'g') m)
+  end
+  from (select (select value from config where key = 'team_exclude') as v) s
+$$;
+
 create or replace function public.pick(p_dept text, p_name text) returns text
 language plpgsql security definer set search_path = public as $$
 declare
   teams constant text[] := array['red', 'blue', 'yellow', 'green'];
+  ex     bigint[];                     -- 팀 뽑기에서 빠진 사람 id(config 'team_exclude')
   me     people;
   mid    bigint;                       -- 내 id(차례가 온 뒤 다시 읽을 때)
   pid    bigint[];                     -- 명단 전체 id (id 순)
@@ -297,6 +318,9 @@ begin
   if me.team is not null then
     return me.team;
   end if;
+  if me.id = any (coalesce(team_exclude_ids(), '{}')) then
+    raise exception '팀 뽑기에서 빠진 사람이에요.';
+  end if;
 
   -- 차례 기다리기(pick 끼리만). 앞사람이 커밋한 뒤에 차례가 오므로, 아래에서 새로 읽으면 앞사람이 뽑은 팀이 보인다.
   -- 기다리는 사이 바뀐 것(다른 기기에서 뽑음, 진행자가 지움 등)도 다시 읽어 반영한다.
@@ -309,11 +333,17 @@ begin
   if me.team is not null then
     return me.team;
   end if;
+  ex := coalesce(team_exclude_ids(), '{}');
+  if mid = any (ex) then
+    raise exception '팀 뽑기에서 빠진 사람이에요.';
+  end if;
 
   -- 명단·팀·그룹을 한 문장으로 읽는다(그사이 진행자가 명단을 고쳐도 서로 어긋나지 않게)
+  -- 팀이 없는 제외 대상은 명단에 없는 것처럼 뺀다(ex 가 비면 모든 줄 — 예전과 같음)
   with u as (
     select id, team, o, gkey from people,
-      unnest(array['all', 'x' || is_exec::text, 'd' || dept, 'g' || gender]) with ordinality as t(gkey, o)),
+      unnest(array['all', 'x' || is_exec::text, 'd' || dept, 'g' || gender]) with ordinality as t(gkey, o)
+    where team is not null or id <> all (ex)),
   gs as (
     select gkey, count(*)::int as gsize, row_number() over (order by gkey)::int as gno
     from u where gkey is not null group by gkey),
@@ -791,7 +821,8 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 -- ── 진행자용 (관리자 비밀번호 필요) ───────────────────────
--- 전체 현황: [{id, dept, name, title, gender, is_exec, team, picked_at, menu, room, activity, lunch}, ...]
+-- 전체 현황: [{id, dept, name, title, gender, is_exec, team, picked_at, menu, room, activity, lunch, team_excluded}, ...]
+--   team_excluded = 팀 뽑기에서 빠진 사람(config 'team_exclude', pick 위 설명)
 create or replace function public.board(p_code text) returns json
 language plpgsql security definer set search_path = public as $$
 begin
@@ -800,20 +831,22 @@ begin
     select coalesce(json_agg(json_build_object(
              'id', id, 'dept', dept, 'name', name, 'title', title, 'gender', gender,
              'is_exec', is_exec, 'team', team, 'picked_at', picked_at, 'menu', menu,
-             'room', room, 'activity', activity, 'lunch', lunch)
+             'room', room, 'activity', activity, 'lunch', lunch, 'team_excluded', id = any (e.ex))
              order by picked_at nulls last, dept, name), '[]'::json)
-    from people
+    from people, (select coalesce(team_exclude_ids(), '{}') as ex) e
   );
 end $$;
 
--- 진행자 화면이 5초마다 받는 것: {people: board() 와 같은 목록, schedule: 일정표 글}
+-- 진행자 화면이 5초마다 받는 것: {people: board() 와 같은 목록, schedule: 일정표 글,
+--   team_exclude_error: config 'team_exclude' 의 형식이 틀려 아무도 빼지 못하고 있으면 true}
 create or replace function public.board_state(p_code text) returns json
 language plpgsql security definer set search_path = public as $$
 begin
   perform check_admin(p_code);
   return json_build_object(
     'people', board(p_code),
-    'schedule', coalesce((select value from config where key = 'schedule'), ''));
+    'schedule', coalesce((select value from config where key = 'schedule'), ''),
+    'team_exclude_error', team_exclude_ids() is null);
 end $$;
 
 -- 명단 추가: p_rows = [{"dept": "개발팀", "name": "홍길동", "title": "대리", "gender": "남"}, ...]
@@ -1087,7 +1120,8 @@ end $$;
 
 -- ── 실행 권한 ────────────────────────────────────────────
 revoke all on function public.norm_dept(text), public.norm_name(text), public.check_admin(text), public.choices_closed(),
-  public.room_exec_ids(), public.room_design_dept(), public.room_dp(int[], int[], int[], int), public.room_plan(text, boolean)
+  public.room_exec_ids(), public.room_design_dept(), public.room_dp(int[], int[], int[], int), public.room_plan(text, boolean),
+  public.team_exclude_ids()
   from public, anon, authenticated;
 
 revoke all on function
@@ -1626,6 +1660,8 @@ grant execute on function
 --   'no_gender' 방: 성별이 없음(pick_room 이 거절하는 사람)   'driver' 차량: 운전자(정원에 들지 않고 뽑지 않음)
 --   'full'      차량: 빈자리가 없음(정원을 숫자로 적어 자리가 모자랄 때)
 --   'name'      팀·방: 명단의 부서·이름이 정리된 꼴이 아님(SQL Editor 로 넣은 경우 등 — 그 사람은 로그인도 안 됨. 진행자 화면에서 한 번 고쳐 저장하면 됨)
+-- 팀 뽑기에서 빠진 사람(config 'team_exclude', pick 위 설명)은 팀 줄에 세우지 않는다(skipped 에도 없음).
+--   'fill' 은 그 사람에게 이미 있는 팀을 그대로 두고, 'all' 은 전원의 팀을 비운 뒤 빠진 사람은 다시 넣지 않는다.
 -- 돌려주는 값: {"what": p_what, "mode": p_mode, "cleared": 비운 사람 수('fill' 은 0), "assigned": 이번에 정해진 사람 수,
 --               "skipped": [{"id", "dept", "name", "reason"}] (이유·부서·이름 순),
 --               "warnings": 방이면 room_rule_report() 의 warnings(섞은 뒤 지키지 못한 방 규칙·설정 문제, 한국어 문장 배열), 팀·차량은 []}
@@ -1682,7 +1718,8 @@ begin
   -- 아직 정해지지 않은 사람을 무작위 순서로 줄 세운다(id 순으로 모은 뒤 섞음 — draw.js 의 shuffle 과 같은 방식)
   select coalesce(array_agg(p.id order by p.id), '{}') into ids
   from people p
-  where case p_what when 'team' then p.team is null when 'room' then p.room is null else p.car is null end;
+  where case p_what when 'team' then p.team is null and p.id <> all (coalesce(team_exclude_ids(), '{}'))
+                    when 'room' then p.room is null else p.car is null end;
   for i in reverse coalesce(cardinality(ids), 0)..2 loop
     j := 1 + floor(random() * i)::int;
     tmp := ids[i]; ids[i] := ids[j]; ids[j] := tmp;

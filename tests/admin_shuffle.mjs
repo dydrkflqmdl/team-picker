@@ -417,6 +417,84 @@ export async function shuffleTests() {
       await tv.page.close();
     }
 
+    // ── 11. 팀 뽑기 제외(config team_exclude): 한 줄 표시 · 남은 수에서 빠짐 · 자동 섞기가 안 정함 · 초기화 뒤에도 남음 ──
+    {
+      const OUT = [13, 20, 25]; // fill 이 팀을 넣는 id 1~12 밖의 지어낸 견본 3명(팀 없음)
+      const outList = OUT.map((id) => R[id - 1].name).sort().join(' · '); // 화면은 명단 순서(부서·이름)라 이름만 가나다로 맞춰 비교
+      const outLine = async (p) => { const [h, rest = ''] = (await text(p, '#teamExcluded')).split(': '); return `${h}: ${rest.split(' · ').sort().join(' · ')}`; };
+      const setEx = (v) => (v == null ? db.query("delete from public.config where key = 'team_exclude'") : db.query("insert into public.config (key, value) values ('team_exclude', $1) on conflict (key) do update set value = excluded.value", [v]));
+      await fill(db);
+      await setEx(JSON.stringify(OUT));
+      const snapConf = await settings(db);
+      let { page, d } = await openBoard();
+      await openCard(page, 'teamCard');
+      eq(await outLine(page), `팀 뽑기에서 빠진 사람: ${outList}`, '[팀 제외] 팀 칸에 "팀 뽑기에서 빠진 사람: 이름 · 이름 · 이름" 한 줄');
+      ok(await page.locator('#teamExcludeErr').isHidden(), '[팀 제외] 형식 오류 경고는 숨김');
+      eq(await text(page, '#teamCount'), '12/26명 뽑음', '[팀 제외] 팀 칸 제목 줄: 빠진 3명을 뺀 26명 기준');
+      eq(await text(page, '#waitingCount'), '14명', '[팀 제외] 팀을 아직 안 뽑은 사람 14명(제외 3명 안 셈)');
+      ok((await text(page, '#waiting')).split(/\s+/).every((t) => !OUT.some((id) => t.includes(R[id - 1].name))), '[팀 제외] 대기 명단에 제외 3명 없음');
+      ok((await text(page, '#stats')).includes('팀 남음 14명') && (await text(page, '#stats')).includes('전체 29명'), `[팀 제외] 맨 위 숫자: ${await text(page, '#stats')}`);
+      const cellOf = (id) => page.locator('#glanceBody tr', { hasText: R[id - 1].name }).locator('td').nth(7);
+      eq(await text(page, '#glanceBody tr:has-text("' + R[12].name + '") td:nth-child(8)'), '뽑기 제외', '[팀 제외] 한눈에 보기 표의 팀 칸은 "안 뽑음" 대신 "뽑기 제외"');
+      eq(await cellOf(14).innerText(), '아직', '[팀 제외] 제외가 아닌 팀 없는 사람은 그대로 "아직"');
+      ok(/팀\s*12\/26/.test(await text(page, '#glanceSum')), `[팀 제외] 한눈에 보기 팀 타일 12/26: ${await text(page, '#glanceSum')}`);
+      // 자동 섞기: 안 뽑은 사람만
+      let seen = await press(page, d, '#teamFill', true);
+      const first = seen[0].msg.split('\n')[0];
+      eq(first, '팀 자동 섞기 · 안 뽑은 사람만: 안 뽑은 14명을 자동으로 넣을까요?', '[팀 제외] 자동 섞기 확인: 대상 14명');
+      ok(seen[0].msg.includes('팀 뽑기에서 빠진 사람 3명은 따로 정하지 않아요'), '[팀 제외] 확인 문구에 빠진 사람은 정하지 않는다는 줄');
+      let rs = await rows(db);
+      eq(rs.filter((p) => OUT.includes(Number(p.id)) && p.team).length, 0, '[팀 제외] 자동 섞기 뒤 제외 3명은 팀 없음');
+      eq(rs.filter((p) => p.team).length, 26, '[팀 제외] 나머지 26명은 모두 팀이 있음');
+      const cnt = ['red', 'blue', 'yellow', 'green'].map((t) => rs.filter((p) => p.team === t).length);
+      ok(Math.max(...cnt) - Math.min(...cnt) <= 1, `[팀 제외] 팀 인원 차이 ≤1: ${cnt}`);
+      ok(!(await text(page, ITEM.team.msg)).includes('못 정했어요'), `[팀 제외] 결과 줄에 제외 3명이 "못 정했어요"로 나오지 않음: ${await text(page, ITEM.team.msg)}`);
+      eq(await text(page, '#teamCount'), '26/26명 뽑음', '[팀 제외] 다 뽑으면 26/26명');
+      eq(await text(page, '#waiting'), '모두 팀을 뽑았어요!', '[팀 제외] 대기 명단이 비면 "모두 팀을 뽑았어요!"');
+      ok(await page.locator('#teamWarn').isHidden(), '[팀 제외] 26명 7·7·6·6이면 인원 어긋남 경고 없음');
+      eq(await outLine(page), `팀 뽑기에서 빠진 사람: ${outList}`, '[팀 제외] 섞은 뒤에도 한 줄 그대로');
+      // 전부 새로 섞기: 전원(26명)
+      seen = await press(page, d, '#teamAuto', true);
+      ok(seen[0].msg.split('\n')[0].includes('전원(26명)을 새로 정해요'), `[팀 제외] 전부 새로 섞기 확인: ${seen[0].msg.split('\n')[0]}`);
+      rs = await rows(db);
+      eq([rs.filter((p) => p.team).length, rs.filter((p) => OUT.includes(Number(p.id)) && p.team).length], [26, 0], '[팀 제외] 전부 새로 섞어도 26명만 팀·제외 3명은 팀 없음');
+      // 초기화(팀·전체): 팀은 비워도 제외 설정은 남아 한 줄이 그대로
+      await openCard(page, 'resetCard');
+      seen = await press(page, d, '#resetTeam', true);
+      ok(seen[0].msg.includes('팀 뽑기에서 빠진 사람 설정도 그대로예요'), '[팀 제외] 팀 초기화 확인에 "빠진 사람 설정도 그대로" 안내');
+      await page.waitForFunction(() => /마쳤어요/.test(document.querySelector('#resetMsg').textContent), null, { timeout: 15000 });
+      await page.waitForFunction(() => /^0\/26명/.test(document.querySelector('#teamCount').textContent), null, { timeout: 15000 });
+      eq(await outLine(page), `팀 뽑기에서 빠진 사람: ${outList}`, '[팀 제외] 팀 초기화 뒤에도 빠진 사람 한 줄이 남음');
+      eq(await text(page, '#waitingCount'), '26명', '[팀 제외] 초기화 뒤 대기 26명(29가 아님)');
+      eq((await settings(db)).team_exclude, snapConf.team_exclude, '[팀 제외] 초기화가 team_exclude 설정을 안 건드림');
+      seen = await press(page, d, '#resetEvery', true);
+      ok(seen[0].msg.includes('팀 뽑기에서 빠진 사람 설정도 그대로예요'), '[팀 제외] 전체 초기화 확인에도 같은 안내');
+      await page.waitForFunction(() => /마쳤어요/.test(document.querySelector('#resetMsg').textContent), null, { timeout: 20000 });
+      await page.waitForTimeout(300);
+      eq(await outLine(page), `팀 뽑기에서 빠진 사람: ${outList}`, '[팀 제외] 전체 초기화 뒤에도 한 줄이 남음');
+      eq((await settings(db)).team_exclude, snapConf.team_exclude, '[팀 제외] 전체 초기화도 team_exclude 설정을 안 건드림');
+      await page.close();
+      // 프로젝터 보기: 한 줄은 보이고 오류 경고(진행자용)는 안 보임
+      const tv = await openBoard({ url: '?tv=1' });
+      await tv.page.locator('#columns .col').first().waitFor({ timeout: 10000 });
+      eq(await outLine(tv.page), `팀 뽑기에서 빠진 사람: ${outList}`, '[팀 제외·프로젝터 보기] 한 줄이 보임');
+      await tv.page.close();
+      // 설정 형식이 틀리면 아무도 안 빠지고 경고
+      await setEx('abc');
+      ({ page, d } = await openBoard());
+      await openCard(page, 'teamCard');
+      ok(await page.locator('#teamExcludeErr').isVisible() && (await text(page, '#teamExcludeErr')).includes('팀 제외 설정 형식이 틀려 아무도 빠지지 않았어요'), '[팀 제외] 형식이 틀리면 경고 한 줄');
+      ok(await page.locator('#teamExcluded').isHidden(), '[팀 제외] 형식이 틀리면 빠진 사람 줄은 숨김');
+      eq(await text(page, '#waitingCount'), '29명', '[팀 제외] 형식이 틀리면 전원이 대기');
+      await page.close();
+      // 설정이 없으면(되돌리기) 줄도 경고도 없음
+      await setEx(null);
+      ({ page, d } = await openBoard());
+      await openCard(page, 'teamCard');
+      ok(await page.locator('#teamExcluded').isHidden() && await page.locator('#teamExcludeErr').isHidden(), '[팀 제외] 설정을 지우면 줄·경고 모두 없음');
+      await page.close();
+    }
+
     eq(errors, [], '페이지 오류 없음');
     env.guard.assertClean();
     console.log(`  운영 주소로 나간 요청 0건(로컬로 돌린 supabase 요청 ${env.guard.proxied.length}건)`);

@@ -481,6 +481,9 @@
       <section class="team-wait" id="waitBox">
         <h3 class="subhead">팀을 아직 안 뽑은 사람 <small id="waitingCount"></small></h3>
         <div class="chips" id="waiting"></div>
+        <!-- 팀 뽑기에서 빠진 사람(준비팀 등. DB 설정 team_exclude): 있을 때만. 방·차량·명단에는 그대로 나옴 -->
+        <p class="hint" id="teamExcluded" data-testid="team-excluded" hidden></p>
+        <p class="teamwarn admin-only" id="teamExcludeErr" role="alert" hidden>팀 제외 설정 형식이 틀려 아무도 빠지지 않았어요</p>
         <!-- 늦게 온 사람 빠른 추가: "이름, 부서" 한 줄 (admin_add 를 그대로 씀) -->
         <form class="row quick admin-only" id="quickAdd">
           <input id="quickInput" maxlength="110" autocomplete="off" enterkeyhint="done" placeholder="늦게 온 사람 추가 — 이름, 부서" aria-label="늦게 온 사람 추가 (이름, 부서)" />
@@ -603,6 +606,9 @@
   const CODE_KEY = 'team-picker-admin';
   let code = store.get(CODE_KEY);
   let people = [];
+  let teamExcludeError = false; // board_state 의 team_exclude_error: 팀 제외 설정 형식이 틀려 아무도 안 빠진 상태(예전 DB 는 필드 없음 = false)
+  // 팀 뽑기에서 빠진 사람 = DB 가 team_excluded 로 표시했고 팀이 없는 사람. 팀이 있으면(예전 결과·진행자가 직접 넣음) 그 팀에 그대로 보임
+  const teamOut = (p) => !!p.team_excluded && !p.team;
   let conf = { schedule: '' }; // 일정표 글
   let seen = null; // 이미 화면에 나온 배정("id:팀") — 새로 뽑힌 사람만 깜빡이게
   let drawn = '';  // 마지막으로 그린 명단. 바뀐 게 없으면 다시 그리지 않음(누르려던 단추가 그 순간 새로 그려져 눌림이 사라지는 일을 막음)
@@ -631,22 +637,24 @@
 
   function render() {
     const picked = people.filter((p) => p.team);
-    const waiting = people.filter((p) => !p.team);
+    const out = people.filter(teamOut);
+    const waiting = people.filter((p) => !p.team && !teamOut(p));
+    const teamN = people.length - out.length; // 팀 뽑기 대상 전체(빠진 사람 뺀 수)
     $('#stats').innerHTML = `전체 <b>${people.length}</b>명 · 팀 뽑음 <b>${picked.length}</b>명 · 팀 남음 <b>${waiting.length}</b>명`;
 
     // 팀 인원 점검: 어느 팀이 올림(N/4)을 넘으면 이미 어긋남이 정해진 것이고, 모두 뽑았는데 최대-최소가 2 이상이어도 어긋난 것. 뽑는 중 정상 범위면 알리지 않음
-    const goal = teamGoal(people.length);
+    const goal = teamGoal(teamN);
     const counts = TEAM_KEYS.map((t) => picked.filter((p) => p.team === t).length);
-    const over = people.length > 0 && counts.some((c) => c > goal.hi);
-    const spread = people.length > 0 && picked.length === people.length && Math.max(...counts) - Math.min(...counts) >= 2;
-    const goalText = people.length ? (goal.lo === goal.hi ? `${goal.hi}명` : `${goal.lo}~${goal.hi}명`) : '';
+    const over = teamN > 0 && counts.some((c) => c > goal.hi);
+    const spread = teamN > 0 && picked.length === teamN && Math.max(...counts) - Math.min(...counts) >= 2;
+    const goalText = teamN ? (goal.lo === goal.hi ? `${goal.hi}명` : `${goal.lo}~${goal.hi}명`) : '';
     const warn = $('#teamWarn');
     warn.hidden = !(over || spread);
     warn.innerHTML = (over || spread)
       ? `팀 인원이 어긋났어요. 안 온 사람이 명단에 남아 있는지 확인하고, 인원이 많은 팀의 한 명을 다시 뽑기 하세요.<small>지금 ${TEAM_KEYS.map((t, i) => `${TEAMS[t]} ${counts[i]}명`).join(' · ')} (팀마다 ${goalText}이 알맞아요). 팀 열의 이름을 누르면 다시 뽑기를 고를 수 있어요.</small>`
       : '';
     // 팀 칸 제목 줄(접어 두어도 보임): "12/29명 뽑음", 인원이 어긋났으면 덧붙임
-    $('#teamCount').textContent = `${picked.length}/${people.length}명 뽑음${over || spread ? ' · ⚠ 인원 어긋남' : ''}`;
+    $('#teamCount').textContent = `${picked.length}/${teamN}명 뽑음${over || spread ? ' · ⚠ 인원 어긋남' : ''}`;
 
     const recent = recentSet();
     recentKey = [...recent].sort().join();
@@ -672,7 +680,11 @@
     $('#waitingCount').textContent = `${waiting.length}명`;
     $('#waiting').innerHTML = waiting.length
       ? waiting.map(waitChip).join('')
-      : `<span class="empty">${people.length ? '모두 팀을 뽑았어요!' : '아직 명단이 없어요. 아래 명단 관리에서 추가하세요.'}</span>`;
+      : `<span class="empty">${teamN ? '모두 팀을 뽑았어요!' : '아직 명단이 없어요. 아래 명단 관리에서 추가하세요.'}</span>`;
+
+    $('#teamExcluded').hidden = !out.length;
+    $('#teamExcluded').textContent = out.length ? `팀 뽑기에서 빠진 사람: ${out.map((p) => p.name).join(' · ')}` : '';
+    $('#teamExcludeErr').hidden = !teamExcludeError;
 
     $('#totalCount').textContent = `총 ${people.length}명`;
     if (editing != null && !people.some((p) => p.id === editing)) { // 고치던 사람이 그사이 명단에서 빠짐: 줄을 닫고 그 사실을 알림
@@ -716,8 +728,8 @@
     const cnt = (f) => people.filter(f).length;
     const ski = cnt((p) => p.activity === 'ski'), rest = cnt((p) => p.activity === 'rest');
     // 숫자 칸 하나: "방 16/29" + 얼마나 찼는지 막대(다 차면 초록) + 덧붙일 말
-    const tile = (label, k, extra = '') => `<span class="gs${n && k === n ? ' full' : ''}">${label} <b>${k}</b>/${n}`
-      + `<span class="gs-bar"><span style="width:${n ? Math.round((k * 100) / n) : 0}%"></span></span>${extra}</span>`;
+    const tile = (label, k, extra = '', tot = n) => `<span class="gs${tot && k === tot ? ' full' : ''}">${label} <b>${k}</b>/${tot}`
+      + `<span class="gs-bar"><span style="width:${tot ? Math.round((k * 100) / tot) : 0}%"></span></span>${extra}</span>`;
     const short = (name) => name.replace(/ 설렁탕$/, ''); // 칸이 좁아 "일반 N · 얼큰 M"로 줄임
     const plain = cnt((p) => p.lunch === 'plain'), spicy = cnt((p) => p.lunch === 'spicy');
     // 차량: 정해진 사람 = 뽑은 손님 + 운전자. 차량 자료를 아직 못 받았으면 숫자 자리에 '-'
@@ -727,7 +739,7 @@
     const sum = carTile
       + tile('아침 메뉴', cnt((p) => p.menu)) + tile('점심', cnt((p) => lunchOf(p)), `<span class="gs-x">${short(LUNCHES.plain)} ${plain} · ${short(LUNCHES.spicy)} ${spicy}</span>`)
       + tile('자유시간', cnt((p) => p.activity), `<span class="gs-x">${ACTS.ski} ${ski} · ${ACTS.rest} ${rest}</span>`)
-      + tile('방', cnt((p) => p.room)) + tile('팀', cnt((p) => p.team));
+      + tile('방', cnt((p) => p.room)) + tile('팀', cnt((p) => p.team), '', n - cnt(teamOut));
     const yet = '<span class="yet">아직</span>';
     const carCell = (p) => {
       if (!cars) return '-';
@@ -743,7 +755,7 @@
         <td>${lunchOf(p) ? esc(LUNCHES[p.lunch]) : yet}</td>
         <td>${ACTS[p.activity] ? esc(ACTS[p.activity]) + (p.activity === 'ski' ? ' <span class="nodrink">술 금지</span>' : '') : yet}</td>
         <td>${ROOMS[p.room] ? esc(ROOMS[p.room]) : yet}</td>
-        <td>${p.team ? `<span class="dot team-${p.team}">${TEAMS[p.team]}</span>` : yet}</td>
+        <td>${p.team ? `<span class="dot team-${p.team}">${TEAMS[p.team]}</span>` : teamOut(p) ? '<span class="hint">뽑기 제외</span>' : yet}</td>
       </tr>`).join('') || `<tr><td colspan="8" class="empty">명단이 비어 있어요.</td></tr>`;
     const sig = sum + '|' + rows;
     if (sig !== glanceSig) { // 내용이 같으면 다시 그리지 않음
@@ -782,7 +794,7 @@
     { key: 'lunch', title: '점심', of: (p) => lunchOf(p), label: (v) => LUNCHES[v] || '안 고름', values: () => [...LUNCH_KEYS, ''] },
     { key: 'activity', title: '자유시간', of: (p) => (ACTS[p.activity] ? p.activity : ''), label: (v) => ACTS[v] || '안 고름', values: () => [...ACT_KEYS, ''] },
     { key: 'room', title: '방', of: (p) => (ROOMS[p.room] ? p.room : ''), label: (v) => ROOMS[v] || '안 뽑음', values: () => [...ROOM_KEYS, ''] },
-    { key: 'team', title: '팀', of: (p) => p.team || '', label: (v) => TEAMS[v] || '안 뽑음', values: () => [...TEAM_KEYS, ''] },
+    { key: 'team', title: '팀', of: (p) => p.team || (teamOut(p) ? 'out' : ''), label: (v) => TEAMS[v] || (v === 'out' ? '뽑기 제외' : '안 뽑음'), values: () => [...TEAM_KEYS, '', ...(people.some(teamOut) ? ['out'] : [])] },
   ];
   const squash = (s) => String(s || '').normalize('NFC').toLowerCase().replace(/\s+/g, ''); // 찾을 때 띄어쓰기·대소문자는 무시(자모가 풀린 글자도 합쳐서 봄)
   // 이 사람이 지금 조건에 맞는지. skip = 빼고 볼 분류(단추의 인원수는 자기 분류의 조건만 빼고 셈)
@@ -891,7 +903,7 @@
     const old = $('#peopleBody tr.editing');
     const kept = old && Number(old.dataset.id) === editing ? old : null;
     const ep = kept && people.find((p) => p.id === editing);
-    const team = (p) => (p.team ? `<span class="dot team-${p.team}">${TEAMS[p.team]}</span>` : '<span class="hint">-</span>');
+    const team = (p) => (p.team ? `<span class="dot team-${p.team}">${TEAMS[p.team]}</span>` : `<span class="hint">${teamOut(p) ? '뽑기 제외' : '-'}</span>`);
     const rows = shown.map((p) => p.id === editing && kept ? '<tr data-slot></tr>' : p.id === editing ? `
       <tr class="editing" data-id="${p.id}">
         <td><input name="dept" value="${esc(p.dept)}" maxlength="50" list="deptList" aria-label="부서" /></td>
@@ -911,7 +923,7 @@
         <td>${MENUS[p.menu] || '<span class="hint">-</span>'}</td>
         <td>
           <button class="link" data-edit="${p.id}">수정</button> ·
-          ${p.team ? `<button class="link" data-reset="${p.id}" data-name="${esc(p.name)}">다시 뽑기</button> · ` : `<button class="link" data-proxy="${p.id}">팀 대신 정하기</button> · `}
+          ${p.team ? `<button class="link" data-reset="${p.id}" data-name="${esc(p.name)}">다시 뽑기</button> · ` : teamOut(p) ? '' : `<button class="link" data-proxy="${p.id}">팀 대신 정하기</button> · `}
           <button class="link danger" data-remove="${p.id}" data-name="${esc(p.name)}">삭제</button>
         </td>
       </tr>`).join('') || `<tr><td colspan="7" class="empty">${people.length ? '조건에 맞는 사람이 없어요.' : '명단이 비어 있어요. 아래 명단 추가에 붙여넣어 주세요.'}</td></tr>`;
@@ -1415,6 +1427,7 @@ Day 3 · 12/19(토) — 함께 만드는 내년
       if (latest > (latestMs || 0)) latestSeen = Date.now(); // 새로 뽑은 사람이 생김("방금" 60초를 이때부터 셈). 뽑기를 되돌려 값이 줄어든 경우는 새로 세지 않음
       latestMs = latest;
       people = data.people;
+      teamExcludeError = !!data.team_exclude_error;
       conf = { schedule: data.schedule || '' };
       render();
     } catch (e) {
@@ -1731,7 +1744,8 @@ Day 3 · 12/19(토) — 함께 만드는 내년
     };
     const kept = keys.length > 1 ? '명단·일정표·차량 목록(운전자 지정 포함)은 그대로 남아요.'
       : (keys.includes('car') ? '다른 항목과 명단·일정표·차량 목록(운전자 지정 포함)은 그대로 남아요.' : '다른 항목과 명단·일정표는 그대로 남아요.');
-    if (!confirm(`${title}: ${RESET_ORDER.filter((k) => keys.includes(k)).map(count).join(' · ')}의 기록을 지울까요?\n${resetNote(keys).join('\n')}\n${kept} 되돌릴 수 없어요.`)) return;
+    const keptOut = keys.includes('team') && people.some((p) => p.team_excluded) ? ' 팀 뽑기에서 빠진 사람 설정도 그대로예요(DB 설정이라 초기화로 안 지워져요).' : '';
+    if (!confirm(`${title}: ${RESET_ORDER.filter((k) => keys.includes(k)).map(count).join(' · ')}의 기록을 지울까요?\n${resetNote(keys).join('\n')}\n${kept}${keptOut} 되돌릴 수 없어요.`)) return;
     const btns = [...document.querySelectorAll('#resetCard button')];
     btns.forEach((b) => { b.disabled = true; });
     const done = [];
@@ -1804,7 +1818,7 @@ Day 3 · 12/19(토) — 함께 만드는 내년
   // 지금 화면이 가진 최신 명단(+ 차량 자료)으로 셈: have = 지금 기록이 있는 사람, todo = 이번에 정할 사람, skip = 넣지 못할 사람(이유와 함께)
   function shuffleCount(what, mode) {
     const all = mode === 'all';
-    if (what === 'team') return { have: people.filter((p) => p.team).length, todo: people.filter((p) => all || !p.team).length, skip: [] };
+    if (what === 'team') return { have: people.filter((p) => p.team).length, todo: people.filter((p) => !p.team_excluded && (all || !p.team)).length, skip: [] }; // 팀 뽑기에서 빠진 사람은 안 정함
     if (what === 'room') {
       const cand = people.filter((p) => all || !p.room);
       return { have: people.filter((p) => p.room).length, todo: cand.filter((p) => p.gender).length, skip: cand.filter((p) => !p.gender).map((p) => ({ ...p, reason: 'no_gender' })) };
@@ -1833,6 +1847,8 @@ Day 3 · 12/19(토) — 함께 만드는 내년
     }
     const drivers = c.skip.filter((p) => p.reason === 'driver').length;
     if (drivers) lines.push(`운전자 ${drivers}명은 차량이 정해져 있어 따로 정하지 않아요.`);
+    const outN = what === 'team' ? people.filter((p) => p.team_excluded).length : 0;
+    if (outN) lines.push(`팀 뽑기에서 빠진 사람 ${outN}명은 따로 정하지 않아요.`);
     if (c.room != null && c.todo > c.room) lines.push(`⚠️ 빈자리가 ${c.room}개뿐이라 ${c.todo - c.room}명은 넣지 못해요(차량 목록 고치기에서 정원을 늘릴 수 있어요).`);
     if (DEADLINE_ITEMS.includes(what) && now >= CHOICE_DEADLINE) lines.push(`⚠️ 마감(${CHOICE_DEADLINE_SHORT})이 지나 참가자가 다시 뽑을 수 없어요. 여기서 새로 정해진 결과가 최종이에요(바꾸려면 진행자가 직접 옮겨야 해요).`);
     lines.push(`${S.label}만 바뀌고 다른 항목과 명단${what === 'car' ? '·차량 목록(운전자 지정 포함)' : ''}은 그대로예요.`);

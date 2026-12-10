@@ -20,7 +20,7 @@ export function roster({ noGender = false } = {}) {
 /** 명단을 비우고(되돌리기 기록 포함, id 도 1부터) 견본 29명을 다시 넣는다 */
 export async function resetRoster(c, opts = {}) {
   await c.query('truncate public.people, public.people_log restart identity');
-  await c.query("delete from public.config where key in ('schedule', 'room_exec', 'room_design_dept')");
+  await c.query("delete from public.config where key in ('schedule', 'room_exec', 'room_design_dept', 'team_exclude')");
   if (opts.rules) return seedRules(c);
   const rows = roster(opts);
   for (const p of rows) {
@@ -74,7 +74,7 @@ export async function fillWithCars(c, opts = {}) {
 export const peopleRows = async (c) => (await c.query(
   `select id, dept, name, title, gender, is_exec, team, picked_at::text, menu, room, activity, lunch, car, car_at::text from public.people order by id`)).rows;
 export const configRows = async (c) => Object.fromEntries((await c.query(
-  `select key, value from public.config where key in ('cars', 'schedule', 'admin_code') order by key`)).rows.map((r) => [r.key, r.value]));
+  `select key, value from public.config where key in ('cars', 'schedule', 'admin_code', 'team_exclude') order by key`)).rows.map((r) => [r.key, r.value]));
 export const filled = (rs, cols) => rs.filter((r) => cols.some((k) => r[k] != null)).length;
 export function diff(a, b, ignore = []) {
   const out = [];

@@ -181,7 +181,8 @@ const DRAW_CONFIG = {
     const shuffle = (arr) => { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; };
     const restart = (el, cls) => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }; // 같은 애니메이션을 다시 틀기
     // 방은 성별이 있는 사람만 정할 수 있다(DB 가 건너뜀). 성별이 없어도 진행자가 이미 방을 넣었으면 결과에는 나옴
-    const eligible = (p, kind) => kind === 'team' || !!p.gender || !!p.room;
+    // 팀은 DB 가 team_excluded 로 표시한 사람(준비팀 등)을 뽑지 않는다. 그래도 이미 팀이 있으면(예전 결과·진행자가 직접 넣음) 그 팀에 보임. 방은 제외와 상관없음
+    const eligible = (p, kind) => (kind === 'team' ? !p.team_excluded || !!p.team : !!p.gender || !!p.room);
 
     // ── 상태 ──────────────────────────────────────────────
     const S = {
@@ -287,9 +288,9 @@ const DRAW_CONFIG = {
       const women = ['사과', '포도', '자두', '레몬', '키위', '망고', '딸기', '앵두', '복숭아'];
       const depts = ['연습부 가', '연습부 나', '연습부 다', '연습부 라', '연습부 마', '연습부 바'];
       let id = 0;
-      const mk = (name, gender, i, o = {}) => ({ id: ++id, dept: depts[i % depts.length], name: `견본 ${name}`, title: '견본', gender, is_exec: false, activity: null, team: null, room: null, ...o });
+      const mk = (name, gender, i, o = {}) => ({ id: ++id, dept: depts[i % depts.length], name: `견본 ${name}`, title: '견본', gender, is_exec: false, activity: null, team: null, room: null, team_excluded: false, ...o });
       // 남 20 = 임원 4(견본 직급)·스키 10·휴식 6, 여 9 = 디자인팀(견본 부서) 4·나머지 5
-      return [...men.map((n, i) => mk(n, '남', i, i < 4 ? { title: '견본 임원', is_exec: true } : { activity: i < 14 ? 'ski' : 'rest' })),
+      return [...men.map((n, i) => mk(n, '남', i, { ...(i < 4 ? { title: '견본 임원', is_exec: true } : { activity: i < 14 ? 'ski' : 'rest' }), ...(i >= 17 ? { team_excluded: true } : {}) })), // 뒤의 견본 3명은 팀 뽑기 제외(실제 준비팀처럼). 방은 그대로 받음
         ...women.map((n, i) => mk(n, '여', i + 2, i < 4 ? { dept: '연습 디자인부' } : {})), mk('감자', null, 3)]; // 감자: 성별 없음(방을 못 정함)
     }
     const PRACTICE_DESIGN = '연습 디자인부';
@@ -301,6 +302,7 @@ const DRAW_CONFIG = {
         const me = practice.people.find((x) => x.id === p.id);
         if (!me) throw new Error('명단에 없는 부서·이름이에요.');
         if (me[kind]) return me[kind];
+        if (kind === 'team' && me.team_excluded) throw new Error('팀 뽑기에서 빠진 사람이에요.');
         const count = (k) => practice.people.filter((x) => x[kind] === k).length;
         const min = Math.min(...TEAM_KEYS.map(count));
         const best = TEAM_KEYS.filter((k) => count(k) === min);
@@ -1147,9 +1149,10 @@ const DRAW_CONFIG = {
       $('#introSummary').innerHTML = !el.length ? (room ? '방을 정할 사람이 없어요. 관리자 페이지에서 명단을 확인해 주세요.' : '뽑을 사람이 없어요. 관리자 페이지에서 명단을 확인해 주세요.')
         : done.length ? `${whole} 가운데 이미 <b>${done.length}명</b>${room ? '의 방이 정해져 있어요' : '이 뽑았어요'}.${left.length ? ` 남은 사람은 <b>${left.length}명</b>이에요.` : room ? '' : ' 모두 뽑았어요.'}`
           : `${whole} · ${room ? '아직 아무도 방이 없어요.' : '아직 아무도 안 뽑았어요.'}`;
+      const outTeam = k === 'team' ? S.people.filter((p) => !eligible(p, k)) : []; // 팀 뽑기에서 빠진 사람(이름은 안 보임)
       const ng = $('#introNoGender');
-      ng.hidden = !noGender.length;
-      ng.innerHTML = noGender.length
+      ng.hidden = !noGender.length && !outTeam.length;
+      ng.innerHTML = outTeam.length ? `팀 뽑기에서 빠진 사람 <b>${outTeam.length}명</b>(준비팀 등)은 팀 없이 방·차량만 해요.` : noGender.length
         ? `성별이 없어 ${k === 'room' ? '방을 정할' : '뽑을'} 수 없는 <b>${noGender.length}명</b>은 이번에 건너뛰어요: ${noGender.map((p) => esc(who(p))).join(', ')}<br>관리자 페이지 명단에서 성별을 넣으면 같이 뽑을 수 있고, 객실표에서 방을 직접 넣어도 돼요.`
         : '';
       const acts = [];
