@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>스톱워치 · 타이머</title>
+  <meta name="robots" content="noindex" />
+  <meta name="color-scheme" content="dark" />
+  <!-- 프로젝터에 띄우는 스톱워치·타이머 화면. 관리자 페이지(board.html) 맨 위 단추로만 열림. 관리자 비밀번호를 넣어야 열림.
+       비밀번호를 넣기 전에는 아래 입구(#loginView)만 있고, 본 화면은 <template id="appTpl"> 안에 있다가 통과한 뒤에 만들어짐(timer.js). 유튜브 스크립트도 통과한 뒤에만 불러옴.
+       style.css·common.js·timer.css·timer.js 를 고치면 아래 v 숫자를 올린다(style.css·common.js 는 visit.html 등과 같은 숫자로) -->
+  <link rel="stylesheet" href="style.css?v=6" />
+  <link rel="stylesheet" href="timer.css?v=1" />
+  <script src="supabase.js?v=2.117.3" integrity="sha384-BWcjm9OdFth9TbhCxZPdm+gAOUMAzQy9nmTs12ioXdCcbVnJaPMn+fMUoQCLt60R"></script>
+  <script src="common.js?v=16"></script>
+</head>
+<body class="timerpage">
+<div class="stage" id="stage" data-view="login">
+  <p class="error" id="error" role="alert" data-testid="timer-page-error"></p>
+
+  <section class="view center gate" id="loginView" data-testid="timer-login">
+    <div class="panel" id="codeForm" role="group" aria-labelledby="gateTitle" data-testid="timer-login-form">
+      <h2 id="gateTitle">담당자 확인</h2>
+      <p class="dim" id="gateLead" data-testid="timer-login-lead">관리자 비밀번호를 넣어야 스톱워치·타이머가 열려요.</p>
+      <input id="code" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="200"
+             data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"
+             placeholder="관리자 비밀번호" aria-label="관리자 비밀번호" aria-describedby="loginErr" data-testid="timer-code" />
+      <div class="gate-acts">
+        <button class="btn primary" id="loginBtn" type="button" data-testid="timer-login-submit">들어가기</button>
+        <button class="btn" id="reconnectBtn" type="button" data-testid="timer-reconnect" hidden>다시 연결</button>
+      </div>
+      <p class="info" id="gateInfo" role="status" data-testid="timer-login-info" hidden></p>
+      <p class="err" id="loginErr" role="alert" data-testid="timer-login-error"></p>
+    </div>
+  </section>
+</div>
+
+<template id="appTpl">
+  <header class="top" data-testid="timer-top">
+    <h1 id="title">스톱워치 · 타이머</h1>
+    <div class="top-r">
+      <a class="btn ghost" id="toBoard" href="board.html" data-testid="timer-to-board">관리자 페이지</a>
+      <button class="btn ghost" id="lockBtn" type="button" data-testid="timer-lock" title="이 탭에 기억한 비밀번호를 지우고 비밀번호 입력 화면으로">🔒 잠그기</button>
+    </div>
+  </header>
+
+  <main class="body" id="timerApp" data-testid="timer-app">
+    <section class="card" id="swCard" aria-labelledby="swTitle" data-testid="timer-sw">
+      <h2 id="swTitle">스톱워치</h2>
+      <p class="big" id="swDisplay" role="timer" aria-live="off" data-testid="timer-sw-display">00:00.00</p>
+      <div class="row">
+        <button class="btn primary" id="swToggle" type="button" data-state="idle" data-testid="timer-sw-toggle">시작</button>
+        <button class="btn" id="swLap" type="button" data-testid="timer-sw-lap" disabled>랩</button>
+        <button class="btn" id="swReset" type="button" data-testid="timer-sw-reset">초기화</button>
+      </div>
+      <ol class="laps" id="swLaps" aria-label="랩 기록" data-testid="timer-sw-laps"></ol>
+    </section>
+
+    <section class="card" id="tmCard" aria-labelledby="tmTitle" data-testid="timer-tm">
+      <h2 id="tmTitle">타이머</h2>
+      <p class="big" id="tmDisplay" role="timer" aria-live="off" data-state="idle" data-testid="timer-tm-display">05:00</p>
+      <div class="tm-note"><!-- 종료 문구·0분 0초 안내가 같은 자리(높이 고정) -->
+        <p class="done" id="tmDone" role="alert" data-testid="timer-tm-done" hidden>시간 종료</p>
+        <p class="hint" id="tmHint" role="status" data-testid="timer-tm-hint"></p>
+      </div>
+      <div class="tm-set">
+        <div class="row tm-in">
+          <label>분 <input id="tmMin" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" value="5" autocomplete="off" data-testid="timer-tm-min" /></label>
+          <label>초 <input id="tmSec" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" value="0" autocomplete="off" data-testid="timer-tm-sec" /></label>
+        </div>
+        <div class="row presets" aria-label="빠른 값">
+          <button class="btn sm" type="button" data-min="1" data-testid="timer-tm-preset-1">1분</button>
+          <button class="btn sm" type="button" data-min="3" data-testid="timer-tm-preset-3">3분</button>
+          <button class="btn sm" type="button" data-min="5" data-testid="timer-tm-preset-5">5분</button>
+          <button class="btn sm" type="button" data-min="10" data-testid="timer-tm-preset-10">10분</button>
+        </div>
+      </div>
+      <div class="row">
+        <button class="btn primary" id="tmToggle" type="button" data-state="idle" data-testid="timer-tm-toggle">시작</button>
+        <button class="btn" id="tmReset" type="button" data-testid="timer-tm-reset">초기화</button>
+      </div>
+    </section>
+
+    <section class="card bgm" id="bgmCard" aria-labelledby="bgmTitle" data-testid="timer-bgm">
+      <div class="bgm-ctl">
+        <h2 id="bgmTitle">브금</h2>
+        <button class="btn" id="bgmToggle" type="button" aria-pressed="false" data-testid="timer-bgm-toggle">🔇 브금 꺼짐</button>
+        <p class="msg" id="bgmMsg" role="status" data-testid="timer-bgm-msg"></p>
+      </div>
+      <div class="bgm-box" data-testid="timer-bgm-player"><div id="bgmPlayer"></div></div>
+    </section>
+  </main>
+</template>
+<script src="timer.js?v=1"></script>
+</body>
+</html>

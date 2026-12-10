@@ -10,6 +10,7 @@
     "test:admin": "node run.mjs admin",
     "test:shuffle": "node run.mjs shuffle",
     "test:visit": "node run.mjs visit",
+    "test:timer": "node run.mjs timer",
     "db:up": "node run.mjs db-up",
     "db:down": "node run.mjs db-down"
   },
