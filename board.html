@@ -1612,7 +1612,8 @@ Day 3 · 12/19(토) — 함께 만드는 내년
   };
   async function resetPerson(id) {
     const p = personFor(id);
-    if (!confirm(`${p.name} 님의 팀을 지울까요? 아침 메뉴는 그대로 남고, 팀은 발표용 뽑기 화면이나 이 화면에서 다시 정해요.`)) return;
+    const again = p.team_excluded ? '팀 뽑기에서 빠진 사람이라 다시 뽑지 않아요.' : '팀은 발표용 뽑기 화면이나 이 화면에서 다시 정해요.'; // 제외 대상은 비운 뒤에도 팀이 없는 채로
+    if (!confirm(`${p.name} 님의 팀을 ${p.team_excluded ? '비울까요?' : '지울까요?'} 아침 메뉴는 그대로 남고, ${again}`)) return;
     await rpc('admin_reset', { p_code: code, p_id: id });
     await reload();
   }
@@ -1857,6 +1858,8 @@ Day 3 · 12/19(토) — 함께 만드는 내년
     if (drivers) lines.push(`운전자 ${drivers}명은 차량이 정해져 있어 따로 정하지 않아요.`);
     const outN = what === 'team' ? people.filter((p) => p.team_excluded).length : 0;
     if (outN) lines.push(`팀 뽑기에서 빠진 사람 ${outN}명은 따로 정하지 않아요.`);
+    const outHad = what === 'team' && mode === 'all' ? people.filter((p) => p.team_excluded && p.team).length : 0; // 전부 새로 섞기는 팀이 있는 제외 대상의 예전 팀도 지움
+    if (outHad) lines.push(`빠진 사람 ${outHad}명의 예전 팀은 비워져요.`);
     if (c.room != null && c.todo > c.room) lines.push(`⚠️ 빈자리가 ${c.room}개뿐이라 ${c.todo - c.room}명은 넣지 못해요(차량 목록 고치기에서 정원을 늘릴 수 있어요).`);
     if (DEADLINE_ITEMS.includes(what) && now >= CHOICE_DEADLINE) lines.push(`⚠️ 마감(${CHOICE_DEADLINE_SHORT})이 지나 참가자가 다시 뽑을 수 없어요. 여기서 새로 정해진 결과가 최종이에요(바꾸려면 진행자가 직접 옮겨야 해요).`);
     lines.push(`${S.label}만 바뀌고 다른 항목과 명단${what === 'car' ? '·차량 목록(운전자 지정 포함)' : ''}은 그대로예요.`);
@@ -1973,8 +1976,9 @@ Day 3 · 12/19(토) — 함께 만드는 내년
           + (s.err ? `<p class="err" role="alert">${esc(s.err)}</p>` : '')
           + `<div class="acts two"><button type="button" class="primary" data-sa="go"${off}>${s.busy ? '정하는 중…' : '팀 정하기'}</button><button type="button" data-sa="back"${off}>취소</button></div>`);
     } else {
-      html = head(p.name, `${esc(p.dept)} · ${p.team ? TEAMS[p.team] + '팀' : '팀 아직 안 뽑음'}`) + (p.team ? '' : '<p class="hint">팀은 원래 발표용 뽑기 화면에서 뽑아요.</p>') + `<div class="acts">${p.team
-        ? '<button type="button" data-sa="reset">다시 뽑기</button><button type="button" data-sa="edit">수정</button>'
+      html = head(p.name, `${esc(p.dept)} · ${p.team ? TEAMS[p.team] + '팀' : teamOut(p) ? '팀 뽑기 제외' : '팀 아직 안 뽑음'}`) + (p.team ? '' : teamOut(p) ? '<p class="hint">팀 뽑기에서 빠진 사람이에요.</p>' : '<p class="hint">팀은 원래 발표용 뽑기 화면에서 뽑아요.</p>') + `<div class="acts">${p.team
+        ? `<button type="button" data-sa="reset">${p.team_excluded ? '팀 비우기' : '다시 뽑기'}</button><button type="button" data-sa="edit">수정</button>`
+        : teamOut(p) ? '<button type="button" class="primary" data-sa="edit">수정</button><button type="button" class="danger" data-sa="remove">삭제</button>'
         : '<button type="button" class="primary" data-sa="proxy">팀 대신 정하기</button><button type="button" data-sa="edit">수정</button><button type="button" class="danger" data-sa="remove">삭제</button>'}</div>`;
     }
     if (s.html !== html) { el.innerHTML = html; s.html = html; } // 내용이 그대로면 다시 그리지 않음(누르던 단추·초점이 새로고침에 사라지지 않게)

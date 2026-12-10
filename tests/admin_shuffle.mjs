@@ -473,6 +473,28 @@ export async function shuffleTests() {
       await openCard(page, 'teamCard');
       ok(await page.locator('#teamExcluded').isHidden() && await page.locator('#teamExcludeErr').isHidden(), '[팀 제외] 설정을 지우면 줄·경고 모두 없음');
       await page.close();
+      // 팀이 이미 있는 제외 대상(id 3): 전부 새로 섞기 확인 안내 · 이름 시트의 다시 뽑기 문구 · 비운 뒤 '팀 대신 정하기' 없음
+      await fill(db);
+      await setEx(JSON.stringify([3, 13]));
+      ({ page, d } = await openBoard());
+      await openCard(page, 'teamCard');
+      let seen2 = await press(page, d, '#teamAuto', false);
+      ok(seen2[0].msg.includes('빠진 사람 1명의 예전 팀은 비워져요'), `[팀 제외·팀 있음] 전부 새로 섞기 확인에 "예전 팀은 비워져요": ${seen2[0].msg.split('\n').join(' / ')}`);
+      seen2 = await press(page, d, '#teamFill', false);
+      ok(!seen2[0].msg.includes('예전 팀은 비워져요'), '[팀 제외·팀 있음] 안 뽑은 사람만 섞기에는 그 줄 없음');
+      await page.locator('#columns [data-who="3"]').click();
+      ok((await text(page, '#sheet')).includes('팀 비우기') && !(await text(page, '#sheet')).includes('다시 뽑기'), `[팀 제외·팀 있음] 시트 단추는 "팀 비우기": ${await text(page, '#sheet')}`);
+      d.plan(true);
+      const n0 = d.seen.length;
+      await page.locator('#sheet [data-sa="reset"]').click();
+      await page.waitForFunction(() => document.querySelectorAll('#peopleBody [data-proxy="3"]').length === 0 && !document.querySelector('#columns [data-who="3"]'), null, { timeout: 15000 });
+      const cm = d.seen.slice(n0)[0].msg;
+      ok(cm.includes('비울까요?') && cm.includes('팀 뽑기에서 빠진 사람이라 다시 뽑지 않아요') && !cm.includes('다시 정해요'), `[팀 제외·팀 있음] 비우기 확인 문구: ${cm}`);
+      eq((await rows(db)).find((p) => Number(p.id) === 3).team, null, '[팀 제외·팀 있음] 비우면 그 사람 팀이 DB 에서 비워짐');
+      eq(await page.locator('#peopleBody [data-proxy="3"]').count(), 0, '[팀 제외·팀 있음] 비운 뒤 명단 표에 "팀 대신 정하기" 없음');
+      eq(await page.locator('#peopleBody [data-proxy]').count() > 0, true, '[팀 제외·팀 있음] 제외가 아닌 팀 없는 사람에게는 "팀 대신 정하기"가 그대로');
+      await setEx(null);
+      await page.close();
     }
 
     eq(errors, [], '페이지 오류 없음');
