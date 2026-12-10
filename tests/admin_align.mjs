@@ -1203,6 +1203,50 @@ export async function adminAlignTests() {
       await fill();
     }
 
+    // ── 24. 머리 줄 링크 4개(발표용 뽑기·점수판·사전 답사·스톱워치)는 비밀번호 화면에서 숨김(hidden, Tab 으로도 안 닿음) · 통과하면 보임 · 다시 입구로 돌아오면 숨김 ──
+    {
+      await fill();
+      const LINKS = ['#drawLink', '#scoreLink', '#visitLink', '#timerLink'];
+      const state = (page) => page.evaluate((ls) => ({ wrap: document.getElementById('headLinks').hidden, links: ls.map((s) => { const e = document.querySelector(s); return e.getClientRects().length > 0; }) }), LINKS);
+      const gateSeen = async (page) => { // 입구 화면: 링크 4개가 hidden 이고 Tab 을 여러 번 눌러도 링크에 못 닿음
+        await page.locator('#code').waitFor({ state: 'visible', timeout: 10000 });
+        await page.waitForTimeout(400);
+        eq(await state(page), { wrap: true, links: [false, false, false, false] }, '[링크 숨김] 비밀번호 화면: 링크 4개를 담은 묶음이 hidden 이고 4개 모두 안 보임');
+        await page.locator('#code').focus();
+        const hit = [];
+        for (let i = 0; i < 12; i++) { await page.keyboard.press('Tab'); hit.push(await page.evaluate(() => document.activeElement?.id || '')); }
+        ok(!hit.some((id) => LINKS.includes('#' + id)), `[링크 숨김] 비밀번호 칸에서 Tab 을 12번 눌러도 링크에 안 닿음: ${hit.join(',')}`);
+      };
+      // (가) 저장된 비밀번호 없음 → 입구에서 숨김, 맞는 비밀번호를 넣으면 보임
+      const { ctx, guard: g } = await guardedContext(env.browser, server.url);
+      const page = await ctx.newPage();
+      page.on('pageerror', (e) => errors.push(e.message));
+      await page.goto(`${server.url}/board.html`);
+      await gateSeen(page);
+      await page.locator('#code').fill(ADMIN_CODE);
+      await page.locator('#codeForm button[type=submit]').click();
+      await page.locator('#bar').waitFor({ state: 'visible', timeout: 10000 });
+      eq(await state(page), { wrap: false, links: [true, true, true, true] }, '[링크 숨김] 맞는 비밀번호를 넣으면 링크 4개가 보임');
+      // (나) 저장된 맞는 비밀번호로 새로 고침 → 바로 열려 링크가 보임
+      await page.reload();
+      await page.locator('#bar').waitFor({ state: 'visible', timeout: 10000 });
+      eq(await state(page), { wrap: false, links: [true, true, true, true] }, '[링크 숨김] 저장된 맞는 비밀번호로 새로 고치면 바로 열려 링크가 보임');
+      // (다) 비밀번호 지우기 → 새로 고침 뒤 입구, 링크 숨김
+      await page.locator('#forget').click();
+      await gateSeen(page);
+      // (라) 저장된 비밀번호가 틀림 → 확인이 끝나면 입구로 돌아오고 링크 숨김
+      await page.evaluate(() => localStorage.setItem('team-picker-admin', JSON.stringify('wrong-code-for-test')));
+      await page.reload();
+      await gateSeen(page);
+      // (마) 열린 뒤 프로젝터 보기(?tv=1)에서는 지금처럼 admin-only 라 안 보임
+      await page.evaluate((c) => localStorage.setItem('team-picker-admin', JSON.stringify(c)), ADMIN_CODE);
+      await page.goto(`${server.url}/board.html?tv=1`);
+      await page.locator('#bar').waitFor({ state: 'visible', timeout: 10000 });
+      eq((await state(page)).links, [false, false, false, false], '[링크 숨김] 프로젝터 보기에서는 열린 뒤에도 링크 4개가 안 보임(admin-only)');
+      g.assertClean();
+      await ctx.close();
+    }
+
     eq(errors, [], '페이지 오류 없음');
     env.guard.assertClean();
     console.log(`  운영 주소로 나간 요청 0건(로컬로 돌린 supabase 요청 ${env.guard.proxied.length}건)`);
