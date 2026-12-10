@@ -6,38 +6,21 @@
   <title>사전 답사</title>
   <meta name="robots" content="noindex" />
   <meta name="color-scheme" content="dark" />
-  <!-- 12/8 현장 답사 때 담당자들이 휴대폰으로 체크하고 항목을 더하는 체크리스트 화면. 관리자 비밀번호를 넣어야 열림.
-       비밀번호를 넣기 전에는 아래 입구(#loginView)만 있고, 체크리스트는 <template id="appTpl"> 안에 있다가 통과한 뒤에 만들어짐(visit.js) — 그 전에는 항목·구역 이름이 문서에 없음.
+  <!-- 12/8 현장 답사 때 담당자들이 휴대폰으로 체크하고 항목을 더하는 체크리스트 화면. 비밀번호 없이 바로 열림.
+       체크리스트는 <template id="appTpl"> 안에 있다가 visit.js 가 열자마자 #stage 에 만듦. 항목 지우기·체크 모두 해제만 누를 때 관리자 비밀번호를 물음(#pwDlg).
        style.css·common.js·visit.css·visit.js 를 고치면 아래 v 숫자를 올린다(style.css·common.js 는 draw.html·score.html·board.html·index.html 과 같은 숫자로) -->
   <link rel="stylesheet" href="style.css?v=6" />
-  <link rel="stylesheet" href="visit.css?v=5" />
+  <link rel="stylesheet" href="visit.css?v=6" />
   <script src="supabase.js?v=2.117.3" integrity="sha384-BWcjm9OdFth9TbhCxZPdm+gAOUMAzQy9nmTs12ioXdCcbVnJaPMn+fMUoQCLt60R"></script>
   <script src="common.js?v=16"></script>
 </head>
 <body class="visitpage">
-<div class="stage" id="stage" data-view="login">
+<div class="stage" id="stage" data-view="list">
   <p class="error" id="error" role="alert" data-testid="visit-page-error"></p>
 
-  <!-- 입구: 관리자 비밀번호를 넣어야 화면이 열림. 맞는지는 서버가 판단(visit.js).
-       form 으로 보내지 않음(브라우저가 '비밀번호 저장' 상자를 띄우지 않게). Enter 는 비밀번호 제출로만 씀 -->
-  <section class="view center gate" id="loginView" data-testid="visit-login">
-    <div class="panel" id="codeForm" role="group" aria-labelledby="gateTitle" data-testid="visit-login-form">
-      <h2 id="gateTitle">담당자 확인</h2>
-      <p class="dim" id="gateLead" data-testid="visit-login-lead">관리자 비밀번호를 넣어야 사전 답사 체크리스트가 열려요.</p>
-      <input id="code" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="200"
-             data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"
-             placeholder="관리자 비밀번호" aria-label="관리자 비밀번호" aria-describedby="loginErr" data-testid="visit-code" />
-      <div class="gate-acts">
-        <button class="btn primary" id="loginBtn" type="button" data-testid="visit-login-submit">들어가기</button>
-        <button class="btn" id="reconnectBtn" type="button" data-testid="visit-reconnect" hidden>다시 연결</button>
-      </div>
-      <p class="info" id="gateInfo" role="status" data-testid="visit-login-info" hidden></p>
-      <p class="err" id="loginErr" role="alert" data-testid="visit-login-error"></p>
-    </div>
-  </section>
 </div>
 
-<!-- 입구를 통과한 뒤에 #stage 안에 만들어지는 화면(그 전에는 문서에 없음). 구역·항목 줄(#visitList 안)은 visit.js 가 채움 -->
+<!-- 열자마자 #stage 안에 만들어지는 화면. 구역·항목 줄(#visitList 안)은 visit.js 가 채움 -->
 <template id="appTpl">
   <header class="top" data-testid="visit-top">
     <div class="top-l">
@@ -46,7 +29,6 @@
     </div>
     <div class="top-r">
       <a class="btn ghost" id="toBoard" href="board.html" data-testid="visit-to-board">관리자 페이지</a>
-      <button class="btn ghost" id="lockBtn" type="button" data-testid="visit-lock" title="이 탭에 기억한 비밀번호를 지우고 비밀번호 입력 화면으로">🔒 잠그기</button>
     </div>
   </header>
 
@@ -98,8 +80,25 @@
       <button class="btn sm danger push" id="visitUncheck" type="button" data-testid="visit-uncheck">체크 모두 해제</button>
     </div>
     <p class="msg" id="visitMsg" role="status" data-testid="visit-message"></p>
+
+    <!-- 지우기·체크 모두 해제를 누르면 뜨는 비밀번호 상자(브라우저 confirm·prompt 대신 화면 안에).
+         form 으로 보내지 않음(브라우저가 '비밀번호 저장' 상자를 띄우지 않게). 비밀번호는 기억하지 않고 누를 때마다 물음 -->
+    <div class="pw-dlg" id="pwDlg" data-testid="visit-pw-dialog" hidden>
+      <div class="panel pw-box" role="dialog" aria-modal="true" aria-labelledby="pwTitle" aria-describedby="pwBody">
+        <h2 id="pwTitle" data-testid="visit-pw-title"></h2>
+        <p class="dim" id="pwBody" data-testid="visit-pw-body"></p>
+        <input id="pwInput" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="200"
+               data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"
+               placeholder="관리자 비밀번호" aria-label="관리자 비밀번호" aria-describedby="pwErr" data-testid="visit-pw-input" />
+        <p class="err" id="pwErr" role="alert" data-testid="visit-pw-error"></p>
+        <div class="gate-acts">
+          <button class="btn" id="pwCancel" type="button" data-testid="visit-pw-cancel">취소</button>
+          <button class="btn primary" id="pwOk" type="button" data-testid="visit-pw-ok"></button>
+        </div>
+      </div>
+    </div>
   </main>
 </template>
-<script src="visit.js?v=6"></script>
+<script src="visit.js?v=7"></script>
 </body>
 </html>

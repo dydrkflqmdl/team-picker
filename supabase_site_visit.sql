@@ -4,6 +4,7 @@
 -- 여러 번 Run 해도 안전하다: 표는 없을 때만 만들고 함수는 새로 덮어쓰므로, 적어 둔 항목·체크 표시·제목은 그대로 남는다.
 -- 관리자 페이지의 '사전 답사' 칸이 쓴다(12월 8일 현장 답사 때 휴대폰으로 체크하고 항목을 더한다). 참가자 화면은 이 표를 읽지도 쓰지도 못한다.
 --   visit_list / visit_add / visit_update / visit_hide / visit_title_set / visit_uncheck_all  ← 진행자용 (관리자 비밀번호 필요)
+--   open_visit_list / open_visit_add / open_visit_update / open_visit_title_set  ← 비밀번호 없이 여는 사전 답사 화면용(누구나). 숨기기·모두 해제는 열지 않음
 -- 전체 초기화(admin_reset_all)·admin_clear 는 이 데이터를 건드리지 않는다.
 -- 항목 지우기는 실제로 지우지 않고 숨긴다(hidden). 행은 남으므로 되살릴 수 있다.
 -- 답사 제목(날짜·장소·참석자 한 줄)은 일정표처럼 config 표의 한 줄('site_visit_title')에 둔다.
@@ -190,5 +191,43 @@ revoke all on function
 grant execute on function
   public.visit_list(text), public.visit_add(text, text, text, text, text), public.visit_update(text, bigint, jsonb),
   public.visit_hide(text, bigint), public.visit_title_set(text, text), public.visit_uncheck_all(text)
+  to anon, authenticated;
+notify pgrst, 'reload schema';  -- Supabase API(PostgREST)가 새 함수를 바로 알게 함
+
+-- 비밀번호 없이 여는 사전 답사 화면용(누구나): 위 visit_list·visit_add·visit_update·visit_title_set 과 같은 검사·같은 꼴.
+-- config 의 관리자 비밀번호를 안에서 읽어 그 함수를 그대로 부른다(비밀번호는 밖으로 나가지 않음. 설정 전이면 그 함수처럼 거절).
+-- 숨기기(visit_hide)·모두 해제(visit_uncheck_all)는 열지 않는다. visit_update 는 done·zone·task·owner·memo 키만 받는다.
+create or replace function public.open_visit_list() returns json
+language sql security definer set search_path = public as $$
+  select visit_list((select value from config where key = 'admin_code'))
+$$;
+
+create or replace function public.open_visit_add(p_zone text, p_task text, p_owner text default '', p_memo text default '') returns json
+language plpgsql security definer set search_path = public as $$
+begin
+  -- 비밀번호 없이 누구나 부르므로 항목 수에 상한을 둔다(숨긴 항목은 세지 않음). 관리자용 visit_add 는 상한 없음.
+  if (select count(*) from site_visit_items where not hidden) >= 300 then
+    raise exception '항목이 너무 많아요(300개까지). 관리자에게 정리를 부탁해 주세요.';
+  end if;
+  return visit_add((select value from config where key = 'admin_code'), p_zone, p_task, p_owner, p_memo);
+end $$;
+
+create or replace function public.open_visit_update(p_id bigint, p_row jsonb) returns json
+language sql security definer set search_path = public as $$
+  select visit_update((select value from config where key = 'admin_code'), p_id, p_row)
+$$;
+
+create or replace function public.open_visit_title_set(p_title text) returns void
+language sql security definer set search_path = public as $$
+  select visit_title_set((select value from config where key = 'admin_code'), p_title)
+$$;
+
+revoke all on function
+  public.open_visit_list(), public.open_visit_add(text, text, text, text),
+  public.open_visit_update(bigint, jsonb), public.open_visit_title_set(text)
+  from public;
+grant execute on function
+  public.open_visit_list(), public.open_visit_add(text, text, text, text),
+  public.open_visit_update(bigint, jsonb), public.open_visit_title_set(text)
   to anon, authenticated;
 notify pgrst, 'reload schema';  -- Supabase API(PostgREST)가 새 함수를 바로 알게 함

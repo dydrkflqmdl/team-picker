@@ -1,15 +1,16 @@
 // 발표용 뽑기 화면(draw.html). 진행자가 노트북을 프로젝터에 띄워 레크리에이션 팀 뽑기를 함께 보고, 방 배정은 결과만 보여 준다.
 //
-// 방 배정은 뽑는 연출이 없다: 방이 이미 정해져 있으면 바로 결과판, 아니면 단추 한 번에 admin_shuffle('room','fill') 로 전원을 한꺼번에 정한 뒤 결과판.
+// 방 배정은 뽑는 연출이 없다: 방이 이미 정해져 있으면 바로 결과판, 아니면 단추 한 번에 open_room_fill() 로 전원을 한꺼번에 정한 뒤 결과판.
 //   규칙(남녀 따로·인원 고르게·나머지 무작위)은 DB 가 정하고, 이 화면은 결과만 보여 준다.
 // 팀 배정 규칙도 DB 함수가 정한다: 팀은 pick(). 이 화면은 배정을 계산하지 않는다.
 //   두 함수는 '부른 사람 한 명'의 결과만 저장하고(나머지는 계획만 세웠다 버림), 이미 정해진 사람에게는 그 결과를 그대로 돌려준다.
 //   그래서 진행자가 한 사람씩 대신 부르는 것은 참가자들이 자기 휴대폰으로 하나씩 누르는 것과 똑같이 규칙을 지킨다.
 //   이 화면이 정하는 것은 '다음에 누구를 부를지'(공개 순서)뿐이고, 그건 무작위다(배정 규칙과 상관없음).
 // 같은 사람에게 요청이 두 번 가도(통신이 끊겨 다시 시도 등) 처음 정해진 팀·방이 돌아오므로 결과가 바뀌지 않는다.
-// 연습 모드(?practice=1)는 입구 확인(읽기 한 번) 말고는 DB 를 부르지 않는다(아래 practice).
+// 연습 모드(?practice=1)는 DB 를 전혀 부르지 않는다(아래 practice).
 // 공개 방법(?unit=…)은 팀 뽑기에만 해당한다(방은 늘 결과판).
-// 입구: 관리자 비밀번호를 넣어야 열린다(연습 모드·주소 옵션도 같음). 아래 '입구' 참고.
+// 비밀번호 없이 바로 열린다(명단 읽기 open_draw_people, 방 채우기 open_room_fill, 뽑기 pick·pick_room 은 모두 공개 함수).
+//   '모두 비우고 다시 정하기'만 누를 때 그 자리에서 관리자 비밀번호를 묻고, 그 값을 admin_reset·admin_clear 에 그대로 넘긴다(기억하지 않음).
 
 // ── 바꾸기 쉬운 설정 ─────────────────────────────────────
 const DRAW_CONFIG = {
@@ -34,7 +35,7 @@ const DRAW_CONFIG = {
   // 같은 자리에 새로 나타난 단추를 눌러 버리는 일을 막는다(예: '마지막 장면 보기'를 두 번 → '② 방 배정으로'가 눌림)
   // finaleAuto: 룰렛이 끝나 저절로 전체 결과로 넘어간 직후(이름이 칸에 채워지는 연출 약 2초 + 여유). 룰렛 중에 누르던 키·클릭이 '② 방 배정으로' 등을 누르지 않게
   // play: 시작 화면에서 '시작하기'를 Enter 로 두 번 누른 것이 곧바로 '뽑기 시작'(저장)으로 이어지지 않게
-  // gate: 입구를 통과한 직후 첫 화면 단추를 막는 시간. 비밀번호를 넣으며 누르던 Enter 반복·연타가 첫 화면 단추를 누르지 않게
+  // gate: 화면이 열린 직후 첫 화면 단추를 막는 시간. 열면서 누르던 Enter 반복·연타가 첫 화면 단추를 누르지 않게
   screenGuardMs: { menu: 700, intro: 700, play: 600, finale: 1500, finaleAuto: 2800, gate: 1000 },
 };
 
@@ -46,123 +47,18 @@ const DRAW_CONFIG = {
   if (typeof window.__TEST_TIMING__ === 'function') Object.assign(C, window.__TEST_TIMING__(C)); // 시험 전용: Playwright addInitScript 로 넣은 함수가 있을 때만 연출 시간을 줄임(주소로는 못 켬). 없으면 아무것도 안 함
   const params = new URLSearchParams(location.search);
   const PRACTICE = params.get('practice') === '1';
-  // ── 입구(진행자 확인) ─────────────────────────────────
-  // 관리자 비밀번호를 넣어야 화면이 열린다(연습 모드 ?practice=1, 공개 방법 ?unit=… 도 같음). 맞는지는 서버가 판단한다:
-  //   check_admin 은 브라우저에서 직접 부를 수 없어(권한 없음), 그것을 거치는 관리자 읽기 함수 board_state 로 확인한다(관리자 페이지와 같은 방법).
-  //   비밀번호를 넣기 전에는 요청을 보내지 않고, 화면(첫 화면·시작·뽑기·결과)은 draw.html 의 <template> 안에만 있어 문서에 없다(startApp 이 만듦).
-  // 기억: 이 탭의 sessionStorage(GATE_KEY)에만 둔다 — 같은 탭에서 새로 고치면 다시 묻지 않고(대신 서버에 다시 확인), 탭을 닫으면 사라진다.
-  //   localStorage·쿠키에는 적지 않는다. 관리자 페이지가 localStorage 'team-picker-admin' 에 저장한 비밀번호도 읽지 않는다(새 탭·다시 연 브라우저는 직접 넣음).
-  // 다시 확인할 때 서버가 비밀번호를 거절하면(바뀜) 기억을 지우고 입구에 남고, 통신이 안 되면(틀린 것과 구분) 기억은 둔 채 '다시 연결'을 보인다.
-  const GATE_KEY = 'draw-gate';       // sessionStorage: 서버가 맞다고 한 비밀번호(이 탭에만)
-  const GATE_NOTE_KEY = 'draw-gate-note'; // sessionStorage: 잠근 뒤 다시 열린 입구에 보일 안내('lock' | 'auth'). 비밀번호 아님, 한 번 읽고 지움
-  const sess = sessionSlot(GATE_KEY);
-  const gate = { state: 'idle', busy: false, retry: null, retryAuto: false, checks: 0 };
-  let app = null; // 입구를 통과하면 startApp 이 돌려준 상태 요약 함수
-  // state: idle(넣기 전) · checking(서버 확인 중) · wrong(비밀번호 거절) · offline(통신 오류 — 틀린 것과 다름) · server(그 밖의 서버 오류) · locked(잠가서 다시 여는 중)
-  function gateUi(state, err, info) {
-    gate.state = state;
-    const wait = state === 'checking' || state === 'locked';
-    $('#stage').dataset.view = 'login';
-    document.body.dataset.phase = 'login';
-    $('#code').disabled = wait;
-    $('#loginBtn').disabled = wait;
-    $('#reconnectBtn').hidden = !gate.retry || state === 'locked';
-    $('#reconnectBtn').disabled = wait;
-    $('#gateInfo').textContent = info || '';
-    $('#gateInfo').hidden = !info;
-    $('#loginErr').textContent = err || '';
-    $('#loginErr').dataset.kind = err ? state : '';
-    if (!wait) $('#code').focus();
-  }
-  async function check(c, auto) {
-    if (gate.busy || app) return; // 연타·Enter 반복으로 같은 요청이 여러 번 가지 않게
-    gate.busy = true;
-    gate.checks++;
-    gateUi('checking', '', auto ? '이 탭에서 확인한 비밀번호를 서버에 다시 확인하고 있어요…' : '확인하고 있어요…');
-    let d;
-    try {
-      d = await rpc('board_state', { p_code: c }); // 성공 = 관리자 비밀번호가 맞음
-      if (!d || !Array.isArray(d.people)) throw new Error('서버 답을 제대로 받지 못했어요.');
-    } catch (e) {
-      gate.busy = false;
-      const msg = String((e && e.message) || '');
-      if (/비밀번호/.test(msg)) { // 서버가 비밀번호를 거절함(틀림·그사이 바뀜·아직 설정 안 됨)
-        sess.clear();
-        gate.retry = null;
-        return gateUi('wrong', /틀렸/.test(msg) ? (auto ? '관리자 비밀번호가 바뀌었어요. 새 비밀번호를 넣어 주세요.' : '비밀번호가 맞지 않아요. 다시 넣어 주세요.') : msg);
-      }
-      gate.retry = c; // 맞는지 아직 모름(기억은 그대로). '다시 연결'이 같은 값으로 다시 보냄(메모리에만)
-      gate.retryAuto = auto;
-      // 통신 끊김·다시 해 볼 만한 오류(일시적 과부하·시간 초과) ↔ 그 밖의 서버 오류(함수 오류·권한·빈 답 등)를 나눠 안내
-      if ((e && e.retryable) || /연결이 느려요|인터넷 연결/.test(msg)) {
-        return gateUi('offline', '서버와 연결이 안 돼 비밀번호를 확인하지 못했어요(비밀번호가 틀렸다는 뜻은 아니에요). 인터넷 연결을 확인한 뒤 ‘다시 연결’을 눌러 주세요.');
-      }
-      return gateUi('server', `서버가 확인하지 못했어요: ${msg || '알 수 없는 오류'} 잠시 뒤 ‘다시 연결’을 눌러 주세요.`);
-    }
-    gate.busy = false;
-    gate.retry = null;
-    sess.set(c);
-    $('#code').value = '';
-    $('#loginErr').textContent = '';
-    if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); // 입구 단추에 초점이 남아 Enter·스페이스가 무엇을 누르지 않게
-    app = startApp(c, PRACTICE ? null : d.people); // 연습 모드는 받은 실제 명단을 쓰지 않음
-  }
-  function gateSubmit() {
-    if (gate.busy || app) return;
-    const c = $('#code').value;
-    $('#code').value = ''; // 입력 칸에 남기지 않음(통신 오류면 '다시 연결'이 메모리의 값으로 다시 보냄)
-    if (!c.trim()) return gateUi('idle', '관리자 비밀번호를 넣어 주세요.'); // 빈 칸·공백만이면 요청 없이('다시 연결'은 그대로)
-    check(c, false);
-  }
-  $('#code').addEventListener('keydown', (e) => { // 입구에서 Enter 는 비밀번호 제출로만(뽑기 진행 키는 입구를 통과하기 전에는 없음)
-    if (e.key !== 'Enter' || e.isComposing) return;
-    e.preventDefault();
-    if (!e.repeat) gateSubmit();
-  });
-  $('#loginBtn').addEventListener('click', gateSubmit);
-  $('#reconnectBtn').addEventListener('click', () => { if (gate.retry) check(gate.retry, gate.retryAuto); });
-  function gateInit() {
-    let note = null;
-    try { note = sessionStorage.getItem(GATE_NOTE_KEY); sessionStorage.removeItem(GATE_NOTE_KEY); } catch {}
-    const saved = sess.get();
-    if (saved) return check(saved, true); // 같은 탭에서 새로 고침: 묻지 않고 서버에 다시 확인
-    if (note === 'auth') return gateUi('wrong', '관리자 비밀번호가 바뀌었어요. 새 비밀번호를 넣어 주세요.');
-    gateUi('idle', '', note === 'lock' ? '화면을 잠갔어요. 다시 열려면 관리자 비밀번호를 넣어 주세요.' : '');
-  }
-  // 잠그기(또는 들어온 뒤 서버가 비밀번호를 거절함): 이 탭의 기억을 지우고, 화면에 남은 명단·결과 DOM 을 바로 없앤 뒤 페이지를 다시 불러 입구로.
-  // 다시 불러오므로 메모리에 있던 명단·연습 명단도 남지 않는다. reason: 'lock' | 'auth'
-  let locking = false;
-  function lockNow(reason) {
-    if (locking) return;
-    locking = true;
-    sess.clear();
-    try { sessionStorage.setItem(GATE_NOTE_KEY, reason === 'lock' ? 'lock' : 'auth'); } catch {}
-    const stop = (e) => { e.stopImmediatePropagation(); e.preventDefault(); }; // 다시 불러오는 동안 키·클릭이 사라진 화면을 건드리지 않게
-    for (const t of ['keydown', 'keyup', 'keypress', 'click', 'mousedown']) window.addEventListener(t, stop, true);
-    for (const el of [...$('#stage').children]) if (el.id !== 'loginView' && el.id !== 'error') el.remove();
-    $('#error').textContent = '';
-    document.title = '발표용 뽑기';
-    app = null;
-    $('#loginView').hidden = false;
-    // 인터넷이 끊겨 있으면 다시 불러오기가 브라우저 오류 화면이 될 수 있음(명단은 이미 지워서 안 보임) → 미리 안내
-    gateUi('locked', '', navigator.onLine === false ? '화면을 잠갔어요. 인터넷이 연결되면 새로 고쳐 주세요.' : '잠그는 중…');
-    location.reload();
-  }
+  let app = null; // startApp 이 돌려준 상태 요약 함수
   Object.defineProperty(window, '__draw', { // 시험용 상태 요약(읽기 전용)
     configurable: false,
     enumerable: false,
     get() {
       if (app) return app();
-      return Object.freeze({ version: 1, mode: PRACTICE ? 'practice' : 'live', view: 'login', phase: 'login', gate: gate.state, kind: null, unit: null,
-        busy: gate.busy, locked: gate.busy, dialog: null, guarded: false, error: null, calls: Object.freeze({ board_state: gate.checks }) });
+      return Object.freeze({ version: 1, mode: PRACTICE ? 'practice' : 'live', view: 'loading', phase: 'loading', kind: null, unit: null,
+        busy: false, locked: false, dialog: null, guarded: false, error: null, calls: Object.freeze({}) });
     },
   });
 
-  function startApp(code, first) { // code: 서버가 맞다고 한 관리자 비밀번호, first: 그때 받은 명단(연습 모드는 null)
-    // 화면 DOM 을 이제 만든다(그 전에는 draw.html 의 <template> 안에만 있음). 입구는 숨김
-    $('#stage').append($('#appTpl').content.cloneNode(true));
-    $('#loginView').hidden = true;
-
+  function startApp() {
     const UNITS = ['all', 'group', 'person'];
     const UNIT_LABEL = { all: '전체 한 번에', group: '한 팀씩', person: '한 명씩' };
     const FINALE_KEY = 'draw-finale'; // 전체 한 번에: 전체 결과를 띄운 탭이면(sessionStorage) 새로 고쳐도 전체 결과로 다시 엶
@@ -186,11 +82,11 @@ const DRAW_CONFIG = {
 
     // ── 상태 ──────────────────────────────────────────────
     const S = {
-      view: '',            // 보이는 화면: loading · menu · intro · play · finale (입구는 startApp 전 — window.__draw.view 'login')
+      view: '',            // 보이는 화면: loading · menu · intro · play · finale
       phase: 'loading',    // 진행 단계(window.__draw.phase): loading · menu · intro · ready · spinning · named · reveal · saving · landing · bulk · assigning(방 정하는 중) · error · finale
       kind: null,          // 'team' | 'room'(방은 결과판만)
       unit: UNITS.includes(params.get('unit')) ? params.get('unit') : UNITS.includes(C.unit) ? C.unit : 'all', // 'all' | 'group' | 'person'
-      people: [],          // board_state 의 명단(연습 모드는 견본 명단의 복사본)
+      people: [],          // open_draw_people 의 명단(연습 모드는 견본 명단의 복사본)
       shown: new Set(),    // 화면 결과판에 나온 사람 id
       order: [],           // 결과판에 나온 순서
       fresh: new Set(),    // 방금 공개된 사람 id(결과판에서 강조)
@@ -228,12 +124,12 @@ const DRAW_CONFIG = {
     const unlock = () => { S.busy = false; updateControls(); };
 
     // ── DB 호출(실제) ──────────────────────────────────────
-    // code: 입구에서 서버가 맞다고 한 관리자 비밀번호(startApp 인자). 연습 모드는 쓰지 않음
-    const calls = { board_state: 0, pick: 0, pick_room: 0, admin_reset: 0, admin_clear: 0, admin_shuffle: 0 }; // 시험용: 보낸 요청 수
+    // 비밀번호를 받는 함수는 clear 하나뿐(누를 때 물은 값을 그대로 넘김, 기억하지 않음). 연습 모드는 DB 를 안 부름
+    const calls = { open_draw_people: 0, pick: 0, pick_room: 0, admin_reset: 0, admin_clear: 0, open_room_fill: 0 }; // 시험용: 보낸 요청 수
     const live = {
       async state() {
-        calls.board_state++;
-        const d = await rpc('board_state', { p_code: code }); // 성공 = 관리자 비밀번호가 맞음
+        calls.open_draw_people++;
+        const d = await rpc('open_draw_people', {}); // 비밀번호 없이 읽는 공개 함수(화면이 쓰는 칸만 옴)
         if (!d || !Array.isArray(d.people)) throw new Error('명단을 제대로 받지 못했어요. 다시 해 주세요.');
         return d.people;
       },
@@ -246,25 +142,25 @@ const DRAW_CONFIG = {
         return v;
       },
       // 모두 비우기: 팀은 admin_reset(전원) — 팀·뽑은 시각만 지우고 조식은 그대로. 방은 admin_clear('room')
-      async clear(kind) {
+      async clear(kind, code) {
         if (kind === 'team') { calls.admin_reset++; await rpc('admin_reset', { p_code: code, p_id: null }); }
         else { calls.admin_clear++; await rpc('admin_clear', { p_code: code, p_what: 'room' }); }
       },
       // 방 없는 사람 전원을 한 번에 정함(이미 정해진 방은 그대로)
       async assignRooms() {
-        calls.admin_shuffle++;
+        calls.open_room_fill++;
         try {
-          await rpc('admin_shuffle', { p_code: code, p_what: 'room', p_mode: 'fill' }, { retry: 2 }); // 채우기만 하므로 다시 보내도 같음
+          await rpc('open_room_fill', {}, { retry: 2 }); // 채우기만 하므로 다시 보내도 같음
         } catch (e) {
           if (e.code !== 'PGRST202') throw e;
-          // DB 가 예전 판이라 admin_shuffle 이 없음: 방 없는 사람을 무작위 순서로 한 명씩 pick_room (참가자 화면과 같은 DB 규칙)
+          // DB 가 예전 판이라 open_room_fill 이 없음: 방 없는 사람을 무작위 순서로 한 명씩 pick_room (참가자 화면과 같은 DB 규칙)
           for (const p of shuffle(S.people.filter((x) => x.gender && !x.room))) await live.pick('room', p);
         }
       },
     };
 
     // ── 연습 모드 ─────────────────────────────────────────
-    // 입구를 통과한 뒤에는 DB 를 전혀 부르지 않는다(읽기도 쓰기도. 입구 확인 때 받은 실제 명단도 버림). 누가 봐도 견본인 명단을 이 화면 메모리에만 두고, 새로고침하면 처음으로 돌아간다.
+    // DB 를 전혀 부르지 않는다(읽기도 쓰기도). 누가 봐도 견본인 명단을 이 화면 메모리에만 두고, 새로고침하면 처음으로 돌아간다.
     // ⚠️ 아래 배정은 리허설용 흉내일 뿐 실제 규칙이 아니다. 팀은 '지금 인원이 가장 적은 팀 중 아무 데나',
     //    방은 같은 모양(남녀 따로·인원 고르게·나머지 무작위)으로 한 번에 채운다.
     //    (실제 규칙은 DB 함수 pick·admin_shuffle 에만 있다. 이 화면은 실제로는 규칙을 계산하지 않는다).
@@ -311,7 +207,7 @@ const DRAW_CONFIG = {
       },
     };
     const api = PRACTICE ? practice : live;
-    const isAuthErr = (e) => !PRACTICE && /비밀번호/.test(String(e && e.message));
+    const isAuthErr = (e) => !PRACTICE && /비밀번호/.test(String(e && e.message)); // 비우기에서 물은 비밀번호를 서버가 거절함
 
     // ── 한 팀씩: 어디까지 공개했는지 ────────────────
     // 결과는 DB 에 있고, '몇 번째 팀까지 화면에 공개했는지'만 이 기기에 둔다(연습 모드는 이 화면 메모리에만).
@@ -535,7 +431,6 @@ const DRAW_CONFIG = {
       all.hidden = allMode || !(S.phase === 'ready' || S.phase === 'named') || !(S.queue.length || unrevealed); // 전체 한 번에는 한 번 누르면 다 되므로 없음
       all.textContent = S.queue.length ? `남은 ${S.queue.length}명 모두 공개` : `남은 ${w} 모두 공개`;
       $('#homeBtn').disabled = S.busy;
-      $('#lockBtn').disabled = S.busy || !!S.dialog || loadingNow(); // 저장·룰렛 중, 불러오는 중에는 잠그지 못함(불러오다 멈춘 안내 상자가 떠 있으면 잠글 수 있음)
       // 진행 숫자: 공개한 사람 / 뽑을 수 있는 사람
       if (S.kind && S.view === 'play') {
         if (!allMode) $('#progress').innerHTML = `공개 <b>${shownEligible().length}</b> / ${eligiblePeople().length}명`;
@@ -1007,7 +902,6 @@ const DRAW_CONFIG = {
       S.error = (e && e.message) || '잠시 문제가 생겼어요.';
       S.retry = ctx.retry;
       S.afterSkip = ctx.afterSkip;
-      if (isAuthErr(e)) { unlock(); lockNow('auth'); return; } // 그사이 비밀번호가 바뀜 → 입구로
       setReveal('error');
       $('#errMsg').textContent = S.error;
       setMsg(S.current ? `${who(S.current)} 님 차례에서 멈췄어요. 다시 시도하면 같은 사람으로 이어서 해요(이미 정해졌으면 그 결과가 그대로 나와요).` : '');
@@ -1076,7 +970,6 @@ const DRAW_CONFIG = {
       show('loading');
       showError('');
       try { await loadPeople(); } catch (e) {
-        if (isAuthErr(e)) return lockNow('auth');
         showError(e.message);
         return showMenu();
       }
@@ -1102,7 +995,6 @@ const DRAW_CONFIG = {
         await loadPeople();
       } catch (e) {
         unlock();
-        if (isAuthErr(e)) return lockNow('auth');
         showError(e.message);
         try { await loadPeople(); } catch {} // 답을 못 받았어도 서버에서는 끝났을 수 있으니 지금 상태로 다시 그림
         return renderIntro();
@@ -1194,18 +1086,18 @@ const DRAW_CONFIG = {
         body: `${body}${PRACTICE ? '<br>(연습: 견본 명단만 비워요)' : '<br>되돌릴 수 없어요.'}`,
         ok: k === 'room' ? '네, 모두 비우고 다시 정하기' : '네, 모두 비우고 처음부터',
         danger: true,
+        password: !PRACTICE, // 지우기 전에 관리자 비밀번호를 그 자리에서 물음(연습 모드는 DB 를 안 부르므로 안 물음)
       });
       if (!yes) return;
       lock();
       setPhase('loading');
       show('loading');
       try {
-        await api.clear(k);
+        await api.clear(k, yes);
         await loadPeople();
       } catch (e) {
         unlock();
-        if (isAuthErr(e)) return lockNow('auth');
-        showError(e.message);
+        showError(isAuthErr(e) ? '비밀번호가 맞지 않아요. 아무것도 지우지 않았어요.' : e.message);
         try { await loadPeople(); } catch {}
         return renderIntro();
       }
@@ -1345,7 +1237,6 @@ const DRAW_CONFIG = {
       setPhase('loading');
       show('loading');
       try { await loadPeople(); } catch (e) {
-        if (isAuthErr(e)) return lockNow('auth');
         showError(e.message);
       }
       showMenu(guardMs);
@@ -1368,15 +1259,19 @@ const DRAW_CONFIG = {
     }
     setupUnitLine();
 
-    // ── 들어온 뒤 첫 화면 · 잠그기 ────────────────────────
-    // 입구를 막 통과했을 때: 입구에서 받은 명단으로 첫 화면(연습 모드는 견본 명단). 전체 결과를 띄운 채 새로 고친 탭이면 전체 결과로 다시
-    function enter(first) {
+    // ── 열었을 때 첫 화면 ────────────────────────
+    // 명단을 읽어 첫 화면(연습 모드는 견본 명단). 전체 결과를 띄운 채 새로 고친 탭이면 전체 결과로 다시
+    async function enter() {
       const guard = Math.max(C.screenGuardMs.menu || 0, C.screenGuardMs.gate || 0);
-      if (PRACTICE || !first) return go(() => showMenuFresh(guard));
-      S.people = first;
-      const back = finaleMarked();
-      if (back) return reopenFinale(back);
-      showMenu(guard);
+      if (PRACTICE) return go(() => showMenuFresh(guard));
+      return go(async () => {
+        setPhase('loading');
+        show('loading');
+        try { await loadPeople(); } catch (e) { showError(e.message); return showMenu(guard); } // 못 읽으면 빈 명단으로 첫 화면(오류 안내가 위에 뜸)
+        const back = finaleMarked();
+        if (back) return reopenFinale(back);
+        showMenu(guard);
+      });
     }
     // 전체 결과를 띄운 채 새로 고쳤으면 전체 결과로 다시(결과는 DB 에 있어 그대로). 꽃가루·소리 없이
     function reopenFinale(kind) {
@@ -1395,18 +1290,6 @@ const DRAW_CONFIG = {
       $('#loadingMsg').textContent = '불러오는 중…';
       go(() => showMenuFresh());
     });
-    // 잠그기: 저장·룰렛 중(busy), 불러오는 중, 확인 상자가 열려 있을 때, 화면이 막 바뀐 직후(screenGuardMs)에는 안 눌림. 한 번 더 물어봄
-    function loadingNow() { return S.view === 'loading' && $('#stuck').hidden; }
-    async function askLock() {
-      if (S.busy || S.dialog || loadingNow() || screenGuarded()) return;
-      const yes = await ask('lock', {
-        title: '화면을 잠글까요?',
-        body: '이 탭에 기억한 관리자 비밀번호를 지우고 비밀번호 입력 화면으로 돌아가요. 다시 열려면 비밀번호를 넣어야 해요.<br>뽑은 결과는 그대로예요.',
-        ok: '잠그기',
-      });
-      if (yes && !S.busy) lockNow('lock');
-    }
-
     // ── 확인 상자(화면 안) ────────────────────────────────
     let dlgDone = null;
     let dlgOpenAt = 0;
@@ -1425,10 +1308,13 @@ const DRAW_CONFIG = {
       $('#dlgBody').innerHTML = o.body;
       $('#dlgOk').textContent = o.ok;
       $('#dlgOk').className = `btn ${o.danger ? 'danger' : 'primary'}`;
+      $('#dlgPw').hidden = !o.password; // 비밀번호를 묻는 상자: 입력 칸(form 이 아니라 브라우저가 '비밀번호 저장' 을 안 띄움)
+      $('#dlgPw').value = '';
+      $('#dlgErr').textContent = '';
       $('#dlg').hidden = false;
       updateControls();
       dlgOpenAt = performance.now();
-      $('#dlgCancel').focus(); // 초점은 늘 '취소'. 확정은 확인 단추로 초점을 옮겨 누르거나 마우스로만
+      if (o.password) $('#dlgPw').focus(); else $('#dlgCancel').focus(); // 초점은 늘 '취소'(비밀번호 상자만 입력 칸). 확정은 확인 단추로 초점을 옮겨 누르거나 마우스로만
       return new Promise((res) => { dlgDone = res; });
     }
     function closeDialog(yes) {
@@ -1440,10 +1326,24 @@ const DRAW_CONFIG = {
       if (mb) mb.focus(); else if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
       const r = dlgDone;
       dlgDone = null;
-      if (r) r(!!yes);
+      const pw = $('#dlgPw').hidden ? true : $('#dlgPw').value; // 비밀번호 상자는 넣은 값(기억하지 않음), 그 밖은 true
+      $('#dlgPw').value = '';
+      $('#dlgPw').hidden = true;
+      if (r) r(yes ? pw : false);
     }
+    const dlgOk = () => {
+      if (!$('#dlgPw').hidden && !$('#dlgPw').value.trim()) { $('#dlgErr').textContent = '비밀번호를 넣어 주세요.'; $('#dlgPw').focus(); return; }
+      closeDialog(true);
+    };
     // 키보드로 눌린 클릭(detail 0)이 열린 직후면 무시(마우스 클릭은 그대로)
-    $('#dlgOk').addEventListener('click', (e) => { if (e.detail === 0 && dlgGuarded()) return; closeDialog(true); });
+    $('#dlgOk').addEventListener('click', (e) => { if (e.detail === 0 && dlgGuarded()) return; dlgOk(); });
+    $('#dlgPw').addEventListener('input', () => { $('#dlgErr').textContent = ''; });
+    $('#dlgPw').addEventListener('keydown', (e) => { // 비밀번호 칸: Enter = 확인, Esc = 취소(다른 키는 화면 단축키로 안 새게 여기서 끝)
+      e.stopPropagation();
+      if (e.isComposing) return;
+      if (e.key === 'Escape') { e.preventDefault(); if (!e.repeat) closeDialog(false); }
+      else if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat && !dlgGuarded()) dlgOk(); } // 열린 직후(DLG_GUARD_MS)의 Enter 는 확정으로 이어지지 않게
+    });
     $('#dlgCancel').addEventListener('click', (e) => { if (e.detail === 0 && dlgGuarded()) return; closeDialog(false); });
     // 스페이스는 키를 뗄 때 단추가 눌리므로 떼는 것도 막음
     document.addEventListener('keyup', (e) => { if (S.dialog && (e.key === ' ' || e.key === 'Enter') && dlgGuarded()) e.preventDefault(); }, true);
@@ -1454,10 +1354,12 @@ const DRAW_CONFIG = {
       if (b && b.closest(`#${S.view}View`)) e.preventDefault();
     }, true);
     $('#dlg').addEventListener('click', (e) => { if (e.target === $('#dlg')) closeDialog(false); });
-    $('#dlg').addEventListener('keydown', (e) => { // Tab 은 취소 ↔ 확인 사이만 오감
+    $('#dlg').addEventListener('keydown', (e) => { // Tab 은 (비밀번호 칸 →) 취소 → 확인 사이만 오감
       if (e.key !== 'Tab') return;
       e.preventDefault();
-      (document.activeElement === $('#dlgOk') ? $('#dlgCancel') : $('#dlgOk')).focus();
+      const ring = [...($('#dlgPw').hidden ? [] : [$('#dlgPw')]), $('#dlgCancel'), $('#dlgOk')];
+      const i = ring.indexOf(document.activeElement);
+      ring[(i + (e.shiftKey ? ring.length - 1 : 1)) % ring.length].focus();
     });
 
     async function askAll() {
@@ -1480,7 +1382,6 @@ const DRAW_CONFIG = {
     $('#soundBtn').addEventListener('click', blurAfter(() => toggleSound()));
     $('#fsBtn').addEventListener('click', blurAfter(() => toggleFs()));
     $('#homeBtn').addEventListener('click', blurAfter(() => { if (!S.busy && !S.dialog) go(() => showMenuFresh()); }));
-    $('#lockBtn').addEventListener('click', blurAfter(() => go(askLock)));
 
     function toggleSound() { sound.set(!sound.on); updateControls(); if (sound.on) sound.land(); }
     function toggleFs() {
@@ -1506,7 +1407,7 @@ const DRAW_CONFIG = {
       if (e.code === 'KeyF') { e.preventDefault(); toggleFs(); return; } // 한글 입력 상태(ㄹ)에서도 되게 e.code 로
       if (e.code === 'KeyM') { toggleSound(); return; }
       if (S.view === 'menu' && (e.code === 'Digit1' || e.code === 'Digit2')) {
-        if (screenGuarded()) return; // 첫 화면이 막 열린 직후(입구 통과 직후 screenGuardMs.gate 포함)의 숫자 키는 무시
+        if (screenGuarded()) return; // 첫 화면이 막 열린 직후(열린 직후 screenGuardMs.gate 포함)의 숫자 키는 무시
         go(() => openKind(e.code === 'Digit1' ? 'team' : 'room'));
         return;
       }
@@ -1573,7 +1474,7 @@ const DRAW_CONFIG = {
       }
     }
 
-    // ── 시작(입구를 통과한 뒤) ────────────────────────────
+    // ── 시작 ────────────────────────────
     if (PRACTICE) {
       $('#practiceBadge').hidden = false;
       $('#watermark').hidden = false;
@@ -1581,13 +1482,13 @@ const DRAW_CONFIG = {
       $('#toLive').hidden = false;
       $('#toBoard').hidden = true;
     }
-    enter(first); // 연습 모드는 견본 명단(메모리)
-    return () => {
+    enter(); // 연습 모드는 견본 명단(메모리)
+    app = () => {
       try { return summary(); } catch (e) { // 상태가 망가져도 시험이 읽다가 멈추지 않게
         return Object.freeze({ version: 1, mode: PRACTICE ? 'practice' : 'live', view: S.view, phase: S.phase, kind: S.kind, busy: S.busy, locked: S.busy || !!S.dialog, dialog: S.dialog, error: String(e && e.message) });
       }
     };
   }
 
-  gateInit();
+  startApp();
 })();

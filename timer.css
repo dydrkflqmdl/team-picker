@@ -26,20 +26,6 @@ body.timerpage {
 .timerpage input { border-color: var(--line); background: rgb(0 0 0 / .3); color: var(--text); font-size: 18px; }
 .timerpage input::placeholder { color: var(--muted); }
 
-/* 입구 */
-.view.center { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; min-height: 100dvh; padding: 24px 16px; text-align: center; }
-.dim { color: var(--muted); }
-.panel { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 420px; padding: 24px 20px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); text-align: left; }
-.panel h2 { margin: 0; font-size: 22px; }
-.panel p { margin: 0; font-size: 14px; }
-.panel input { display: block; width: 100%; margin: 0; padding: 12px; min-height: 48px; border-radius: 10px; font-size: 18px; box-sizing: border-box; }
-.panel input:disabled { opacity: .6; }
-.panel .err { color: var(--danger); font-size: 14px; }
-.panel .err:empty { display: none; }
-.panel .err[data-kind="offline"], .panel .err[data-kind="server"] { color: var(--gold); }
-.panel .info { color: var(--muted); }
-.gate-acts { display: flex; flex-wrap: wrap; gap: 8px; }
-.gate-acts .btn { flex: 1 1 auto; }
 .stage > .error:not(:empty) { position: fixed; z-index: 30; top: 8px; left: 8px; right: 8px; max-width: 520px; margin: 0 auto; padding: 10px 14px; border-radius: 10px; background: #3b0d14; color: #fecaca; text-align: center; }
 
 /* 본 화면 */

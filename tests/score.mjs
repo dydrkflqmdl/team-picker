@@ -1,23 +1,23 @@
 // 발표용 점수판(score.html) 통합 시험.  실행: cd tests && node run.mjs score [시나리오 번호 ...]   (예: node run.mjs score 1 6)   npm run test:score  도 같음.
-//   1 입구(비밀번호 전 DOM·요청 없음, 틀림/통신 오류/서버 오류 구분, 저장된 관리자 비밀번호 무시, 같은 탭 새로 고침·새 탭, 잠그기)
-//   2 점수 주기·빼기와 DB 값(네 팀·직접 입력·한도) + 서버 함수 score_add 의 합산·오류·권한·다시 적용해도 점수 유지
+//   1 비밀번호 없이 열림(입구·잠그기 없음, 비밀번호 기억 없음, 공개 함수 open_score_state·open_team_people·open_score_add 만 p_code 없이 부름·관리자 함수 요청 0건, 연습 모드·새 탭도 같음)
+//   2 점수 주기·빼기와 DB 값(네 팀·직접 입력·한도) + 서버 함수 open_score_add 의 합산·오류·권한·다시 적용해도 점수 유지
 //   3 연달아 주기(연타·Enter 두 번·연출 중 같은 팀·다른 팀 바로 이어서·마지막 값으로 정확히 멈춤·연출 길이) + 세어 올라가기/내려가기(사이 값·한 방향·마지막 걸음·안 바뀌는 자리는 가만히·자릿수 변화·음수·세는 도중 이어서)
 //   4 새로 고침 뒤 유지(연출 중·저장 중 포함)   5 두 브라우저(다른 쪽 점수 5초 안 반영·동시에 줘도 합산·연출 중 폴링이 안 덮음)
 //   6 저장 실패(서버 거절·응답 끊김·서버엔 반영된 채 응답만 끊김)
 //   6.1 응답이 끊긴 요청이 늦게 서버에 도착해도 같은 점수를 다시 누르면 한 번만(요청 번호 p_req, (팀, 점수)마다 따로 기억 — 그 사이 다른 점수를 줘도 남음)   6.2 요청을 23초 붙잡았다가 보냄(20초 시간 초과 뒤 도착)
-//   6.3 DB 직접: score_add 요청 번호(동시·한도 실패·형식·24시간 정리·초기화로 안 지움·다시 적용)   6.4 +N 표시·소리·방향은 준 점수 기준   6.5 직접 입력 부호(빼기는 늘 −)·입력 칸 길이
-//   7 연습 모드   8 관리자 페이지 초기화가 점수판에 반영
+//   6.3 DB 직접: open_score_add 요청 번호(동시·한도 실패·형식·24시간 정리·초기화로 안 지움·다시 적용)   6.4 +N 표시·소리·방향은 준 점수 기준   6.5 직접 입력 부호(빼기는 늘 −)·입력 칸 길이
+//   7 연습 모드(비밀번호 없이 열리고 DB 요청 0건)   8 관리자 페이지 초기화가 점수판에 반영
 //   9 움직임 줄이기   10 1920×1080·1280×720 화면 안에 네 팀·네 점수(처음·도는 중·큰 점수·오류 상자·긴 이름·이름 숨김)
 //   11 소리 요청 관측(window.__scoreAudio)   12 키보드·되돌리기·팀 안 고르고 주기   13 이름 표시(팀별·숨김·이스케이프·새로 받기)
 // 운영 DB 에는 닿지 않는다: 모든 context 에 guardNetwork 를 걸고, 시나리오 끝마다 막힌 외부 요청이 0건인지 확인한다.
-// 견본 명단(seed.mjs)과 시험용 관리자 비밀번호만 쓴다. 시험이 흔들리지 않게 고정 대기 대신 waitForFunction(window.__score.phase 등)을 쓴다.
+// 견본 명단(seed.mjs)만 쓴다(시험용 관리자 비밀번호는 관리자 함수 거절 확인과 '저장된 비밀번호를 안 읽는지' 확인에만). 시험이 흔들리지 않게 고정 대기 대신 waitForFunction(window.__score.phase 등)을 쓴다.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ADMIN_CODE, connect, ROOT, PORT, DB } from './db.mjs';
 import { resetRoster } from './seed.mjs';
 import { startServer } from './server.mjs';
-import { enterGate as gate, launchBrowser, scenarioRunner, sleep, tid, waitFn } from './helpers.mjs';
+import { launchBrowser, scenarioRunner, sleep, tid, waitFn } from './helpers.mjs';
 
 const TEAMS = ['red', 'blue', 'yellow', 'green'];
 const KO = { red: '빨강', blue: '파랑', yellow: '노랑', green: '초록' };
@@ -46,8 +46,8 @@ export async function scoreTests(only = []) {
     const t = await r.text();
     return { status: r.status, body: t ? JSON.parse(t) : null };
   };
-  const addDirect = (team, delta, code = ADMIN_CODE) => direct('score_add', { p_code: code, p_team: team, p_delta: delta });
-  const addReq = (team, delta, req) => direct('score_add', { p_code: ADMIN_CODE, p_team: team, p_delta: delta, p_req: req });
+  const addDirect = (team, delta) => direct('open_score_add', { p_team: team, p_delta: delta });
+  const addReq = (team, delta, req) => direct('open_score_add', { p_team: team, p_delta: delta, p_req: req });
   const reapplySql = () => { // supabase.sql 을 (시험용 비밀번호로) 그대로 다시 적용
     let sql = readFileSync(join(ROOT, 'supabase.sql'), 'utf8');
     sql = sql.replace("values ('admin_code', '여기를-바꾸세요')", `values ('admin_code', '${ADMIN_CODE}')`);
@@ -76,12 +76,9 @@ export async function scoreTests(only = []) {
   }
   const sc = (page) => page.evaluate(() => JSON.parse(JSON.stringify(window.__score)));
   const wait = (page, fn, arg, timeout = 30000) => waitFn(page, fn, arg, timeout);
-  const gateIdle = (page) => wait(page, () => { const d = window.__score; return d && d.view === 'login' && !d.busy && d.gate !== 'checking'; });
   const waitBoard = (page, t) => wait(page, () => { const d = window.__score; return d && d.view === 'board' && d.ready; }, null, t);
-  const enterGate = (page, pw = ADMIN_CODE) => gate(page, { global: '__score', code: page.locator('#code'), err: page.locator('#loginErr'), pw }); // 입구: 직접 넣었으면 true
   async function login(page, q = '') {
-    await page.goto(`${server.url}/score.html${q}`);
-    await enterGate(page);
+    await page.goto(`${server.url}/score.html${q}`); // 비밀번호 입구 없이 바로 열림
     await waitBoard(page);
     return page;
   }
@@ -92,14 +89,14 @@ export async function scoreTests(only = []) {
   const textOf = (page, t) => page.locator(`#score-${t}`).evaluate((e) => e.textContent.replace(/\s+/g, ''));
   /** 점수를 주고(고른 팀 + 단추 또는 직접 입력) 서버 답이 올 때까지 기다림. 연출 끝까지는 안 기다림 */
   async function give(page, team, delta, { wait: w = true } = {}) {
-    const n0 = (await sc(page)).calls.score_add; // 이 화면(새로 고침 뒤 0부터)이 보낸 score_add 수
+    const n0 = (await sc(page)).calls.open_score_add; // 이 화면(새로 고침 뒤 0부터)이 보낸 score_add 수
     await pick(page, team);
     if (QUICK[delta]) await page.locator(QUICK[delta]).click();
     else {
       await page.locator('#customAmt').fill(String(Math.abs(delta)));
       await page.locator(delta > 0 ? '#addBtn' : '#subBtn').click();
     }
-    if (w) { await wait(page, (n) => (window.__score.mode === 'practice' || window.__score.calls.score_add >= n) && !window.__score.busy, n0 + 1); }
+    if (w) { await wait(page, (n) => (window.__score.mode === 'practice' || window.__score.calls.open_score_add >= n) && !window.__score.busy, n0 + 1); }
   }
   /** 화면·서버·DB 가 모두 같은 값인지: 점수 숫자(텍스트·data-value·aria-label), __score.shown/server */
   async function consistent(page, s, label, expect) {
@@ -116,24 +113,24 @@ export async function scoreTests(only = []) {
   }
   const clean = () => db.query('update team_scores set score = 0, updated_at = now()');
   /** 오류·저장 실패를 흉내 */
-  const rejectAdd = (page, message = '시험용 저장 실패', status = 400) => page.route(/\/rpc\/score_add$/, (r) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ message, code: 'P0001', details: null, hint: null }) }));
-  const slowAdd = (page, ms) => page.route(/\/rpc\/score_add$/, async (r) => { await sleep(ms); r.fallback(); });
-  const dropAdd = (page) => page.route(/\/rpc\/score_add$/, (r) => r.abort('failed')); // 서버에 닿지 않음
-  const slowReply = (page, ms) => page.route(/\/rpc\/score_add$/, async (r) => { // 서버는 바로 반영하고 응답만 늦게 돌려줌(저장 중 새로 고침 시험)
-    const resp = await fetch(`${server.url}/rest/v1/rpc/score_add`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: r.request().postData() });
+  const rejectAdd = (page, message = '시험용 저장 실패', status = 400) => page.route(/\/rpc\/open_score_add$/, (r) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ message, code: 'P0001', details: null, hint: null }) }));
+  const slowAdd = (page, ms) => page.route(/\/rpc\/open_score_add$/, async (r) => { await sleep(ms); r.fallback(); });
+  const dropAdd = (page) => page.route(/\/rpc\/open_score_add$/, (r) => r.abort('failed')); // 서버에 닿지 않음
+  const slowReply = (page, ms) => page.route(/\/rpc\/open_score_add$/, async (r) => { // 서버는 바로 반영하고 응답만 늦게 돌려줌(저장 중 새로 고침 시험)
+    const resp = await fetch(`${server.url}/rest/v1/rpc/open_score_add`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: r.request().postData() });
     const body = await resp.text();
     await sleep(ms);
     await r.fulfill({ status: resp.status, contentType: 'application/json', body }).catch(() => {});
   });
   // 브라우저 쪽 요청은 끊고(응답 못 받음), 같은 요청을 서버에는 ms 뒤에 보냄(늦게 도착한 요청). 보낸 본문들을 late 에 쌓음
-  const lateArrival = (page, ms, late = []) => page.route(/\/rpc\/score_add$/, async (r) => {
+  const lateArrival = (page, ms, late = []) => page.route(/\/rpc\/open_score_add$/, async (r) => {
     const body = r.request().postData();
     late.push(JSON.parse(body));
-    setTimeout(() => { fetch(`${server.url}/rest/v1/rpc/score_add`, { method: 'POST', headers: { 'content-type': 'application/json' }, body }).catch(() => {}); }, ms);
+    setTimeout(() => { fetch(`${server.url}/rest/v1/rpc/open_score_add`, { method: 'POST', headers: { 'content-type': 'application/json' }, body }).catch(() => {}); }, ms);
     return r.abort('failed');
   });
-  const lostReply = (page) => page.route(/\/rpc\/score_add$/, async (r) => { // 서버는 반영하지만 응답이 끊김
-    await fetch(`${server.url}/rest/v1/rpc/score_add`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: r.request().postData() });
+  const lostReply = (page) => page.route(/\/rpc\/open_score_add$/, async (r) => { // 서버는 반영하지만 응답이 끊김
+    await fetch(`${server.url}/rest/v1/rpc/open_score_add`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: r.request().postData() });
     return r.abort('failed');
   });
   // 연출이 도는 시간 기록: animating 이 처음 true 가 된 때 ~ false 가 된 때(ms)
@@ -257,101 +254,59 @@ export async function scoreTests(only = []) {
   };
 
   // ════════════════════════════════════════════════════════════════
-  await scenario(1, '입구: 비밀번호 전 DOM·요청 없음, 틀림/통신 오류/서버 오류 구분, 저장된 비밀번호 무시, 새로 고침·새 탭, 잠그기', async (s) => {
-    await db.query('update team_scores set score = 0');
-    resetCalls();
-    const { ctx, page } = await newCtx({ code: true }); // 관리자 페이지에 들어간 적 있는 기기(맞는 비밀번호가 localStorage 에)
-    for (const q of ['', '?practice=1']) {
-      await page.goto(`${server.url}/score.html${q}`);
-      await gateIdle(page); await sleep(250);
-      const lab = q || '일반';
-      const dom = await page.evaluate(() => ({ app: document.querySelectorAll('.team, #teams, #controls, [id^="score-"], [id^="names-"], #addBtn, #customAmt').length, stage: [...document.getElementById('stage').children].map((e) => e.id || e.tagName).sort(), view: document.getElementById('stage').dataset.view, title: document.title, nums: /\d{2,}/.test(document.body.innerText) }));
-      s.eq(dom.app, 0, `[${lab}] 비밀번호 전: 점수판·조작부·이름 DOM 없음(저장된 관리자 비밀번호가 있어도)`);
-      s.eq([dom.view, dom.stage, dom.title], ['login', ['error', 'loginView'], '팀 점수판'], `[${lab}] 입구 화면(무대 안에는 입구뿐 · 탭 제목에 연습 표시 없음)`);
-      s.ok(!dom.nums, `[${lab}] 입구 글에 점수 같은 숫자가 없음`);
-      s.eq(server.calls.length, 0, `[${lab}] 비밀번호를 넣기 전에는 서버 요청 0건(점수 요청 없음)`);
-      s.eq((await sc(page)).calls, { board_state: 0, score_state: 0, score_add: 0 }, `[${lab}] __score.calls 도 0`);
+  await scenario(1, '비밀번호 없이 열림: 입구·잠그기 없음, 비밀번호 기억 없음, 공개 함수만 부름(p_code 없음·관리자 함수 없음), 연습 모드도 같음', async (s) => {
+    await setScores({ red: 11, blue: 22, yellow: 33, green: 44 }); await resetRoster(db, { picked: true });
+    const teamed = Number((await db.query('select count(*) from people where team is not null')).rows[0].count);
+    const ADMIN_FNS = ['board_state', 'score_state', 'score_add', 'admin_clear', 'admin_reset', 'admin_reset_all'];
+    for (const withCode of [true, false]) { // 관리자 페이지에 들어간 적 있는 기기(맞는 비밀번호가 localStorage 에) / 처음 쓰는 기기
+      const who = withCode ? '관리자 페이지 비밀번호가 저장된 기기' : '처음 쓰는 기기';
+      const { page } = await newCtx({ code: withCode });
+      for (const q of ['', '?practice=1']) {
+        const lab = `${who}${q ? ' · 연습' : ''}`;
+        resetCalls(); page.rpcs.length = 0;
+        await page.goto(`${server.url}/score.html${q}`);
+        await waitBoard(page);
+        const dom = await page.evaluate(() => ({
+          gate: document.querySelectorAll('#loginView, #code, #loginBtn, #reconnectBtn, #lockBtn, #dlg, .gate').length,
+          app: document.querySelectorAll('#teams .team, #controls').length, view: document.getElementById('stage').dataset.view, title: document.title,
+          text: document.body.innerText, stored: JSON.stringify([Object.entries(sessionStorage), Object.entries(localStorage).filter(([k]) => k !== 'team-picker-admin'), document.cookie]),
+          gateKeys: [sessionStorage.getItem('score-gate'), sessionStorage.getItem('score-gate-note'), localStorage.getItem('score-gate')],
+        }));
+        s.eq([dom.gate, dom.app, dom.view], [0, 5, 'board'], `[${lab}] 열자마자 점수판(네 팀 칸 + 조작부)이 보이고 입구·"잠그기"·확인 상자는 없음`);
+        s.ok(!/잠그기|비밀번호/.test(dom.text), `[${lab}] 화면 글에 "잠그기"·"비밀번호" 안내가 없음`);
+        s.eq(dom.gateKeys, [null, null, null], `[${lab}] sessionStorage·localStorage 에 score-gate 기억이 없음`);
+        s.ok(!dom.stored.includes(ADMIN_CODE), `[${lab}] 새로 적은 저장소(sessionStorage·쿠키)에 비밀번호 값이 없음`);
+        if (q) {
+          await sleep(1500);
+          s.eq([server.calls.length, page.rpcs.length], [0, 0], `[${lab}] 연습 모드는 DB 요청 0건`);
+        } else {
+          await wait(page, () => window.__score.people > 0 && window.__score.ready);
+          const st = await sc(page);
+          s.eq([st.shown, st.people], [{ red: 11, blue: 22, yellow: 33, green: 44 }, teamed], `[${lab}] 점수·명단(팀이 정해진 ${teamed}명)이 비밀번호 없이 받아와짐`);
+          s.eq([...new Set(server.calls.map((c) => c.fn))].sort(), ['open_score_state', 'open_team_people'], `[${lab}] 부른 DB 함수는 open_score_state·open_team_people 뿐`);
+          s.ok(server.calls.every((c) => c.status === 200 && !('p_code' in c.args)), `[${lab}] 모든 요청에 p_code 가 없음(${server.calls.length}건)`);
+          s.eq(server.calls.filter((c) => ADMIN_FNS.includes(c.fn)).length, 0, `[${lab}] board_state·score_state·score_add 같은 관리자 함수를 안 부름`);
+        }
+      }
+      if (withCode) s.eq(await page.evaluate(() => JSON.parse(localStorage.getItem('team-picker-admin'))), ADMIN_CODE, 'localStorage 의 관리자 페이지 비밀번호는 그대로(안 쓰고 안 지움)');
     }
-    s.eq(await page.evaluate(() => JSON.parse(localStorage.getItem('team-picker-admin'))), ADMIN_CODE, 'localStorage 의 관리자 페이지 비밀번호는 그대로(안 쓰고 안 지움)');
-    // 틀린 비밀번호
-    await page.goto(`${server.url}/score.html`); await gateIdle(page);
-    await page.locator('#code').fill('틀린-비밀번호-1'); await page.locator('#code').press('Enter'); await gateIdle(page);
-    const wrong = await page.evaluate(() => ({ kind: document.getElementById('loginErr').dataset.kind, text: document.getElementById('loginErr').textContent, color: getComputedStyle(document.getElementById('loginErr')).color, recon: !document.getElementById('reconnectBtn').hidden, gate: sessionStorage.getItem('score-gate') }));
-    s.eq([wrong.kind, wrong.recon, wrong.gate], ['wrong', false, null], '틀린 비밀번호: data-kind=wrong · 다시 연결 단추 없음 · 기억 안 함');
-    s.ok(/맞지 않아요/.test(wrong.text), `틀린 비밀번호 안내: ${wrong.text}`);
-    s.eq(await page.evaluate(() => document.querySelectorAll('.team, #teams').length), 0, '틀린 비밀번호 뒤에도 점수판 DOM 없음');
-    s.eq(server.calls.map((c) => `${c.fn}:${c.status}`), ['board_state:400'], '요청은 틀린 비밀번호 확인 한 건뿐(점수 요청 없음)');
-    // 통신 오류(틀렸다는 뜻이 아님)
-    let down = 1;
-    await page.route(/\/rpc\/board_state$/, async (r) => { if (down > 0) { down--; return r.abort('failed'); } return r.fallback(); });
-    await page.locator('#code').fill(ADMIN_CODE); await page.locator('#code').press('Enter'); await gateIdle(page);
-    const off = await page.evaluate(() => ({ kind: document.getElementById('loginErr').dataset.kind, text: document.getElementById('loginErr').textContent, color: getComputedStyle(document.getElementById('loginErr')).color, recon: !document.getElementById('reconnectBtn').hidden, gate: sessionStorage.getItem('score-gate') }));
-    s.eq([off.kind, off.recon, off.gate], ['offline', true, null], '통신 오류: data-kind=offline · 다시 연결 단추 보임 · 아직 기억 안 함');
-    s.ok(/틀렸다는 뜻은 아니에요/.test(off.text) && !/맞지 않아요/.test(off.text), `통신 오류 안내(틀림과 구분): ${off.text}`);
-    s.ok(off.color !== wrong.color, `통신 오류(노랑 ${off.color})와 틀림(빨강 ${wrong.color})은 색이 다름`);
-    s.eq(await page.evaluate(() => [document.getElementById('code').value, document.querySelectorAll('.team').length]), ['', 0], '통신 오류: 입력 칸 비움 · 점수판 DOM 없음');
-    // 서버 오류(통신은 됨)
-    let fail500 = 1;
-    await page.route(/\/rpc\/board_state$/, async (r) => { if (fail500 > 0) { fail500--; return r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'internal error', code: 'XX000' }) }); } return r.fallback(); });
-    await page.locator('#reconnectBtn').click(); await gateIdle(page);
-    const srv = await page.evaluate(() => ({ kind: document.getElementById('loginErr').dataset.kind, text: document.getElementById('loginErr').textContent }));
-    s.eq(srv.kind, 'server', '서버 오류(500): data-kind=server');
-    s.ok(/서버가 확인하지 못했어요/.test(srv.text) && !/인터넷/.test(srv.text) && !/맞지 않아요/.test(srv.text), `서버 오류 안내: ${srv.text}`);
-    await page.locator('#reconnectBtn').click(); await waitBoard(page);
-    s.ok(true, "'다시 연결'로 들어감(비밀번호를 다시 안 넣음)");
-    s.eq(await page.evaluate(() => sessionStorage.getItem('score-gate')), ADMIN_CODE, '들어오면 이 탭에만 기억(sessionStorage)');
-    s.eq(await page.evaluate(() => [Object.keys(localStorage), document.cookie]), [['team-picker-admin'], ''], '오래 남는 저장소(localStorage·쿠키)에 새로 적은 것 없음');
-    s.eq(await page.evaluate(() => [document.getElementById('stage').dataset.view, document.getElementById('stage').dataset.mode]), ['board', 'live'], '들어온 뒤 화면');
-    // 같은 탭 새로 고침: 묻지 않고 서버에 다시 확인
-    await page.unroute(/\/rpc\/board_state$/);
-    resetCalls();
-    await page.reload();
-    s.eq(await enterGate(page), false, '같은 탭 새로 고침: 비밀번호를 다시 묻지 않음');
-    await waitBoard(page);
-    s.ok(calls('board_state').length >= 1 && calls('board_state')[0].status === 200, `새로 고침 뒤 서버에 다시 확인함(board_state ${calls('board_state').length}건)`);
-    // 새 탭(같은 context)은 다시 물음
-    const p2 = track(await ctx.newPage());
-    await p2.goto(`${server.url}/score.html`); await gateIdle(p2);
-    s.eq(await p2.evaluate(() => [document.getElementById('stage').dataset.view, sessionStorage.getItem('score-gate'), document.querySelectorAll('.team').length]), ['login', null, 0], '같은 브라우저의 새 탭: 입구 · 기억 없음 · 점수판 DOM 없음');
+    // 점수 주기도 비밀번호 없이: open_score_add 에 p_team·p_delta·p_req 만 감
+    const { page } = await newCtx();
+    resetCalls(); await login(page);
+    await give(page, 'red', 50); await give(page, 'blue', -10);
+    await consistent(page, s, '비밀번호 없이 점수 줌', { red: 61, blue: 12, yellow: 33, green: 44 });
+    const adds = calls('open_score_add');
+    s.eq(adds.map((c) => [c.args.p_team, c.args.p_delta, c.status]), [['red', 50, 200], ['blue', -10, 200]], '점수를 주면 open_score_add 가 비밀번호 없이 두 번 가고 모두 성공(200)');
+    s.ok(adds.every((c) => Object.keys(c.args).sort().join() === 'p_delta,p_req,p_team'), '인자는 p_team·p_delta·p_req 뿐(p_code 없음)');
+    s.eq(server.calls.filter((c) => ADMIN_FNS.includes(c.fn)).map((c) => c.fn), [], '점수를 주는 동안에도 관리자 함수 요청 0건');
+    s.eq([calls('open_score_add').length, page.nrpc('open_score_add')], [2, 2], '브라우저가 보낸 수 = 서버가 받은 수');
+    // 같은 브라우저의 새 탭도 비밀번호 없이 바로 열림
+    const p2 = track(await (page.context()).newPage());
+    await p2.goto(`${server.url}/score.html`); await waitBoard(p2);
+    s.eq([await p2.locator('#teams .team').count(), (await sc(p2)).shown], [4, { red: 61, blue: 12, yellow: 33, green: 44 }], '같은 브라우저의 새 탭도 바로 열리고 서버 점수를 보여 줌');
     await p2.close();
-    // 잠그기: 확인 상자 → 취소하면 그대로, 확인하면 기억 삭제 후 입구
-    await page.locator('#lockBtn').click();
-    s.ok(await page.locator('#dlg').isVisible(), '잠그기 단추: 확인 상자가 뜸');
-    s.ok(/잠글까요/.test(await page.locator('#dlgTitle').innerText()), '확인 상자 제목');
-    await page.locator('#dlgCancel').click();
-    s.eq(await page.evaluate(() => [document.getElementById('dlg').hidden, sessionStorage.getItem('score-gate'), document.getElementById('stage').dataset.view]), [true, ADMIN_CODE, 'board'], '취소하면 그대로(기억 유지·점수판 그대로)');
-    await page.locator('#lockBtn').click();
-    await Promise.all([page.waitForEvent('load'), page.locator('#dlgOk').click()]);
-    await gateIdle(page);
-    s.eq(await page.evaluate(() => [sessionStorage.getItem('score-gate'), document.querySelectorAll('.team, #teams, #controls').length, document.getElementById('stage').dataset.view]), [null, 0, 'login'], '잠그면 이 탭의 기억 삭제 · 점수판 DOM 없음 · 입구');
-    s.ok(/화면을 잠갔어요/.test(await page.locator('#gateInfo').innerText()), `잠근 뒤 입구 안내: ${await page.locator('#gateInfo').innerText()}`);
-    s.eq(await page.evaluate(() => JSON.parse(localStorage.getItem('team-picker-admin'))), ADMIN_CODE, '잠가도 관리자 페이지의 localStorage 는 건드리지 않음');
-    await page.reload(); await gateIdle(page);
-    s.eq((await sc(page)).view, 'login', '잠근 뒤 새로 고쳐도 입구(다시 비밀번호를 넣어야 함)');
-    // 비밀번호가 바뀐 뒤 새로 고침 → 기억 지우고 입구
-    await enterGate(page); await waitBoard(page);
-    await db.query("update public.config set value = 'test-admin-code-changed' where key = 'admin_code'");
-    try {
-      await page.reload(); await gateIdle(page);
-      s.eq(await page.evaluate(() => [document.getElementById('loginErr').dataset.kind, sessionStorage.getItem('score-gate')]), ['wrong', null], '[비밀번호 바뀜] 새로 고침 → 입구 · 기억 지움');
-      s.ok(/바뀌었어요/.test(await page.locator('#loginErr').innerText()), '[비밀번호 바뀜] 안내');
-    } finally { await db.query(`update public.config set value = '${ADMIN_CODE}' where key = 'admin_code'`); }
-    // 잠그는 순간 5초 받기를 멈춤: 새로 불러오기가 느려(여기서는 10초 붙잡음) 옛 화면이 한동안 남아 있어도 score_state·board_state 가 더 안 나감
-    await enterGate(page); await waitBoard(page);
-    const pn = (await sc(page)).calls.score_state;
-    await wait(page, (n) => window.__score.calls.score_state > n, pn, 9000); await sleep(300); // 5초 받기가 한 번 끝나 다음 받기가 예약된 상태에서 잠금
-    await page.route(/\/score\.html/, async (r) => { await sleep(10000); await r.fallback().catch(() => {}); });
-    await page.locator('#lockBtn').click();
-    await page.locator('#dlgOk').click({ noWaitAfter: true }); // 새 화면이 올 때까지 기다리지 않음
-    await sleep(600); // 이미 날아간 받기가 있어도 도착할 시간
-    const pollN = () => calls('score_state').length + calls('board_state').length + page.nrpc('score_state') + page.nrpc('board_state'); // 서버가 받은 수 + 브라우저가 보낸 수(중간에 끊겨도 셈)
-    const poll0 = pollN();
-    await sleep(7000);
-    s.eq(pollN(), poll0, '[잠근 뒤] 7초(5초 받기 주기보다 길게) 동안 score_state·board_state 요청이 늘지 않음');
-    await gateIdle(page);
-    s.eq((await sc(page)).view, 'login', '[잠근 뒤] 새로 불러온 뒤에도 입구');
-    await page.unroute(/\/score\.html/);
-    s.eq(calls('score_add').length + calls('admin_clear').length, 0, '입구를 시험하는 동안 점수 쓰기 요청 0건');
+    s.eq(calls('admin_clear').length, 0, '점수판을 여는 동안 지우기·초기화 요청 0건(이 화면에는 점수 초기화 단추가 없음)');
+    s.eq(await page.locator('[id*="reset"], [id*="clear"], [data-testid*="reset"], [data-testid*="clear"]').count(), 0, '화면에 초기화·지우기 단추가 없음');
   });
 
   await scenario(2, '점수 주기·빼기와 DB 값(네 팀 각각·직접 입력·한도) + 서버 함수 score_add(합산·오류·권한)', async (s) => {
@@ -368,9 +323,9 @@ export async function scoreTests(only = []) {
       s.eq(await dbScores(), exp, `${KO[t]} ${d > 0 ? '+' : ''}${d} → DB`);
     }
     await consistent(page, s, '단추로 줌', exp);
-    s.eq(calls('score_add').map((c) => [c.args.p_team, c.args.p_delta]), [['red', 10], ['blue', 50], ['yellow', 100], ['green', -10], ['red', -50], ['blue', -10], ['yellow', 10], ['green', 50]], '서버에는 "이 팀에 얼마"만 보냄(점수 전체를 덮어쓰지 않음)');
-    s.ok(calls('score_add').every((c) => c.status === 200 && c.args.p_code === ADMIN_CODE && Object.keys(c.args).sort().join() === 'p_code,p_delta,p_req,p_team' && /^[A-Za-z0-9_-]{8,64}$/.test(c.args.p_req)), 'score_add 인자는 p_code·p_team·p_delta·p_req(요청 번호 8~64자 영문·숫자·-·_)');
-    s.eq(new Set(calls('score_add').map((c) => c.args.p_req)).size, calls('score_add').length, '점수를 줄 때마다 요청 번호가 새로 만들어짐(서로 다름)');
+    s.eq(calls('open_score_add').map((c) => [c.args.p_team, c.args.p_delta]), [['red', 10], ['blue', 50], ['yellow', 100], ['green', -10], ['red', -50], ['blue', -10], ['yellow', 10], ['green', 50]], '서버에는 "이 팀에 얼마"만 보냄(점수 전체를 덮어쓰지 않음)');
+    s.ok(calls('open_score_add').every((c) => c.status === 200 && Object.keys(c.args).sort().join() === 'p_delta,p_req,p_team' && /^[A-Za-z0-9_-]{8,64}$/.test(c.args.p_req)), 'open_score_add 인자는 p_team·p_delta·p_req 뿐(p_code 없음, 요청 번호 8~64자 영문·숫자·-·_)');
+    s.eq(new Set(calls('open_score_add').map((c) => c.args.p_req)).size, calls('open_score_add').length, '점수를 줄 때마다 요청 번호가 새로 만들어짐(서로 다름)');
     // 직접 입력: 더하기·빼기
     await pick(page, 'red');
     await page.locator('#customAmt').fill('30'); await page.locator('#addBtn').click(); await notBusy(page); exp.red += 30;
@@ -380,14 +335,14 @@ export async function scoreTests(only = []) {
     s.eq(await page.locator('#customAmt').inputValue(), '', '성공하면 입력 칸이 비워짐');
     await page.locator('#customAmt').fill('abc12x'); s.eq(await page.locator('#customAmt').inputValue(), '12', '입력 칸은 숫자만 받음(글자는 지워짐)'); await page.locator('#customAmt').fill('');
     // 거절되는 입력: 요청 0건 + 안내
-    const n0 = page.nrpc('score_add');
+    const n0 = page.nrpc('open_score_add');
     await page.locator('#customAmt').fill('0'); await page.locator('#addBtn').click();
     s.ok(/0점은 줄 수 없어요/.test(await page.locator('#status').innerText()), '0점: 안내');
     await page.locator('#customAmt').fill(''); await page.locator('#addBtn').click();
     s.ok(/숫자로 넣어 주세요/.test(await page.locator('#status').innerText()), '빈 칸: 안내');
     await page.locator('#customAmt').fill('1000001'); await page.locator('#addBtn').click();
     s.ok(/1,000,000점까지/.test(await page.locator('#status').innerText()), '한 번에 1,000,000 넘게: 안내');
-    s.eq(page.nrpc('score_add'), n0, '거절된 입력은 서버 요청 0건');
+    s.eq(page.nrpc('open_score_add'), n0, '거절된 입력은 서버 요청 0건');
     // 한 번에 1,000,000 은 됨
     await page.locator('#customAmt').fill('1000000'); await page.locator('#addBtn').click(); await notBusy(page); exp.red += 1000000;
     s.eq(await dbScores(), exp, '정확히 1,000,000 은 들어감');
@@ -397,19 +352,19 @@ export async function scoreTests(only = []) {
     await page.locator('#customAmt').fill('500'); await page.locator('#subBtn').click(); await notBusy(page); exp.green -= 500;
     await consistent(page, s, '0 아래(마이너스)', exp);
     s.eq(await textOf(page, 'green'), '−460', '0 아래 점수는 막지 않고 − 를 붙여 그대로 보임');
-    // ── 서버 함수 score_add 자체 ──
+    // ── 서버 함수 open_score_add 자체(비밀번호 없이) ──
     await clean();
-    const st0 = await direct('score_state', { p_code: ADMIN_CODE });
-    s.eq([st0.status, st0.body], [200, ZERO], 'anon 이 score_state 를 부를 수 있고 네 팀 키가 항상 있음');
+    const st0 = await direct('open_score_state', {});
+    s.eq([st0.status, st0.body], [200, ZERO], 'anon 이 비밀번호 없이 open_score_state 를 부를 수 있고 네 팀 키가 항상 있음');
     const par = await Promise.all(Array.from({ length: 20 }, () => addDirect('red', 7)));
-    s.ok(par.every((r) => r.status === 200 && Object.keys(r.body).sort().join() === 'blue,green,red,yellow'), 'score_add 는 네 팀 점수를 score_state 와 같은 꼴로 돌려줌');
+    s.ok(par.every((r) => r.status === 200 && Object.keys(r.body).sort().join() === 'blue,green,red,yellow'), 'open_score_add 는 네 팀 점수를 open_score_state 와 같은 꼴로 돌려줌');
     s.eq((await dbScores()).red, 140, '동시에 20번 +7 → 140(서버에서 현재 값에 더하므로 서로 모르게 줘도 합산)');
     s.eq(Math.max(...par.map((r) => r.body.red)), 140, '마지막으로 끝난 요청의 응답이 최종 합');
     const bad = [
-      ['팀 이름 틀림', await addDirect('purple', 5), /팀/], ['팀 null', await direct('score_add', { p_code: ADMIN_CODE, p_team: null, p_delta: 5 }), /팀/],
-      ['0점', await addDirect('red', 0), /점수를 넣어/], ['null 점수', await direct('score_add', { p_code: ADMIN_CODE, p_team: 'red', p_delta: null }), /점수를 넣어/],
+      ['팀 이름 틀림', await addDirect('purple', 5), /팀/], ['팀 null', await direct('open_score_add', { p_team: null, p_delta: 5 }), /팀/],
+      ['0점', await addDirect('red', 0), /점수를 넣어/], ['null 점수', await direct('open_score_add', { p_team: 'red', p_delta: null }), /점수를 넣어/],
       ['한 번에 1,000,001', await addDirect('red', 1000001), /1,000,000/], ['한 번에 −1,000,001', await addDirect('red', -1000001), /1,000,000/],
-      ['틀린 비밀번호', await addDirect('red', 5, 'x'), /비밀번호/],
+      ['관리자 함수 score_add 는 여전히 틀린 비밀번호 거절', await direct('score_add', { p_code: 'x', p_team: 'red', p_delta: 5 }), /비밀번호/],
     ];
     for (const [name, r, re] of bad) s.ok(r.status === 400 && re.test(r.body.message), `${name}: 거절(400) ${r.body && r.body.message}`);
     s.eq((await dbScores()).red, 140, '거절된 요청은 점수를 바꾸지 않음');
@@ -447,32 +402,32 @@ export async function scoreTests(only = []) {
     await pick(page, 'red');
     await page.evaluate(() => { const b = document.querySelector('#q-p10'); for (let i = 0; i < 8; i++) b.click(); });
     await notBusy(page);
-    s.eq([page.nrpc('score_add'), (await dbScores()).red], [1, 10], '[연타] 단추를 한꺼번에 8번 눌러도 요청 1번 · +10 한 번만');
+    s.eq([page.nrpc('open_score_add'), (await dbScores()).red], [1, 10], '[연타] 단추를 한꺼번에 8번 눌러도 요청 1번 · +10 한 번만');
     await idle(page);
     for (let i = 0; i < 4; i++) await page.keyboard.press('KeyW'); // 키 연타(앞 키가 요청 중이면 나머지는 무시)
     await notBusy(page); await idle(page);
-    s.eq([page.nrpc('score_add'), (await dbScores()).red], [2, 60], '[연타] W 키를 빠르게 4번 눌러도 요청 1번 추가 · +50 한 번만');
+    s.eq([page.nrpc('open_score_add'), (await dbScores()).red], [2, 60], '[연타] W 키를 빠르게 4번 눌러도 요청 1번 추가 · +50 한 번만');
     await page.locator('#customAmt').fill('7');
     await Promise.all([page.locator('#customAmt').press('Enter'), page.locator('#customAmt').press('Enter')]); // Enter 두 번
     await notBusy(page); await idle(page);
-    s.eq([page.nrpc('score_add'), (await dbScores()).red], [3, 67], '[Enter 두 번] 직접 입력 7 + Enter 두 번도 요청 1번 · +7 한 번만');
+    s.eq([page.nrpc('open_score_add'), (await dbScores()).red], [3, 67], '[Enter 두 번] 직접 입력 7 + Enter 두 번도 요청 1번 · +7 한 번만');
     // 키 반복(repeat)은 점수를 안 줌
     await page.evaluate(() => document.activeElement && document.activeElement.blur());
-    const nRep = page.nrpc('score_add');
+    const nRep = page.nrpc('open_score_add');
     await page.evaluate(() => { for (let i = 0; i < 5; i++) document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ', key: 'q', repeat: true, bubbles: true })); });
     await sleep(300);
-    s.eq(page.nrpc('score_add'), nRep, '[키 반복] 키를 누르고 있어 반복되는 입력(repeat)은 점수를 안 줌');
-    await page.unroute(/\/rpc\/score_add$/);
+    s.eq(page.nrpc('open_score_add'), nRep, '[키 반복] 키를 누르고 있어 반복되는 입력(repeat)은 점수를 안 줌');
+    await page.unroute(/\/rpc\/open_score_add$/);
     // (b) 연출 중 같은 팀에 연속
     await clean(); await page.reload(); await waitBoard(page);
-    resetCalls(); const preSends = page.nrpc('score_add'); // 여기부터 새로 셈
+    resetCalls(); const preSends = page.nrpc('open_score_add'); // 여기부터 새로 셈
     await give(page, 'red', 10);
     await wait(page, () => window.__score.spinning.red === 'up');
     const mid = await page.locator('#score-red').evaluate((e) => [e.dataset.spin, e.classList.contains('spinning'), Number(e.dataset.cur) >= 0 && Number(e.dataset.cur) <= 10, e.querySelectorAll('.dg').length]);
     s.eq(mid, ['up', true, true, 2], '[연출] 점수가 오르면 data-spin=up · 도는 중 표시 · 보이는 값(data-cur)은 0~10 사이 · 2자리(10)까지만 칸이 있음');
     await give(page, 'red', 50); // 앞 연출이 도는 중
     const chain = await sc(page);
-    s.eq([chain.shown.red, chain.spinning.red, calls('score_add').length], [60, 'up', 2], '[연출 중 연속] 앞 연출이 도는 중에도 같은 팀에 다시 줄 수 있음 — 목표는 바로 60 으로 바뀌고 계속 도는 중(요청 2번)');
+    s.eq([chain.shown.red, chain.spinning.red, calls('open_score_add').length], [60, 'up', 2], '[연출 중 연속] 앞 연출이 도는 중에도 같은 팀에 다시 줄 수 있음 — 목표는 바로 60 으로 바뀌고 계속 도는 중(요청 2번)');
     await give(page, 'red', 10); await give(page, 'red', -5);
     await idle(page);
     await consistent(page, s, '같은 팀 연속(+10,+50,+10,−5)', { ...ZERO, red: 65 });
@@ -498,7 +453,7 @@ export async function scoreTests(only = []) {
     s.ok(typeof ms1 === 'number' && ms1 >= 1800 && ms1 <= 2500, `[연출 길이] +100 은 약 2초: ${typeof ms1 === 'number' ? Math.round(ms1) + 'ms' : ms1}`);
     s.ok(typeof ms2 === 'number' && ms2 >= 1800 && ms2 <= 2500, `[연출 길이] +999,999 처럼 크게 바뀌어도 약 2초: ${typeof ms2 === 'number' ? Math.round(ms2) + 'ms' : ms2}`);
     s.eq(await textOf(page, 'green'), '999,999', '큰 점수도 정확히 멈춤(쉼표 표기)');
-    s.eq(calls('score_add').length, page.nrpc('score_add') - preSends, '브라우저가 보낸 score_add 와 서버가 받은 score_add 수가 같음(자동 재시도·중복 없음)');
+    s.eq(calls('open_score_add').length, page.nrpc('open_score_add') - preSends, '브라우저가 보낸 score_add 와 서버가 받은 score_add 수가 같음(자동 재시도·중복 없음)');
 
     // (e) 세어 올라가기/내려가기: 네 팀을 연달아 줘서 한꺼번에 돌리고, 팀별 표본(보이는 값·칸 DOM)을 모아 확인
     const countBatch = async (start, gives) => {
@@ -581,7 +536,7 @@ export async function scoreTests(only = []) {
     await give(page, 'red', 50);
     await wait(page, () => window.__score.spinning.red === 'up');
     await page.reload(); // 연출이 도는 중에 새로 고침
-    s.eq(await enterGate(page), false, '새로 고침해도 다시 안 물음');
+    s.eq(await page.locator('#code, #loginView').count(), 0, '새로 고침해도 비밀번호를 묻지 않음');
     await waitBoard(page);
     await consistent(page, s, '연출 중 새로 고침', { ...ZERO, red: 50 });
     s.eq((await sc(page)).last, null, '새로 고치면 "방금 준 것" 기억은 없어짐(되돌리기 단추 꺼짐)');
@@ -594,12 +549,12 @@ export async function scoreTests(only = []) {
     await wait(page, () => window.__score.busy && window.__score.phase === 'saving');
     s.eq((await sc(page)).phase, 'saving', '저장 중(phase=saving)에 새로 고침');
     await page.reload();
-    await enterGate(page); await waitBoard(page);
+    await waitBoard(page);
     await consistent(page, s, '저장 중 새로 고침 뒤 화면=DB(서버에는 한 번만 들어감)', { ...ZERO, red: 50, blue: 100 });
-    s.eq(calls('score_add').filter((c) => c.args.p_team === 'blue').length, 1, '저장 중 새로 고침해도 파랑 score_add 는 한 번(새로 고친 화면이 다시 보내지 않음)');
+    s.eq(calls('open_score_add').filter((c) => c.args.p_team === 'blue').length, 1, '저장 중 새로 고침해도 파랑 score_add 는 한 번(새로 고친 화면이 다시 보내지 않음)');
     // 다른 값으로 새로 고침 여러 번
     await setScores({ red: -123456, blue: 7, yellow: 1000000, green: 42 });
-    await page.reload(); await enterGate(page); await waitBoard(page);
+    await page.reload(); await waitBoard(page);
     await consistent(page, s, '새로 고침(여러 점수)', { red: -123456, blue: 7, yellow: 1000000, green: 42 });
     s.eq([await textOf(page, 'red'), await textOf(page, 'yellow')], ['−123,456', '1,000,000'], '마이너스·쉼표 표기');
     // 새 브라우저(저장소 없음)에서도 같은 점수
@@ -640,9 +595,9 @@ export async function scoreTests(only = []) {
     await give(A.page, 'blue', 50);
     await wait(A.page, () => window.__score.spinning.blue === 'up');
     await addDirect('blue', 7);
-    const n0 = (await sc(A.page)).calls.score_state;
+    const n0 = (await sc(A.page)).calls.open_score_state;
     await A.page.keyboard.press('KeyR');
-    await wait(A.page, (n) => window.__score.calls.score_state > n && window.__score.spinning.blue, n0, 3000).then(() => s.ok(true, '[연출 중 폴링] 연출이 도는 중에 점수를 새로 받아도 연출은 그대로 도는 중'), () => s.ok(false, '[연출 중 폴링] 새로 받는 사이 연출이 끊김'));
+    await wait(A.page, (n) => window.__score.calls.open_score_state > n && window.__score.spinning.blue, n0, 3000).then(() => s.ok(true, '[연출 중 폴링] 연출이 도는 중에 점수를 새로 받아도 연출은 그대로 도는 중'), () => s.ok(false, '[연출 중 폴링] 새로 받는 사이 연출이 끊김'));
     const mid = await sc(A.page);
     s.eq([mid.shown.blue, mid.server.blue], [50, 57], '[연출 중 폴링] 도는 팀의 화면 목표(50)는 안 바뀌고 서버 값(57)만 기억');
     await wait(A.page, () => window.__score.shown.blue === 57 && !window.__score.animating, null, 8000);
@@ -670,25 +625,25 @@ export async function scoreTests(only = []) {
     s.eq(await page.evaluate(() => [!document.getElementById('alert').hidden, document.getElementById('alert').dataset.kind, document.getElementById('controls').classList.contains('has-alert')]), [true, 'error', true], '[거절] 오류 상자가 조작부 위에 빨강으로 뜸');
     s.eq((await dbScores()).red, 30, '[거절] DB 그대로');
     s.eq(await page.evaluate(() => [...document.querySelectorAll('.quick, #addBtn, #subBtn')].every((b) => !b.disabled)), true, '[거절] 점수 단추가 다시 눌림');
-    s.eq(page.nrpc('score_add'), 2, '[거절] 서버 요청은 한 번씩(자동 재시도 없음)');
+    s.eq(page.nrpc('open_score_add'), 2, '[거절] 서버 요청은 한 번씩(자동 재시도 없음)');
     await page.locator('#alertClose').click();
     s.eq(await page.evaluate(() => document.getElementById('alert').hidden), true, '[거절] 닫기 단추로 오류 상자를 닫음');
-    await page.unroute(/\/rpc\/score_add$/);
+    await page.unroute(/\/rpc\/open_score_add$/);
     await give(page, 'red', 10); await idle(page);
     await consistent(page, s, '거절 뒤 다시 줌', { ...ZERO, red: 40 });
     s.eq(await page.evaluate(() => document.getElementById('alert').hidden), true, '[거절] 다시 성공하면 오류 상자 없음');
     // 서버가 진짜 거절하는 경우: 총합 한도
     await setScores({ red: 999999995 });
-    await page.reload(); await enterGate(page); await waitBoard(page);
+    await page.reload(); await waitBoard(page);
     await give(page, 'red', 10);
     const lim = await sc(page);
     s.ok(lim.errorKind === 'error' && /너무 커져요/.test(lim.error) && lim.shown.red === 999999995, `[한도] 서버가 한도를 넘겨 거절 → 점수 그대로·오류 표시: ${lim.error}`);
     s.eq((await dbScores()).red, 999999995, '[한도] DB 그대로');
-    await clean(); await page.reload(); await enterGate(page); await waitBoard(page);
+    await clean(); await page.reload(); await waitBoard(page);
     // (b) 응답 끊김(요청이 서버에 닿지 않음): 자동 재시도 없이 한 번, 서버 점수 다시 읽어 "저장 안 됐어요"
     await dropAdd(page);
-    const sendsBefore = page.nrpc('score_add');
-    const base1 = calls('score_add').length;
+    const sendsBefore = page.nrpc('open_score_add');
+    const base1 = calls('open_score_add').length;
     await give(page, 'blue', 25, { wait: false });
     await wait(page, () => window.__score.verifying || window.__score.errorKind, null, 8000);
     const v = await sc(page);
@@ -697,35 +652,35 @@ export async function scoreTests(only = []) {
     await wait(page, () => !window.__score.verifying && window.__score.errorKind === 'warn' && /아직 반영되지 않았어요/.test(window.__score.error || ''), null, 10000);
     const v2 = await sc(page);
     s.ok(/아직 반영되지 않았어요\(점수 0점 그대로\)/.test(v2.error) && /늦게 반영될 수도 있으니 점수가 맞는지 확인해 주세요/.test(v2.error) && /같은 팀에 같은 점수를 2분 안에 다시 누르면\(그 사이 다른 점수를 줘도\) 두 번 들어가지 않아요/.test(v2.error) && !/저장되지 않았어요/.test(v2.error), `[끊김·서버에 안 닿음] 서버 점수를 읽어 단정하지 않고 "아직 반영되지 않았어요, 늦게 반영될 수도 있어요": ${v2.error}`);
-    s.eq([v2.shown.blue, (await dbScores()).blue, page.nrpc('score_add') - sendsBefore, calls('score_add').length - base1], [0, 0, 1, 0], '[끊김·서버에 안 닿음] 점수 그대로 · score_add 는 브라우저가 한 번만 보냄(재시도 없음)');
+    s.eq([v2.shown.blue, (await dbScores()).blue, page.nrpc('open_score_add') - sendsBefore, calls('open_score_add').length - base1], [0, 0, 1, 0], '[끊김·서버에 안 닿음] 점수 그대로 · score_add 는 브라우저가 한 번만 보냄(재시도 없음)');
     await sleep(1500);
-    s.eq(page.nrpc('score_add') - sendsBefore, 1, '[끊김] 기다려도 score_add 를 다시 보내지 않음');
+    s.eq(page.nrpc('open_score_add') - sendsBefore, 1, '[끊김] 기다려도 score_add 를 다시 보내지 않음');
     s.eq(await page.evaluate(() => [...document.querySelectorAll('.quick, #addBtn, #subBtn')].every((b) => !b.disabled)), true, '[끊김] 확인이 끝나면 다시 줄 수 있음');
-    await page.unroute(/\/rpc\/score_add$/);
+    await page.unroute(/\/rpc\/open_score_add$/);
     await give(page, 'blue', 25); await idle(page);
     await consistent(page, s, '끊김 뒤 다시 줌', { ...ZERO, blue: 25 });
     // (c) 서버엔 반영됐는데 응답만 끊김: 자동 재시도 없음, 확인 뒤 화면=DB(두 번 안 들어감)
     await lostReply(page);
-    const sends2 = page.nrpc('score_add');
-    const base2 = calls('score_add').length;
+    const sends2 = page.nrpc('open_score_add');
+    const base2 = calls('open_score_add').length;
     await give(page, 'yellow', 40, { wait: false });
     await wait(page, () => window.__score.verifying, null, 8000);
     await wait(page, () => !window.__score.verifying && window.__score.errorKind, null, 10000);
     const v3 = await sc(page);
     s.ok(v3.errorKind === 'warn' && /노랑 팀 \+40은 저장돼 있었어요/.test(v3.error) && /다시 누르지 않아도 돼요/.test(v3.error), `[끊김·서버엔 반영] "저장돼 있었어요, 다시 누르지 않아도 돼요": ${v3.error}`);
-    s.eq([(await dbScores()).yellow, page.nrpc('score_add') - sends2, calls('score_add').length - base2], [40, 1, 1], '[끊김·서버엔 반영] DB 는 +40 한 번만 · 브라우저는 score_add 한 번 보냄 · 서버가 받은 것도 한 번');
+    s.eq([(await dbScores()).yellow, page.nrpc('open_score_add') - sends2, calls('open_score_add').length - base2], [40, 1, 1], '[끊김·서버엔 반영] DB 는 +40 한 번만 · 브라우저는 score_add 한 번 보냄 · 서버가 받은 것도 한 번');
     await idle(page);
     await consistent(page, s, '끊김·서버엔 반영 뒤 화면=DB', { ...ZERO, blue: 25, yellow: 40 });
     s.ok(!(await page.locator('#undoBtn').isDisabled()), '[끊김·서버엔 반영] 들어간 것이 확인돼 되돌리기 단추가 켜짐');
     s.eq((await sc(page)).last, { team: 'yellow', delta: 40 }, '[끊김·서버엔 반영] 방금 준 것 기억');
-    await page.unroute(/\/rpc\/score_add$/);
+    await page.unroute(/\/rpc\/open_score_add$/);
     await page.locator('#undoBtn').click(); await notBusy(page); await idle(page);
     s.eq((await dbScores()).yellow, 0, '[끊김·서버엔 반영] 되돌리기가 −40 으로 한 번만 들어감');
     // 점수 불러오기 실패: 처음 점수를 못 받으면 단추 잠김 + 안내, 다시 받기로 해결
     const f = await newCtx();
     let fail = 3;
-    await f.page.route(/\/rpc\/score_state$/, (r) => { if (fail > 0) { fail--; return r.abort('failed'); } return r.fallback(); });
-    await f.page.goto(`${server.url}/score.html`); await enterGate(f.page);
+    await f.page.route(/\/rpc\/open_score_state$/, (r) => { if (fail > 0) { fail--; return r.abort('failed'); } return r.fallback(); });
+    await f.page.goto(`${server.url}/score.html`);
     await wait(f.page, () => window.__score.view === 'board' && window.__score.errorKind === 'error', null, 10000);
     const lf = await sc(f.page);
     s.ok(lf.ready === false && lf.locked === true && /점수를 불러오지 못했어요/.test(lf.error) && lf.shown.red === null, `[불러오기 실패] 점수를 못 받으면 단추 잠김·안내: ${lf.error}`);
@@ -736,7 +691,7 @@ export async function scoreTests(only = []) {
   });
 
   const waitDb = async (fn, ms = 10000) => { const end = Date.now() + ms; while (Date.now() < end) { if (fn(await dbScores())) return true; await sleep(100); } return false; };
-  const scoreAddCalls = () => calls('score_add');
+  const scoreAddCalls = () => calls('open_score_add');
 
   await scenario(6.1, '응답이 끊긴 요청이 늦게 서버에 도착: 안내 뒤 같은 점수를 다시 눌러도 한 번만(같은 요청 번호 — 그 사이 다른 점수를 줘도 번호가 남음), 다른 (팀, 점수)면 새 번호, 서버가 거절하면 번호 버림', async (s) => {
     await clean(); resetCalls();
@@ -754,7 +709,7 @@ export async function scoreTests(only = []) {
       s.ok(st.errorKind === 'warn' && /늦게 반영될 수도 있으니 점수가 맞는지 확인해 주세요/.test(st.error) && /같은 팀에 같은 점수를 2분 안에 다시 누르면\(그 사이 다른 점수를 줘도\) 두 번 들어가지 않아요/.test(st.error) && /점수 0점 그대로/.test(st.error), `[A] 단정하지 않는 안내: ${st.error}`);
       s.eq((await dbScores()).red, 0, '[A] 안내가 뜰 때 서버 점수는 0(요청이 아직 서버에 안 닿음)');
       s.ok(await waitDb((d) => d.red === 50), '[A] 늦은 요청이 4초쯤 뒤 서버에 도착해 +50 이 반영됨');
-      await page.unroute(/\/rpc\/score_add$/);
+      await page.unroute(/\/rpc\/open_score_add$/);
       await give(page, 'red', 50); // 안내대로 같은 점수를 다시 누름(점수판은 아직 0 이라고 믿고 있거나 막 따라온 상태)
       await idle(page);
       s.eq((await dbScores()).red, 50, '[A] 같은 점수를 다시 눌러도 DB 는 +50 한 번(100 이 아님)');
@@ -765,13 +720,13 @@ export async function scoreTests(only = []) {
     }
     // B. 다시 누른 요청이 먼저 서버에 도착하고 늦은 요청이 나중에 도착: 나중 것이 더해지지 않음
     {
-      await clean(); resetCalls(); await page.reload(); await enterGate(page); await waitBoard(page);
+      await clean(); resetCalls(); await page.reload(); await waitBoard(page);
       const late = [];
       await lateArrival(page, 5000, late);
       await give(page, 'blue', 30, { wait: false });
       await wait(page, () => window.__score.verifying, null, 8000);
       await notYet(page);
-      await page.unroute(/\/rpc\/score_add$/);
+      await page.unroute(/\/rpc\/open_score_add$/);
       await give(page, 'blue', 30);
       s.eq((await dbScores()).blue, 30, '[B] 다시 누른 요청이 먼저 반영돼 +30');
       s.ok(await waitDb(() => scoreAddCalls().length >= 2, 12000) || scoreAddCalls().length >= 2, '[B] 늦은 요청이 뒤늦게 서버에 도착');
@@ -782,13 +737,13 @@ export async function scoreTests(only = []) {
     }
     // C. 다른 점수를 누르면 새 번호(옛 요청은 나중에 도착해 반영될 수 있음 — 안내에 적힌 대로)
     {
-      await clean(); resetCalls(); await page.reload(); await enterGate(page); await waitBoard(page);
+      await clean(); resetCalls(); await page.reload(); await waitBoard(page);
       const late = [];
       await lateArrival(page, 6000, late);
       await give(page, 'yellow', 20, { wait: false });
       await wait(page, () => window.__score.verifying, null, 8000);
       await notYet(page);
-      await page.unroute(/\/rpc\/score_add$/);
+      await page.unroute(/\/rpc\/open_score_add$/);
       await give(page, 'yellow', 10); // 다른 점수 → 새 번호
       const c1 = scoreAddCalls()[0];
       s.ok(c1.args.p_delta === 10 && c1.args.p_req !== late[0].p_req, `[C] 다른 점수(+10)를 누르면 새 요청 번호: ${c1.args.p_req} ≠ ${late[0].p_req}`);
@@ -798,13 +753,13 @@ export async function scoreTests(only = []) {
     }
     // D. 다른 팀을 누르면 그 팀은 새 번호. 처음 팀으로 돌아와 같은 점수를 누르면 (번호가 남아 있어) 옛 번호
     {
-      await clean(); resetCalls(); await page.reload(); await enterGate(page); await waitBoard(page);
+      await clean(); resetCalls(); await page.reload(); await waitBoard(page);
       const late = [];
       await lateArrival(page, 6500, late);
       await give(page, 'green', 15, { wait: false });
       await wait(page, () => window.__score.verifying, null, 8000);
       await notYet(page);
-      await page.unroute(/\/rpc\/score_add$/);
+      await page.unroute(/\/rpc\/open_score_add$/);
       await give(page, 'red', 15);
       await give(page, 'green', 15);
       const cs = scoreAddCalls();
@@ -812,11 +767,11 @@ export async function scoreTests(only = []) {
       s.ok(cs.length >= 2 && cs[1].args.p_team === 'green' && cs[1].args.p_req === late[0].p_req, '[D] 그 사이 다른 팀을 눌렀어도 처음 팀(초록 +15)을 다시 누르면 같은 번호');
       await waitDb(() => scoreAddCalls().length >= 3, 12000); await sleep(300);
       s.eq([await dbScores().then((d) => [d.red, d.green]), new Set(scoreAddCalls().map((c) => c.args.p_req)).size], [[15, 15], 2], '[D] 늦은 요청이 도착해도 초록은 +15 한 번만(DB 빨강 15·초록 15) · 번호는 두 개뿐');
-      await page.reload(); await enterGate(page); await waitBoard(page); // 늦은 요청까지 끝난 뒤 정리
+      await page.reload(); await waitBoard(page); // 늦은 요청까지 끝난 뒤 정리
     }
     // F. 응답 못 받은 요청(+50, −10 둘 다)이 늦게 도착하는 사이 다른 점수를 줘도 번호가 남음: 다시 누른 요청이 먼저 서버에 도착하는 순서
     {
-      await clean(); resetCalls(); await page.reload(); await enterGate(page); await waitBoard(page);
+      await clean(); resetCalls(); await page.reload(); await waitBoard(page);
       const late = [];
       await lateArrival(page, 8000, late);
       await give(page, 'red', 50, { wait: false });
@@ -826,7 +781,7 @@ export async function scoreTests(only = []) {
       await wait(page, () => window.__score.verifying, null, 8000);
       await notYet(page);
       s.eq([(await sc(page)).pend, late.length, new Set(late.map((x) => x.p_req)).size], [2, 2, 2], '[F] 응답을 못 받은 (빨강 +50)·(빨강 −10) 두 요청의 번호를 따로 기억(pend 2)');
-      await page.unroute(/\/rpc\/score_add$/);
+      await page.unroute(/\/rpc\/open_score_add$/);
       await give(page, 'red', 50); // 사이에 −10 을 줬어도 +50 은 옛 번호
       await give(page, 'red', -10);
       const cs = scoreAddCalls();
@@ -842,13 +797,13 @@ export async function scoreTests(only = []) {
     }
     // G. 같은 일이지만 늦은 요청이 먼저 서버에 도착하고 그 뒤 다시 누름
     {
-      await clean(); resetCalls(); await page.reload(); await enterGate(page); await waitBoard(page);
+      await clean(); resetCalls(); await page.reload(); await waitBoard(page);
       const late = [];
       await lateArrival(page, 3500, late);
       await give(page, 'red', 50, { wait: false });
       await wait(page, () => window.__score.verifying, null, 8000);
       await notYet(page);
-      await page.unroute(/\/rpc\/score_add$/);
+      await page.unroute(/\/rpc\/open_score_add$/);
       s.ok(await waitDb((d) => d.red === 50, 8000), '[G] 늦은 +50 이 먼저 서버에 도착해 반영됨');
       await give(page, 'red', -10); // 다른 점수(새 번호) → 40
       await give(page, 'red', 50);  // 옛 번호 그대로 → 서버가 이미 처리한 요청이라 더하지 않음
@@ -865,11 +820,11 @@ export async function scoreTests(only = []) {
     {
       await clean(); resetCalls();
       const sent = [];
-      await page.route(/\/rpc\/score_add$/, (r) => { sent.push(JSON.parse(r.request().postData())); return r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ message: '시험용 저장 실패', code: 'P0001', details: null, hint: null }) }); });
+      await page.route(/\/rpc\/open_score_add$/, (r) => { sent.push(JSON.parse(r.request().postData())); return r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ message: '시험용 저장 실패', code: 'P0001', details: null, hint: null }) }); });
       await give(page, 'red', 10);
       await give(page, 'red', 10);
       s.ok(sent.length === 2 && sent[0].p_req !== sent[1].p_req, `[E] 서버가 거절(400)한 뒤 같은 점수를 다시 누르면 새 번호: ${sent.map((x) => x.p_req.slice(0, 6)).join(' ≠ ')}`);
-      await page.unroute(/\/rpc\/score_add$/);
+      await page.unroute(/\/rpc\/open_score_add$/);
     }
   });
 
@@ -878,7 +833,7 @@ export async function scoreTests(only = []) {
     const { page } = await newCtx(REDUCED);
     await login(page);
     let held = 0;
-    await page.route(/\/rpc\/score_add$/, async (r) => { if (held++ === 0) await sleep(23000); await r.fallback().catch(() => {}); }); // 처음 요청만 23초 붙잡았다가 서버로 보냄(브라우저는 20초에 포기)
+    await page.route(/\/rpc\/open_score_add$/, async (r) => { if (held++ === 0) await sleep(23000); await r.fallback().catch(() => {}); }); // 처음 요청만 23초 붙잡았다가 서버로 보냄(브라우저는 20초에 포기)
     await give(page, 'red', 50, { wait: false });
     await wait(page, () => window.__score.verifying, null, 30000);
     await wait(page, () => !window.__score.verifying && /아직 반영되지 않았어요/.test(window.__score.error || ''), null, 12000);
@@ -893,7 +848,7 @@ export async function scoreTests(only = []) {
     await consistent(page, s, '[22초] 끝', { ...ZERO, red: 50 });
   });
 
-  await scenario(6.3, 'DB 직접: score_add 요청 번호(p_req) — 같은 번호는 한 번만(동시 포함)·한도 실패한 번호는 다시 쓸 수 있음·잘못된 형식 오류·24시간 지난 줄 삭제·초기화로 안 지움·다시 적용해도 유지', async (s) => {
+  await scenario(6.3, 'DB 직접: open_score_add 요청 번호(p_req) — 같은 번호는 한 번만(동시 포함)·한도 실패한 번호는 다시 쓸 수 있음·잘못된 형식 오류·24시간 지난 줄 삭제·초기화로 안 지움·다시 적용해도 유지', async (s) => {
     await clean(); await db.query('delete from score_requests'); resetCalls();
     const r1 = await addReq('red', 10, 'req-aaaa-0001');
     const r2 = await addReq('red', 10, 'req-aaaa-0001');
@@ -958,6 +913,8 @@ export async function scoreTests(only = []) {
     s.eq([await dbScores(), await reqRows()], [{ red: 321, blue: -45, yellow: 6, green: 1 }, rowsBefore], 'supabase.sql 을 다시 적용해도 점수와 요청 번호 기록이 그대로');
     const sigs = async () => (await db.query("select pg_get_function_identity_arguments(oid) as a from pg_proc where proname = 'score_add' and pronamespace = 'public'::regnamespace")).rows.map((x) => x.a);
     s.eq(await sigs(), ['p_code text, p_team text, p_delta bigint, p_req text'], 'score_add 는 하나뿐(인자 네 개)');
+    const openSigs = async () => (await db.query("select pg_get_function_identity_arguments(oid) as a from pg_proc where proname = 'open_score_add' and pronamespace = 'public'::regnamespace")).rows.map((x) => x.a);
+    s.eq(await openSigs(), ['p_team text, p_delta bigint, p_req text'], 'open_score_add 는 하나뿐(p_code 인자 없음)');
     s.eq((await addReq('red', 1, 'req-aaaa-0001')).body.red, 321, '다시 적용한 뒤에도 옛 번호는 여전히 중복으로 처리됨');
     // 예전 세 인자 score_add 가 남아 있는 DB 에 다시 적용: 옛 함수가 지워지고 하나만 남음
     await db.query("create function public.score_add(p_code text, p_team text, p_delta bigint) returns json language sql as $$ select null::json $$");
@@ -965,10 +922,10 @@ export async function scoreTests(only = []) {
     r = reapplySql();
     s.eq(r.status, 0, `옛 세 인자 함수가 있는 DB 에 다시 적용해도 오류 없음${r.status ? ': ' + r.stderr.slice(0, 300) : ''}`);
     s.eq(await sigs(), ['p_code text, p_team text, p_delta bigint, p_req text'], '다시 적용하면 옛 세 인자 score_add 가 지워지고 네 인자 하나만 남음');
-    const viaServer = await direct('score_add', { p_code: ADMIN_CODE, p_team: 'red', p_delta: 4, p_req: 'req-gggg-viaserver' });
-    const noReq = await direct('score_add', { p_code: ADMIN_CODE, p_team: 'red', p_delta: 4 });
+    const viaServer = await direct('open_score_add', { p_team: 'red', p_delta: 4, p_req: 'req-gggg-viaserver' });
+    const noReq = await direct('open_score_add', { p_team: 'red', p_delta: 4 });
     s.eq([viaServer.body.red, noReq.body.red], [325, 329], '대리 서버(p_req 인자 이름 그대로 전달)로도 번호 있이·없이 모두 호출됨');
-    s.eq(calls('score_add').filter((x) => x.args.p_req === 'req-gggg-viaserver').length, 1, '대리 서버 기록에 p_req 가 그대로 남음');
+    s.eq(calls('open_score_add').filter((x) => x.args.p_req === 'req-gggg-viaserver').length, 1, '대리 서버 기록에 p_req 가 그대로 남음');
   });
 
   await scenario(6.4, '+N 표시와 소리·도는 방향은 내가 준 점수 기준(다른 탭이 5초 안에 같은 팀을 바꿔도), 최종 표시값은 서버가 돌려준 값', async (s) => {
@@ -976,7 +933,7 @@ export async function scoreTests(only = []) {
     await setScores({ red: 100, blue: 200 });
     const { page } = await newCtx();
     await login(page);
-    await page.route(/\/rpc\/score_state$/, (r) => r.abort('failed')); // 5초 폴링이 끼어 화면이 먼저 따라오지 않게(다른 탭에서 방금 바뀐 상황을 만듦)
+    await page.route(/\/rpc\/open_score_state$/, (r) => r.abort('failed')); // 5초 폴링이 끼어 화면이 먼저 따라오지 않게(다른 탭에서 방금 바뀐 상황을 만듦)
     s.eq((await sc(page)).shown.red, 100, '(준비) 점수판이 빨강 100 을 보여 줌');
     const tags = (t) => page.locator(`#tags-${t} .delta`).allInnerTexts();
     const audioLog = () => page.evaluate(() => window.__scoreAudio.log.map((l) => l.dir));
@@ -997,7 +954,7 @@ export async function scoreTests(only = []) {
     await idle(page);
     s.eq([await textOf(page, 'blue'), (await dbScores()).blue], ['290', 290], '[아래] 최종 점수는 서버 값 290');
     // 조용히 맞추는 경우(폴링)는 차이를 그대로 씀: 소리 없음
-    await page.unroute(/\/rpc\/score_state$/);
+    await page.unroute(/\/rpc\/open_score_state$/);
     const n = (await audioLog()).length;
     await db.query("update team_scores set score = 500 where team = 'yellow'");
     await wait(page, () => window.__score.shown.yellow === 500, null, 15000);
@@ -1010,7 +967,7 @@ export async function scoreTests(only = []) {
     const { page } = await newCtx(REDUCED);
     await login(page);
     await pick(page, 'red');
-    const go = async (text, btn) => { const k = (await sc(page)).calls.score_add; await page.locator('#customAmt').fill(text); await page.locator(btn).click(); await wait(page, (n) => window.__score.calls.score_add >= n + 1 && !window.__score.busy, k); return scoreAddCalls().at(-1).args.p_delta; };
+    const go = async (text, btn) => { const k = (await sc(page)).calls.open_score_add; await page.locator('#customAmt').fill(text); await page.locator(btn).click(); await wait(page, (n) => window.__score.calls.open_score_add >= n + 1 && !window.__score.busy, k); return scoreAddCalls().at(-1).args.p_delta; };
     s.eq(await go('50', '#addBtn'), 50, '50 + 더하기 → +50');
     s.eq(await go('50', '#subBtn'), -50, '50 + 빼기 → −50');
     s.eq(await go('-50', '#subBtn'), -50, '−50 + 빼기 → −50(예전에는 +50 이 들어갔음)');
@@ -1019,9 +976,9 @@ export async function scoreTests(only = []) {
     s.eq(await go('+50', '#addBtn'), 50, '+50 + 더하기 → +50');
     s.eq(await go('−50', '#subBtn'), -50, '(유니코드 마이너스 −)50 + 빼기 → −50');
     // Shift+Enter 도 같음
-    const k = (await sc(page)).calls.score_add;
+    const k = (await sc(page)).calls.open_score_add;
     await page.locator('#customAmt').fill('-50'); await page.locator('#customAmt').press('Shift+Enter');
-    await wait(page, (n) => window.__score.calls.score_add >= n + 1 && !window.__score.busy, k);
+    await wait(page, (n) => window.__score.calls.open_score_add >= n + 1 && !window.__score.busy, k);
     s.eq(scoreAddCalls().at(-1).args.p_delta, -50, '−50 + Shift+Enter(빼기) → −50');
     s.eq((await dbScores()).red, 50 - 50 - 50 - 50 - 50 + 50 - 50 - 50, 'DB 합계가 위 요청들과 맞음');
     // 입력 칸이 부호·쉼표까지 담음: 직접 쳐서(maxlength 적용) 확인
@@ -1048,16 +1005,15 @@ export async function scoreTests(only = []) {
     await wait(page, () => window.__score.busy);
     await notBusy(page);
     s.eq([scoreAddCalls().at(-1).args.p_delta, await page.locator('#customAmt').inputValue()], [9, ''], '[칸] 보낸 값 그대로면 저장이 끝난 뒤 비워짐');
-    await page.unroute(/\/rpc\/score_add$/);
+    await page.unroute(/\/rpc\/open_score_add$/);
   });
 
-  await scenario(7, '연습 모드: 입구 확인 말고는 DB 요청 0건, 점수·연출·소리는 그대로, 새로 고치면 처음으로', async (s) => {
+  await scenario(7, '연습 모드: 비밀번호 없이 열리고 DB 요청 0건, 점수·연출·소리는 그대로, 새로 고치면 처음으로', async (s) => {
     await setScores({ red: 11, blue: 22, yellow: 33, green: 44 }); await resetRoster(db, { picked: true }); resetCalls();
     const { page } = await newCtx();
     await page.goto(`${server.url}/score.html?practice=1`);
-    s.eq(await enterGate(page), true, '연습 모드도 관리자 비밀번호를 넣어야 열림');
     await waitBoard(page);
-    s.eq(server.calls.map((c) => c.fn), ['board_state'], '입구 확인 한 번(board_state)만 서버에 감');
+    s.eq([await page.locator('#code, #loginView, #lockBtn').count(), server.calls.map((c) => c.fn)], [0, []], '연습 모드도 비밀번호 없이 바로 열리고, 서버 요청이 한 건도 없음');
     const st = await sc(page);
     s.eq([st.mode, st.shown, st.people], ['practice', ZERO, 29], '연습 점수는 0점에서 시작(DB 점수 11·22·33·44 는 안 보임) · 견본 이름 29명');
     s.eq(await page.evaluate(() => [document.getElementById('stage').dataset.mode, !document.getElementById('practiceBadge').hidden, !document.getElementById('watermark').hidden, document.title, document.getElementById('toPractice').hidden, document.getElementById('toLive').hidden, document.getElementById('toLive').getAttribute('href')]),
@@ -1079,15 +1035,14 @@ export async function scoreTests(only = []) {
     await page.locator('#undoBtn').click(); await notBusy(page); await idle(page);
     s.eq((await sc(page)).shown.yellow, 0, '연습에서도 되돌리기 동작');
     await sleep(6500); // 5초 새로 받기가 한 번 돌 만큼
-    s.eq(server.calls.map((c) => c.fn), ['board_state'], '연습 중 6.5초 동안에도 DB 요청은 입구 확인 한 건뿐(점수 읽기·쓰기·새로 받기 없음)');
-    s.eq([page.nrpc('score_add'), page.nrpc('score_state')], [0, 0], '브라우저가 score_add·score_state 를 아예 보내지 않음');
+    s.eq(server.calls.map((c) => c.fn), [], '연습 중 6.5초 동안에도 DB 요청이 0건(점수 읽기·쓰기·명단·새로 받기 없음)');
+    s.eq(page.rpcs, [], '브라우저가 rpc 요청을 아예 보내지 않음');
     s.eq(await dbScores(), { red: 11, blue: 22, yellow: 33, green: 44 }, 'DB 점수는 그대로');
     // 새로 고치면 처음(0점)으로
     await page.reload();
-    s.eq(await enterGate(page), false, '연습 화면도 같은 탭 새로 고침은 다시 안 묻고');
     await waitBoard(page);
     s.eq((await sc(page)).shown, ZERO, '새로 고치면 연습 점수는 처음(0점)으로 돌아감');
-    s.eq(server.calls.map((c) => c.fn), ['board_state', 'board_state'], '새로 고침 뒤에도 입구 재확인 한 건만 더 감');
+    s.eq(server.calls.map((c) => c.fn), [], '새로 고침 뒤에도 DB 요청 0건');
     s.eq(await dbScores(), { red: 11, blue: 22, yellow: 33, green: 44 }, '새로 고친 뒤에도 DB 점수 그대로');
     // 실제 화면은 DB 점수를 보여 줌(연습과 섞이지 않음)
     const live = await newCtx();
@@ -1130,7 +1085,7 @@ export async function scoreTests(only = []) {
     s.eq(await undoUi(), { last: null, off: true, what: '' }, '[되돌리기] 빨강이 다른 곳에서 0 으로 맞춰지면 되돌리기 단추가 꺼지고 "빨강 +10" 글자도 사라짐');
     await A.page.keyboard.press('KeyU'); await sleep(250);
     await A.page.locator('#undoBtn').click({ force: true, timeout: 1000 }).catch(() => {});
-    s.eq([calls('score_add').length, (await dbScores()).red, (await sc(A.page)).shown.red], [0, 0, 0], '[되돌리기] U 키를 눌러도(단추를 눌러도) 요청 0건 · 빨강 0 그대로(낡은 기록으로 −10 이 안 들어감)');
+    s.eq([calls('open_score_add').length, (await dbScores()).red, (await sc(A.page)).shown.red], [0, 0, 0], '[되돌리기] U 키를 눌러도(단추를 눌러도) 요청 0건 · 빨강 0 그대로(낡은 기록으로 −10 이 안 들어감)');
     // 관리자 페이지의 점수 초기화로 같은 팀이 맞춰지는 경우도 같음
     await give(A.page, 'green', 20); await idle(A.page);
     s.eq((await undoUi()).what, '초록 +20', '[되돌리기] 초록 +20 을 주면 다시 켜짐');
@@ -1206,7 +1161,7 @@ export async function scoreTests(only = []) {
       s.ok(f2.score.every((x) => x > f2.head && x > f2.names * 3 && x > f2.controlMax * 3), `[${lab}] 일반 점수(0~수십만)는 팀 이름(${f2.head.toFixed(0)}px)·이름(${f2.names.toFixed(0)}px)·조작부(${f2.controlMax.toFixed(0)}px)보다 훨씬 큼(점수 ${f2.score.map((x) => x.toFixed(0)).join('/')}px)`);
       // 큰 점수·음수
       await setScores({ red: 999999999, blue: -123456789, yellow: -1, green: 1000000 });
-      await page.reload(); await enterGate(page); await waitBoard(page); await fontSettled(page);
+      await page.reload(); await waitBoard(page); await fontSettled(page);
       await checkLayout(page, s, `${lab} 큰 점수·음수(999,999,999 / −123,456,789 / −1 / 1,000,000)`);
       const f1 = await fontSizes(page);
       s.ok(f1.score.every((x) => x > f1.names && x > f1.controlMax), `[${lab}] 9자리·음수에서도 점수(${f1.score.map((x) => x.toFixed(0)).join('/')}px)가 이름(${f1.names.toFixed(0)}px)·조작부(${f1.controlMax.toFixed(0)}px)보다 큼`);
@@ -1228,7 +1183,7 @@ export async function scoreTests(only = []) {
       await give(page, 'green', 10);
       s.eq((await sc(page)).errorKind, 'error', `[${lab}] 오류 상자 뜸`);
       await checkLayout(page, s, `${lab} 오류 상자가 떠 있을 때`);
-      await page.unroute(/\/rpc\/score_add$/);
+      await page.unroute(/\/rpc\/open_score_add$/);
       await page.locator('#alertClose').click();
       // 이름 숨김
       const boxTops = () => page.evaluate(() => ['red', 'blue', 'yellow', 'green'].map((t) => Math.round(document.getElementById(`score-${t}`).parentElement.getBoundingClientRect().top)));
@@ -1239,11 +1194,7 @@ export async function scoreTests(only = []) {
       s.eq(await boxTops(), tops0, `[${lab}] 이름을 숨겨도 점수 칸 자리가 그대로(이름 자리는 비워 둠)`);
       s.eq(new Set(tops0).size, 1, `[${lab}] 네 팀의 점수 칸이 같은 높이에 놓임`);
       await page.locator('#namesBtn').click();
-      // 소리 시험·확인 상자가 떠 있을 때도 무대 안
-      await page.locator('#lockBtn').click();
-      const dlg = await page.locator('.dlg-box').boundingBox();
-      s.ok(dlg.x >= 0 && dlg.y >= 0 && dlg.x + dlg.width <= w && dlg.y + dlg.height <= h, `[${lab}] 확인 상자가 화면 안`);
-      await page.locator('#dlgCancel').click();
+      s.eq(await page.locator('#lockBtn, #dlg').count(), 0, `[${lab}] 머리 줄에 "잠그기" 단추도, 확인 상자도 없음`);
       // 연습 모드(견본 이름)도 같은 틀
       const pr = await newCtx({ viewport: { width: w, height: h } });
       await login(pr.page, '?practice=1');
@@ -1314,7 +1265,7 @@ export async function scoreTests(only = []) {
     s.eq([(await sc(page)).muted, await page.locator('#status').innerText(), /→/.test(stGive)], [false, stGive, true], '[안내] 다른 안내(점수를 준 뒤 상태 줄)는 소리를 켜도 지워지지 않음');
     await page.locator('#soundBtn').click(); // 다시 끔(아래 새로 고침 시험이 끈 상태를 기대)
     await idle(page);
-    await page.reload(); await enterGate(page); await waitBoard(page);
+    await page.reload(); await waitBoard(page);
     s.eq(await au().then((x) => [x.muted, x.log.length]), [true, 0], '[끄기] 새로 고쳐도 소리 끔이 유지됨(기록은 새로 시작)');
     await page.locator('#soundBtn').click();
     s.eq(await au().then((x) => x.muted), false, '[끄기] 다시 켜면 켜짐');
@@ -1324,7 +1275,7 @@ export async function scoreTests(only = []) {
     s.eq([a.log.map((x) => x.dir), a.log[0].played, a.state], [['up'], true, 'running'], '[새로 고침 뒤] 첫 점수부터 up 요청 · 재생 예약 · 오디오 running');
     await idle(page);
     // 움직이는 점수 중 같은 요청이 두 번 기록되지 않음
-    s.eq(calls('score_add').length, page.nrpc('score_add'), '요청 수 일치');
+    s.eq(calls('open_score_add').length, page.nrpc('open_score_add'), '요청 수 일치');
   });
 
   await scenario(12, '키보드(1~4·Q W E·A S·Enter·Shift+Enter·U·M·H)·되돌리기·입력 중엔 가로채지 않음·팀 안 고르고 주기', async (s) => {
@@ -1338,7 +1289,7 @@ export async function scoreTests(only = []) {
     await page.keyboard.press('KeyQ');
     await page.locator('#customAmt').fill('5'); await page.locator('#addBtn').click();
     s.ok(/먼저 팀을 골라 주세요/.test(await page.locator('#status').innerText()), '[팀 안 고름] 직접 입력 더하기도 안내');
-    s.eq([page.nrpc('score_add'), (await sc(page)).team], [0, null], '[팀 안 고름] 서버 요청 0건 · 고른 팀 없음');
+    s.eq([page.nrpc('open_score_add'), (await sc(page)).team], [0, null], '[팀 안 고름] 서버 요청 0건 · 고른 팀 없음');
     await page.locator('#customAmt').fill(''); await page.evaluate(() => document.activeElement.blur());
     // 1~4 로 팀 고르기
     for (const [i, t] of TEAMS.entries()) {
@@ -1367,17 +1318,17 @@ export async function scoreTests(only = []) {
     // 입력 중에는 가로채지 않음
     await page.keyboard.press('Digit4'); await page.keyboard.press('Enter');
     const st0 = await sc(page);
-    const nIn = page.nrpc('score_add');
+    const nIn = page.nrpc('open_score_add');
     await page.keyboard.type('2'); await page.keyboard.type('q'); await page.keyboard.type('m'); await page.keyboard.type('h'); await page.keyboard.type('u');
     const st1 = await sc(page);
-    s.eq([await page.locator('#customAmt').inputValue(), st1.team, st1.muted, st1.namesHidden, page.nrpc('score_add')], ['2', 'green', st0.muted, st0.namesHidden, nIn], '[입력 중] 글자·숫자 키를 쳐도 팀이 안 바뀌고 소리·이름·되돌리기 키가 안 먹음(요청 수 그대로)');
+    s.eq([await page.locator('#customAmt').inputValue(), st1.team, st1.muted, st1.namesHidden, page.nrpc('open_score_add')], ['2', 'green', st0.muted, st0.namesHidden, nIn], '[입력 중] 글자·숫자 키를 쳐도 팀이 안 바뀌고 소리·이름·되돌리기 키가 안 먹음(요청 수 그대로)');
     await page.keyboard.press('Escape');
     s.eq(await page.evaluate(() => [document.getElementById('customAmt').value, document.activeElement.id !== 'customAmt']), ['', true], '[입력 중] Esc 는 비우고 나감');
     // 키 반복은 점수를 안 줌 / M · H
-    const nreq = page.nrpc('score_add');
+    const nreq = page.nrpc('open_score_add');
     await page.evaluate(() => { for (const c of ['KeyW', 'KeyU', 'Enter']) for (let i = 0; i < 3; i++) document.dispatchEvent(new KeyboardEvent('keydown', { code: c, key: c === 'Enter' ? 'Enter' : c.slice(3).toLowerCase(), repeat: true, bubbles: true })); });
     await sleep(250);
-    s.eq([page.nrpc('score_add') - nreq, await page.evaluate(() => document.activeElement.id !== 'customAmt')], [0, true], '[키 반복] W·U·Enter 를 누르고 있어도(repeat) 점수·되돌리기·입력 이동 없음');
+    s.eq([page.nrpc('open_score_add') - nreq, await page.evaluate(() => document.activeElement.id !== 'customAmt')], [0, true], '[키 반복] W·U·Enter 를 누르고 있어도(repeat) 점수·되돌리기·입력 이동 없음');
     // 키를 누르고 있어(keyboard.down 을 거듭해 repeat 가 됨) 소리·이름이 계속 바뀌지 않음: 한 번만
     const hold = async (code, n = 4) => { for (let i = 0; i < n; i++) await page.keyboard.down(code); await page.keyboard.up(code); };
     const m0 = (await sc(page)).muted;
@@ -1390,9 +1341,9 @@ export async function scoreTests(only = []) {
     s.eq((await sc(page)).namesHidden, !h0, '[키 반복] H 를 누르고 있어도 이름 숨김은 한 번만 바뀜');
     await hold('KeyH');
     s.eq((await sc(page)).namesHidden, h0, '[키 반복] H 를 다시 누르고 있으면 한 번 더 바뀜');
-    const rs = (await sc(page)).calls.score_state;
+    const rs = (await sc(page)).calls.open_score_state;
     await hold('KeyR', 6); await sleep(300);
-    s.ok((await sc(page)).calls.score_state - rs <= 1, '[키 반복] R 을 누르고 있어도 점수 새로 받기는 한 번만');
+    s.ok((await sc(page)).calls.open_score_state - rs <= 1, '[키 반복] R 을 누르고 있어도 점수 새로 받기는 한 번만');
     await page.keyboard.press('KeyM');
     s.eq(await page.evaluate(() => [window.__score.muted, document.getElementById('soundBtn').getAttribute('aria-pressed')]), [true, 'false'], '[키] M → 소리 끔');
     await page.keyboard.press('KeyM');
@@ -1400,10 +1351,10 @@ export async function scoreTests(only = []) {
     s.eq(await page.evaluate(() => [window.__score.namesHidden, document.getElementById('namesBtn').getAttribute('aria-pressed'), document.getElementById('stage').dataset.names]), [true, 'true', 'off'], '[키] H → 이름 숨김');
     await page.keyboard.press('KeyH');
     // 되돌리기
-    await clean(); await page.reload(); await enterGate(page); await waitBoard(page);
+    await clean(); await page.reload(); await waitBoard(page);
     resetCalls();
     await page.keyboard.press('KeyU'); await sleep(150);
-    s.eq(calls('score_add').length, 0, '[되돌리기] 준 것이 없으면 U 는 아무 일도 안 함(새로 고친 뒤 서버 요청 0건)');
+    s.eq(calls('open_score_add').length, 0, '[되돌리기] 준 것이 없으면 U 는 아무 일도 안 함(새로 고친 뒤 서버 요청 0건)');
     s.ok(await page.locator('#undoBtn').isDisabled(), '[되돌리기] 준 것이 없으면 단추 꺼짐');
     await page.keyboard.press('Digit2'); await page.keyboard.press('KeyW'); await notBusy(page);
     s.eq([await page.locator('#undoBtn').isDisabled(), (await page.locator('#undoWhat').innerText()).trim()], [false, '파랑 +50'], '[되돌리기] 주고 나면 단추가 켜지고 "파랑 +50" 표시');
@@ -1413,14 +1364,14 @@ export async function scoreTests(only = []) {
     s.eq(await page.evaluate((n) => window.__scoreAudio.log.slice(n).map((x) => x.dir), au0), ['down'], '[되돌리기] 되돌리는 점수도 연출·소리가 함께(down 1건)');
     s.ok(await page.locator('#undoBtn').isDisabled(), '[되돌리기] 되돌린 뒤에는 단추가 다시 꺼짐(한 번만)');
     await page.keyboard.press('KeyU'); await sleep(200);
-    s.eq(calls('score_add').map((c) => c.args.p_delta), [50, -50], '[되돌리기] U 를 또 눌러도 더 안 되돌려짐(요청은 +50, −50 두 번뿐)');
+    s.eq(calls('open_score_add').map((c) => c.args.p_delta), [50, -50], '[되돌리기] U 를 또 눌러도 더 안 되돌려짐(요청은 +50, −50 두 번뿐)');
     // 단추로 되돌리기 + 두 번 빠르게 눌러도 한 번
     await page.keyboard.press('Digit3'); await page.keyboard.press('KeyE'); await notBusy(page);
     await slowAdd(page, 600);
     await page.evaluate(() => { const b = document.getElementById('undoBtn'); b.click(); b.click(); b.click(); });
     await notBusy(page);
-    s.eq([(await dbScores()).yellow, calls('score_add').map((c) => c.args.p_delta).slice(2)], [0, [100, -100]], '[되돌리기] 단추를 빠르게 여러 번 눌러도 −100 한 번만(되돌리기가 중복되지 않음)');
-    await page.unroute(/\/rpc\/score_add$/);
+    s.eq([(await dbScores()).yellow, calls('open_score_add').map((c) => c.args.p_delta).slice(2)], [0, [100, -100]], '[되돌리기] 단추를 빠르게 여러 번 눌러도 −100 한 번만(되돌리기가 중복되지 않음)');
+    await page.unroute(/\/rpc\/open_score_add$/);
     // 되돌리기는 마지막으로 준 팀에(다른 팀을 골랐어도)
     await page.keyboard.press('Digit1'); await page.keyboard.press('KeyW'); await notBusy(page);
     await page.keyboard.press('Digit4');
@@ -1466,13 +1417,13 @@ export async function scoreTests(only = []) {
     await page.locator('#namesBtn').click();
     s.eq(await page.evaluate(() => [window.__score.namesHidden, document.getElementById('namesBtn').textContent, document.getElementById('namesBtn').getAttribute('aria-pressed'), getComputedStyle(document.getElementById('names-red')).visibility, document.getElementById('stage').dataset.names]), [true, '이름 보이기', 'true', 'hidden', 'off'], '[숨기기] 누르면 이름이 안 보임');
     s.ok(((await page.locator('#score-red').boundingBox()).height) > 50, '[숨기기] 점수는 그대로 크게 보임');
-    await page.reload(); await enterGate(page); await waitBoard(page);
+    await page.reload(); await waitBoard(page);
     s.eq(await page.evaluate(() => [window.__score.namesHidden, getComputedStyle(document.getElementById('names-red')).visibility]), [true, 'hidden'], '[숨기기] 새로 고쳐도 숨김 유지(이 탭)');
     await page.locator('#namesBtn').click();
     s.eq(await page.evaluate(() => [window.__score.namesHidden, getComputedStyle(document.getElementById('names-red')).visibility]), [false, 'visible'], '[숨기기] 다시 누르면 보임');
     await page.keyboard.press('KeyH'); await page.keyboard.press('KeyH');
     s.eq(await page.evaluate(() => window.__score.namesHidden), false, '[숨기기] H 키로도 켜고 끔');
-    s.eq(calls('score_add').length, 0, '이름을 시험하는 동안 점수 쓰기 요청 0건');
+    s.eq(calls('open_score_add').length, 0, '이름을 시험하는 동안 점수 쓰기 요청 0건');
   });
 
   // ── 정리 · 보고 ──────────────────────────────────────

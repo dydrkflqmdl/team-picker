@@ -19,6 +19,7 @@
 --   board_state() / admin_assign() / admin_clear() / admin_set()  ← 진행자용 (관리자 비밀번호 필요)
 --   admin_shuffle()  ← 진행자용: 팀·방·탑승 차량 자동 섞기(안 뽑은 사람만 / 전부 새로). 규칙은 참가자 뽑기 함수 그대로(맨 아래 '자동 섞기')
 --   visit_list() / visit_add() / visit_update() / visit_hide() / visit_title_set() / visit_uncheck_all()  ← 진행자용: 사전 답사 체크리스트(맨 아래 '사전 답사'. 이 구역만 따로 Run 하려면 supabase_site_visit.sql)
+--   open_*()  ← 누구나: 비밀번호 없이 여는 발표용 뽑기·점수판·사전 답사 화면용(맨 아래 '비밀번호 없이 여는 화면'·'사전 답사'). 지우기·덮어쓰기는 열지 않음
 -- 여럿이 동시에 뽑을 때: pick() 끼리, pick_room() 끼리만 한 명씩 차례로 처리한다(둘은 서로 다른 차례라 서로 기다리지 않음).
 --   메뉴 고르기·진행자 저장은 뽑기의 차례 잠금을 기다리지 않지만, 진행자의 자동 섞기(admin_shuffle)가 도는 0.1~0.3초 동안은 명단 쓰기(메뉴 고르기·진행자 저장 포함)가 잠깐 기다린다. 읽기(board_state 등)는 기다리지 않는다.
 -- 참가자 요청의 제한 시간: 맨 아래에서 anon 을 8초로 늘린다(Supabase 기본 3초).
@@ -1635,12 +1636,72 @@ revoke all on function public.score_state(text), public.score_add(text, text, bi
 grant execute on function public.score_state(text), public.score_add(text, text, bigint, text) to anon, authenticated;
 notify pgrst, 'reload schema';  -- Supabase API(PostgREST)가 새 함수를 바로 알게 함
 
+-- ══ 비밀번호 없이 여는 화면(발표용 뽑기·점수판·스톱워치·사전 답사) ══════════
+-- 이 화면들은 관리자 비밀번호 없이 열린다. 그 화면이 쓰는 일만 비밀번호 없는 open_* 함수로 따로 연다(누구나 부를 수 있음).
+-- 관리자 페이지(board.html)가 쓰는 기존 함수(board·score_add·admin_shuffle·visit_* 등)는 그대로 비밀번호를 검사한다.
+-- 검사·로직을 한 곳에 두려고, open_* 는 config 의 관리자 비밀번호를 안에서 읽어 기존 함수를 그대로 부른다(비밀번호는 밖으로 나가지 않음).
+--   그래서 관리자 비밀번호가 아직 설정되지 않았으면 감싸개(open_room_fill·open_score_*·open_visit_*)는 '관리자 비밀번호가 아직 설정되지 않았어요' 로 거절한다.
+--   open_draw_people·open_team_people 은 기존 함수를 부르지 않고 표를 직접 읽으므로 거절하지 않는다.
+-- 지우기·덮어쓰기(admin_reset·admin_clear·admin_reset_all·admin_shuffle 의 'all'·admin_remove·visit_hide·visit_uncheck_all 등)는 열지 않는다.
+--   화면이 그때만 비밀번호를 물어 기존 함수를 부른다.
+--   open_draw_people / open_room_fill / open_score_state / open_score_add / open_team_people  ← 여기
+--   open_visit_list / open_visit_add / open_visit_update / open_visit_title_set  ← 맨 아래 '사전 답사' 구역
+
+-- 발표용 뽑기 화면의 명단: {"people": [{id, dept, name, gender, team, room, team_excluded}, …]} — board() 와 같은 순서.
+-- 직급·임원 여부·뽑은 시각·메뉴·자유시간·점심·일정표는 주지 않는다.
+create or replace function public.open_draw_people() returns json
+language sql stable security definer set search_path = public as $$
+  select json_build_object('people', coalesce(json_agg(json_build_object(
+           'id', id, 'dept', dept, 'name', name, 'gender', gender, 'team', team, 'room', room,
+           'team_excluded', id = any (e.ex))
+           order by picked_at nulls last, dept, name), '[]'::json))
+  from people, (select coalesce(team_exclude_ids(), '{}') as ex) e
+$$;
+
+-- 방 없는 사람만 방을 정한다(이미 정해진 방은 그대로) = admin_shuffle(…, 'room', 'fill'). 돌려주는 값도 같다. 'all'·팀·차량은 열지 않는다.
+create or replace function public.open_room_fill() returns json
+language sql security definer set search_path = public as $$
+  select admin_shuffle((select value from config where key = 'admin_code'), 'room', 'fill')
+$$;
+
+-- 네 팀의 지금 점수 = score_state()
+create or replace function public.open_score_state() returns json
+language sql security definer set search_path = public as $$
+  select score_state((select value from config where key = 'admin_code'))
+$$;
+
+-- 점수 더하기 = score_add()(같은 검사·같은 요청 번호 중복 막기)
+create or replace function public.open_score_add(p_team text, p_delta bigint, p_req text default null) returns json
+language sql security definer set search_path = public as $$
+  select score_add((select value from config where key = 'admin_code'), p_team, p_delta, p_req)
+$$;
+
+-- 팀이 정해진 사람만: {"people": [{dept, name, team}, …]} (부서·이름 순)
+create or replace function public.open_team_people() returns json
+language sql stable security definer set search_path = public as $$
+  select json_build_object('people', coalesce(json_agg(json_build_object('dept', dept, 'name', name, 'team', team)
+           order by dept, name), '[]'::json))
+  from people
+  where team is not null
+$$;
+
+revoke all on function
+  public.open_draw_people(), public.open_room_fill(), public.open_score_state(),
+  public.open_score_add(text, bigint, text), public.open_team_people()
+  from public;
+grant execute on function
+  public.open_draw_people(), public.open_room_fill(), public.open_score_state(),
+  public.open_score_add(text, bigint, text), public.open_team_people()
+  to anon, authenticated;
+notify pgrst, 'reload schema';  -- Supabase API(PostgREST)가 새 함수를 바로 알게 함
+
 -- ── 사전 답사 ──────────────────────────────────────────────
 -- 이 구역은 supabase.sql 맨 끝의 '사전 답사' 구역과 글자 그대로 같다. 이 파일만 따로 Run 해도 된다
 -- (먼저 supabase.sql 이 한 번은 적용돼 있어야 한다: config 표와 check_admin 함수를 쓴다).
 -- 여러 번 Run 해도 안전하다: 표는 없을 때만 만들고 함수는 새로 덮어쓰므로, 적어 둔 항목·체크 표시·제목은 그대로 남는다.
 -- 관리자 페이지의 '사전 답사' 칸이 쓴다(12월 8일 현장 답사 때 휴대폰으로 체크하고 항목을 더한다). 참가자 화면은 이 표를 읽지도 쓰지도 못한다.
 --   visit_list / visit_add / visit_update / visit_hide / visit_title_set / visit_uncheck_all  ← 진행자용 (관리자 비밀번호 필요)
+--   open_visit_list / open_visit_add / open_visit_update / open_visit_title_set  ← 비밀번호 없이 여는 사전 답사 화면용(누구나). 숨기기·모두 해제는 열지 않음
 -- 전체 초기화(admin_reset_all)·admin_clear 는 이 데이터를 건드리지 않는다.
 -- 항목 지우기는 실제로 지우지 않고 숨긴다(hidden). 행은 남으므로 되살릴 수 있다.
 -- 답사 제목(날짜·장소·참석자 한 줄)은 일정표처럼 config 표의 한 줄('site_visit_title')에 둔다.
@@ -1827,5 +1888,43 @@ revoke all on function
 grant execute on function
   public.visit_list(text), public.visit_add(text, text, text, text, text), public.visit_update(text, bigint, jsonb),
   public.visit_hide(text, bigint), public.visit_title_set(text, text), public.visit_uncheck_all(text)
+  to anon, authenticated;
+notify pgrst, 'reload schema';  -- Supabase API(PostgREST)가 새 함수를 바로 알게 함
+
+-- 비밀번호 없이 여는 사전 답사 화면용(누구나): 위 visit_list·visit_add·visit_update·visit_title_set 과 같은 검사·같은 꼴.
+-- config 의 관리자 비밀번호를 안에서 읽어 그 함수를 그대로 부른다(비밀번호는 밖으로 나가지 않음. 설정 전이면 그 함수처럼 거절).
+-- 숨기기(visit_hide)·모두 해제(visit_uncheck_all)는 열지 않는다. visit_update 는 done·zone·task·owner·memo 키만 받는다.
+create or replace function public.open_visit_list() returns json
+language sql security definer set search_path = public as $$
+  select visit_list((select value from config where key = 'admin_code'))
+$$;
+
+create or replace function public.open_visit_add(p_zone text, p_task text, p_owner text default '', p_memo text default '') returns json
+language plpgsql security definer set search_path = public as $$
+begin
+  -- 비밀번호 없이 누구나 부르므로 항목 수에 상한을 둔다(숨긴 항목은 세지 않음). 관리자용 visit_add 는 상한 없음.
+  if (select count(*) from site_visit_items where not hidden) >= 300 then
+    raise exception '항목이 너무 많아요(300개까지). 관리자에게 정리를 부탁해 주세요.';
+  end if;
+  return visit_add((select value from config where key = 'admin_code'), p_zone, p_task, p_owner, p_memo);
+end $$;
+
+create or replace function public.open_visit_update(p_id bigint, p_row jsonb) returns json
+language sql security definer set search_path = public as $$
+  select visit_update((select value from config where key = 'admin_code'), p_id, p_row)
+$$;
+
+create or replace function public.open_visit_title_set(p_title text) returns void
+language sql security definer set search_path = public as $$
+  select visit_title_set((select value from config where key = 'admin_code'), p_title)
+$$;
+
+revoke all on function
+  public.open_visit_list(), public.open_visit_add(text, text, text, text),
+  public.open_visit_update(bigint, jsonb), public.open_visit_title_set(text)
+  from public;
+grant execute on function
+  public.open_visit_list(), public.open_visit_add(text, text, text, text),
+  public.open_visit_update(bigint, jsonb), public.open_visit_title_set(text)
   to anon, authenticated;
 notify pgrst, 'reload schema';  -- Supabase API(PostgREST)가 새 함수를 바로 알게 함

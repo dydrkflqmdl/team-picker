@@ -57,23 +57,7 @@ body.draw { margin: 0; overflow: hidden; display: flex; align-items: center; jus
 .note b { color: var(--ink); }
 .loading { font-size: calc(var(--u) * 2.4); color: var(--dim); }
 
-/* 비밀번호 */
-.panel { display: flex; flex-direction: column; gap: calc(var(--u) * 1.2); width: calc(var(--u) * 46); padding: calc(var(--u) * 2.6); border-radius: calc(var(--u) * 1.6);
-         background: var(--panel); border: calc(var(--u) * .12) solid var(--line2); text-align: left; }
-.panel h2 { margin: 0; font-size: calc(var(--u) * 2.6); }
-.panel p { margin: 0; font-size: calc(var(--u) * 1.4); }
-.panel input { margin: 0; padding: calc(var(--u) * .9) calc(var(--u) * 1.2); border-radius: calc(var(--u) * .8); border: calc(var(--u) * .12) solid var(--line2);
-               background: rgb(0 0 0 / .3); color: var(--ink); font-size: calc(var(--u) * 2); }
-.panel .err { color: var(--bad); font-size: calc(var(--u) * 1.5); }
-.panel .err:empty { display: none; }
-/* 입구: 맨 위 줄 없이 무대 가운데. 통신 오류는 틀린 비밀번호(빨강)와 다른 색(노랑)으로 */
-.gate .panel { width: calc(var(--u) * 52); }
-.gate .panel input:disabled { opacity: .6; }
-.gate-acts { display: flex; flex-wrap: wrap; gap: calc(var(--u) * 1); }
-.gate-acts .btn { flex: 1 1 auto; }
 .btn:disabled { opacity: .45; cursor: default; }
-.panel .info { color: var(--dim); font-size: calc(var(--u) * 1.5); }
-.panel .err[data-kind="offline"], .panel .err[data-kind="server"] { color: var(--gold); }
 
 /* 첫 화면: 무엇을 뽑을지 */
 .choices { display: flex; gap: calc(var(--u) * 2.4); }
@@ -233,6 +217,12 @@ body.draw { margin: 0; overflow: hidden; display: flex; align-items: center; jus
 .dlg-box h2 { margin: 0 0 calc(var(--u) * 1.2); font-size: calc(var(--u) * 2.8); }
 .dlg-box p { margin: 0 0 calc(var(--u) * 2); font-size: calc(var(--u) * 1.7); color: var(--dim); }
 .dlg-box p b { color: var(--ink); }
+/* 비밀번호를 묻는 확인 상자(모두 비우기) */
+.dlg-box input { display: block; width: 100%; box-sizing: border-box; margin: 0 0 calc(var(--u) * 1.2); padding: calc(var(--u) * .9) calc(var(--u) * 1.2); border-radius: calc(var(--u) * .8); border: calc(var(--u) * .12) solid var(--line2);
+                 background: rgb(0 0 0 / .3); color: var(--ink); font-size: max(16px, calc(var(--u) * 2)); text-align: center; }
+.dlg-box input[hidden] { display: none; }
+.dlg-box .dlg-err { margin: 0 0 calc(var(--u) * 1.2); color: var(--bad); font-size: calc(var(--u) * 1.5); }
+.dlg-box .dlg-err:empty { display: none; }
 
 /* 연습 표시: 무대 가운데 큰 비스듬한 글자 + 맨 위 노란 표시 */
 .watermark { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; pointer-events: none;

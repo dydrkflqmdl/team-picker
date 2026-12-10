@@ -6,36 +6,18 @@
   <title>스톱워치 · 타이머</title>
   <meta name="robots" content="noindex" />
   <meta name="color-scheme" content="dark" />
-  <!-- 프로젝터에 띄우는 스톱워치·타이머 화면. 관리자 페이지(board.html) 맨 위 단추로만 열림. 관리자 비밀번호를 넣어야 열림.
-       비밀번호를 넣기 전에는 아래 입구(#loginView)만 있고, 본 화면은 <template id="appTpl"> 안에 있다가 통과한 뒤에 만들어짐(timer.js). 브금 <audio>(audio/stopwatch-bgm.mp3)도 통과한 뒤에만 만들어 mp3 를 받지 않음.
+  <!-- 프로젝터에 띄우는 스톱워치·타이머 화면. 관리자 페이지(board.html) 맨 위 단추로 열 수 있고, 비밀번호 없이 바로 열림(DB 를 안 씀).
+       브금 <audio>(audio/stopwatch-bgm.mp3)는 timer.js 가 preload=none 으로 만들어 켜기 전에는 mp3 를 받지 않음.
        style.css·common.js·timer.css·timer.js 를 고치면 아래 v 숫자를 올린다(style.css·common.js 는 visit.html 등과 같은 숫자로) -->
   <link rel="stylesheet" href="style.css?v=6" />
-  <link rel="stylesheet" href="timer.css?v=4" />
+  <link rel="stylesheet" href="timer.css?v=5" />
   <script src="supabase.js?v=2.117.3" integrity="sha384-BWcjm9OdFth9TbhCxZPdm+gAOUMAzQy9nmTs12ioXdCcbVnJaPMn+fMUoQCLt60R"></script>
   <script src="common.js?v=16"></script>
 </head>
-<body class="timerpage">
-<div class="stage" id="stage" data-view="login">
+<body class="timerpage" data-phase="app">
+<div class="stage" id="stage" data-view="app">
   <p class="error" id="error" role="alert" data-testid="timer-page-error"></p>
 
-  <section class="view center gate" id="loginView" data-testid="timer-login">
-    <div class="panel" id="codeForm" role="group" aria-labelledby="gateTitle" data-testid="timer-login-form">
-      <h2 id="gateTitle">담당자 확인</h2>
-      <p class="dim" id="gateLead" data-testid="timer-login-lead">관리자 비밀번호를 넣어야 스톱워치·타이머가 열려요.</p>
-      <input id="code" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="200"
-             data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"
-             placeholder="관리자 비밀번호" aria-label="관리자 비밀번호" aria-describedby="loginErr" data-testid="timer-code" />
-      <div class="gate-acts">
-        <button class="btn primary" id="loginBtn" type="button" data-testid="timer-login-submit">들어가기</button>
-        <button class="btn" id="reconnectBtn" type="button" data-testid="timer-reconnect" hidden>다시 연결</button>
-      </div>
-      <p class="info" id="gateInfo" role="status" data-testid="timer-login-info" hidden></p>
-      <p class="err" id="loginErr" role="alert" data-testid="timer-login-error"></p>
-    </div>
-  </section>
-</div>
-
-<template id="appTpl">
   <header class="top" data-testid="timer-top">
     <h1 id="title">스톱워치 · 타이머</h1>
     <!-- 브금 독: 재생기 없이 단추+안내 한 줄만. 패널 밖(머리 줄)에 한 번만 있고 탭을 바꿔도 그대로. 소리는 JS 가 만드는 숨은 <audio id="bgmAudio"> -->
@@ -45,7 +27,6 @@
     </aside>
     <div class="top-r">
       <a class="btn ghost" id="toBoard" href="board.html" data-testid="timer-to-board">관리자 페이지</a>
-      <button class="btn ghost" id="lockBtn" type="button" data-testid="timer-lock" title="이 탭에 기억한 비밀번호를 지우고 비밀번호 입력 화면으로">🔒 잠그기</button>
     </div>
   </header>
 
@@ -92,7 +73,7 @@
       </div>
     </section>
   </main>
-</template>
-<script src="timer.js?v=4"></script>
+</div>
+<script src="timer.js?v=5"></script>
 </body>
 </html>

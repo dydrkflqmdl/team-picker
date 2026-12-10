@@ -3,7 +3,7 @@
 // 점수는 DB(team_scores)에 저장된다. 이 화면은 점수를 계산해서 덮어쓰지 않고, 서버 함수 score_add 에게 "이 팀에 +50" 만 말한다.
 //   서버가 현재 값에 더하고 갱신한 네 팀 점수를 돌려주므로(한 문장으로 더함), 탭을 두 개 열어 동시에 줘도 어긋나지 않는다.
 //   화면에 보이는 점수는 늘 '서버가 돌려준 값'이다: 누르면 먼저 서버에 저장하고, 답이 오면 이전 점수에서 그 값까지 숫자가 세어 올라가(내려가)는 연출이 돈 뒤 멈춘다(답이 오기 전엔 연출 없음).
-// 입구: 관리자 비밀번호를 넣어야 열린다(뽑기 화면 draw.js 와 같은 방식, 기억 키만 따로 score-gate). 연습 모드(?practice=1)는 입구 확인 말고는 DB 를 부르지 않는다.
+// 비밀번호 없이 바로 열린다: 점수 읽기·주기·명단은 모두 비밀번호가 필요 없는 공개 함수(open_score_state·open_score_add·open_team_people). 연습 모드(?practice=1)는 DB 를 부르지 않는다.
 // 시험용 관측: window.__score(화면 상태 요약, 읽기 전용) · window.__scoreAudio(소리 요청 기록).
 
 // ── 바꾸기 쉬운 설정 ─────────────────────────────────────
@@ -38,8 +38,7 @@ window.__scoreAudio = { log: [], muted: false, started: false, state: 'none', cu
   if (typeof window.__TEST_TIMING__ === 'function') Object.assign(C, window.__TEST_TIMING__(C)); // 시험 전용: Playwright addInitScript 로 넣은 함수가 있을 때만 연출 시간을 줄임(주소로는 못 켬). 없으면 아무것도 안 함
   const params = new URLSearchParams(location.search);
   const PRACTICE = params.get('practice') === '1';
-  const isAuthErr = (e) => !PRACTICE && /비밀번호/.test(String(e && e.message));
-  const fmt = (n) => (n < 0 ? '−' : '') + Math.abs(n).toLocaleString('en-US'); // 화면용(마이너스는 − 기호)
+    const fmt = (n) => (n < 0 ? '−' : '') + Math.abs(n).toLocaleString('en-US'); // 화면용(마이너스는 − 기호)
   const signed = (d) => (d > 0 ? '+' : '−') + Math.abs(d).toLocaleString('en-US');
   const label = (t) => `${TEAMS[t]} 팀`;
   // 점수 요청마다 붙이는 고유 번호(서버 score_add 의 p_req: 8~64자, 영문·숫자·-·_). 같은 번호가 두 번 도착해도 서버는 한 번만 더함
@@ -174,122 +173,17 @@ window.__scoreAudio = { log: [], muted: false, started: false, state: 'none', cu
   // 첫 사용자 동작(키·클릭)에서 오디오를 깨움: 새로 고친 뒤(입구를 건너뛰고 열림) 첫 단추·키부터 소리가 나게
   for (const t of ['pointerdown', 'keydown']) document.addEventListener(t, () => audio.unlock(), true);
 
-  // ── 입구(진행자 확인) ─────────────────────────────────
-  // 관리자 비밀번호를 넣어야 화면이 열린다(연습 모드도 같음). 맞는지는 서버가 판단한다: check_admin 은 브라우저에서 직접 부를 수 없어
-  // 그것을 거치는 관리자 읽기 함수 board_state 로 확인한다(관리자 페이지·뽑기 화면과 같은 방법).
-  // 기억: 이 탭의 sessionStorage(GATE_KEY)에만 — 같은 탭에서 새로 고치면 다시 묻지 않고(대신 서버에 다시 확인), 탭을 닫으면 사라진다.
-  //   localStorage·쿠키에는 적지 않고, 관리자 페이지가 localStorage 에 저장한 비밀번호도 읽지 않는다(새 탭은 직접 넣음).
-  // 다시 확인할 때 서버가 비밀번호를 거절하면 기억을 지우고 입구에 남고, 통신이 안 되면(틀린 것과 구분) 기억은 둔 채 '다시 연결'을 보인다.
-  const GATE_KEY = 'score-gate';
-  const GATE_NOTE_KEY = 'score-gate-note'; // 잠근 뒤 다시 열린 입구에 보일 안내('lock' | 'auth'). 비밀번호 아님, 한 번 읽고 지움
-  const sess = sessionSlot(GATE_KEY);
-  const gate = { state: 'idle', busy: false, retry: null, retryAuto: false, checks: 0 };
-  let app = null; // 입구를 통과하면 startApp 이 돌려준 상태 요약 함수
-  // state: idle · checking · wrong(비밀번호 거절) · offline(통신 오류) · server(그 밖의 서버 오류) · locked(잠가서 다시 여는 중)
-  function gateUi(state, err, info) {
-    gate.state = state;
-    const wait = state === 'checking' || state === 'locked';
-    $('#stage').dataset.view = 'login';
-    document.body.dataset.phase = 'login';
-    $('#code').disabled = wait;
-    $('#loginBtn').disabled = wait;
-    $('#reconnectBtn').hidden = !gate.retry || state === 'locked';
-    $('#reconnectBtn').disabled = wait;
-    $('#gateInfo').textContent = info || '';
-    $('#gateInfo').hidden = !info;
-    $('#loginErr').textContent = err || '';
-    $('#loginErr').dataset.kind = err ? state : '';
-    if (!wait) $('#code').focus();
-  }
-  async function check(c, auto) {
-    if (gate.busy || app) return;
-    gate.busy = true;
-    gate.checks++;
-    gateUi('checking', '', auto ? '이 탭에서 확인한 비밀번호를 서버에 다시 확인하고 있어요…' : '확인하고 있어요…');
-    let d;
-    try {
-      d = await rpc('board_state', { p_code: c }); // 성공 = 관리자 비밀번호가 맞음
-      if (!d || !Array.isArray(d.people)) throw new Error('서버 답을 제대로 받지 못했어요.');
-    } catch (e) {
-      gate.busy = false;
-      const msg = String((e && e.message) || '');
-      if (/비밀번호/.test(msg)) {
-        sess.clear();
-        gate.retry = null;
-        return gateUi('wrong', /틀렸/.test(msg) ? (auto ? '관리자 비밀번호가 바뀌었어요. 새 비밀번호를 넣어 주세요.' : '비밀번호가 맞지 않아요. 다시 넣어 주세요.') : msg);
-      }
-      gate.retry = c; // 맞는지 아직 모름(기억은 그대로). '다시 연결'이 같은 값으로 다시 보냄(메모리에만)
-      gate.retryAuto = auto;
-      if ((e && e.retryable) || /연결이 느려요|인터넷 연결/.test(msg)) {
-        return gateUi('offline', '서버와 연결이 안 돼 비밀번호를 확인하지 못했어요(비밀번호가 틀렸다는 뜻은 아니에요). 인터넷 연결을 확인한 뒤 ‘다시 연결’을 눌러 주세요.');
-      }
-      return gateUi('server', `서버가 확인하지 못했어요: ${msg || '알 수 없는 오류'} 잠시 뒤 ‘다시 연결’을 눌러 주세요.`);
-    }
-    gate.busy = false;
-    gate.retry = null;
-    sess.set(c);
-    $('#code').value = '';
-    $('#loginErr').textContent = '';
-    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-    app = startApp(c, PRACTICE ? null : d.people); // 연습 모드는 받은 실제 명단을 쓰지 않음
-  }
-  function gateSubmit() {
-    if (gate.busy || app) return;
-    audio.unlock(); // 비밀번호 제출은 사용자 동작 — 여기서 오디오를 깨워 두면 들어와서 첫 점수부터 소리가 남
-    const c = $('#code').value;
-    $('#code').value = '';
-    if (!c.trim()) return gateUi('idle', '관리자 비밀번호를 넣어 주세요.');
-    check(c, false);
-  }
-  $('#code').addEventListener('keydown', (e) => { // 입구에서 Enter 는 비밀번호 제출로만
-    if (e.key !== 'Enter' || e.isComposing) return;
-    e.preventDefault();
-    if (!e.repeat) gateSubmit();
-  });
-  $('#loginBtn').addEventListener('click', gateSubmit);
-  $('#reconnectBtn').addEventListener('click', () => { audio.unlock(); if (gate.retry) check(gate.retry, gate.retryAuto); });
-  function gateInit() {
-    let note = null;
-    try { note = sessionStorage.getItem(GATE_NOTE_KEY); sessionStorage.removeItem(GATE_NOTE_KEY); } catch {}
-    const saved = sess.get();
-    if (saved) return check(saved, true); // 같은 탭에서 새로 고침: 묻지 않고 서버에 다시 확인
-    if (note === 'auth') return gateUi('wrong', '관리자 비밀번호가 바뀌었어요. 새 비밀번호를 넣어 주세요.');
-    gateUi('idle', '', note === 'lock' ? '화면을 잠갔어요. 다시 열려면 관리자 비밀번호를 넣어 주세요.' : '');
-  }
-  // 잠그기(또는 들어온 뒤 서버가 비밀번호를 거절함): 이 탭의 기억을 지우고, 화면에 남은 점수·이름 DOM 을 바로 없앤 뒤 페이지를 다시 불러 입구로.
-  let locking = false;
-  let stopApp = () => {}; // startApp 이 정해 두는 '주기적 받기 멈추기'(잠그는 순간 5초 타이머를 지움)
-  function lockNow(reason) {
-    if (locking) return;
-    locking = true;
-    stopApp();
-    sess.clear();
-    audio.cut();
-    try { sessionStorage.setItem(GATE_NOTE_KEY, reason === 'lock' ? 'lock' : 'auth'); } catch {}
-    const stop = (e) => { e.stopImmediatePropagation(); e.preventDefault(); };
-    for (const t of ['keydown', 'keyup', 'keypress', 'click', 'mousedown']) window.addEventListener(t, stop, true);
-    for (const el of [...$('#stage').children]) if (el.id !== 'loginView' && el.id !== 'error') el.remove();
-    $('#error').textContent = '';
-    document.title = '팀 점수판';
-    delete $('#stage').dataset.mode;
-    app = null;
-    $('#loginView').hidden = false;
-    gateUi('locked', '', navigator.onLine === false ? '화면을 잠갔어요. 인터넷이 연결되면 새로 고쳐 주세요.' : '잠그는 중…');
-    location.reload();
-  }
+  let app = null; // startApp 이 돌려준 상태 요약 함수
   Object.defineProperty(window, '__score', { // 시험용 상태 요약(읽기 전용)
     configurable: false,
     enumerable: false,
     get() {
-      if (app) return app();
-      return Object.freeze({ version: 1, mode: PRACTICE ? 'practice' : 'live', view: 'login', phase: 'login', gate: gate.state, ready: false, busy: gate.busy,
-        error: null, calls: Object.freeze({ board_state: gate.checks, score_state: 0, score_add: 0 }) });
+      return app ? app() : Object.freeze({ version: 1, mode: PRACTICE ? 'practice' : 'live', view: 'board', phase: 'loading', ready: false, busy: false, error: null });
     },
   });
 
-  function startApp(code, first) { // code: 서버가 맞다고 한 관리자 비밀번호, first: 그때 받은 명단(연습 모드는 null)
+  function startApp() {
     $('#stage').append($('#appTpl').content.cloneNode(true));
-    $('#loginView').hidden = true;
     const stage = $('#stage');
     stage.dataset.view = 'board';
     stage.dataset.mode = PRACTICE ? 'practice' : 'live';
@@ -307,21 +201,20 @@ window.__scoreAudio = { log: [], muted: false, started: false, state: 'none', cu
       pend: new Map(),     // 응답을 못 받아 서버에 들어갔는지 모르는 요청들: '팀|점수' → {team, delta, req, until}. 같은 팀·같은 점수를 다시 누르면 같은 번호(req)로 보냄(늦게 도착한 원래 요청과 겹쳐도 한 번만 더해짐). 다른 점수를 줘도 지우지 않음
       last: null,          // 마지막으로 성공한 {team, delta} (되돌리기용)
       writes: 0,           // 저장 요청이 시작·끝날 때마다 +1: 새로 받기 도중에 저장이 끼었는지 알아봄
-      people: first || [], // board_state 의 명단
+      people: [],          // open_team_people 의 명단(연습 모드는 견본)
       namesSig: '',
       namesOff: false,
       polling: false,
       pollAgain: false,
       pollFails: 0,
       pollTimer: 0,
-      dialog: null,
       alert: null,         // {kind: 'error'|'warn', msg, scope}
       status: '',
       tagN: 0,
       soundNote: false,    // 지금 안내 줄이 '소리가 꺼져 있어서 안 들려요'인지
     };
     try { S.namesOff = sessionStorage.getItem('score-names-off') === '1'; } catch {}
-    const calls = { board_state: 0, score_state: 0, score_add: 0 }; // 시험용: 입구 다음에 보낸 요청 수
+    const calls = { open_team_people: 0, open_score_state: 0, open_score_add: 0 }; // 시험용: 보낸 요청 수
 
     // ── DB 호출(실제) · 연습 모드 ─────────────────────────
     const checkScores = (d) => {
@@ -329,17 +222,17 @@ window.__scoreAudio = { log: [], muted: false, started: false, state: 'none', cu
       return Object.fromEntries(TEAM_KEYS.map((t) => [t, Number(d[t])]));
     };
     const live = {
-      async state() { calls.score_state++; return checkScores(await rpc('score_state', { p_code: code })); },
+      async state() { calls.open_score_state++; return checkScores(await rpc('open_score_state')); },
       async people() {
-        calls.board_state++;
-        const d = await rpc('board_state', { p_code: code });
+        calls.open_team_people++;
+        const d = await rpc('open_team_people');
         if (!d || !Array.isArray(d.people)) throw new Error('명단을 제대로 받지 못했어요.');
         return d.people;
       },
       // 서버가 현재 값에 더하고, 갱신한 네 팀 점수를 돌려줌. 같은 요청을 자동으로 다시 보내지 않음. 요청 번호(req)는 진행자가 다시 누를 때만 재사용(서버가 같은 번호는 한 번만 더함)
-      async add(team, delta, req) { calls.score_add++; return checkScores(await rpc('score_add', { p_code: code, p_team: team, p_delta: delta, p_req: req })); },
+      async add(team, delta, req) { calls.open_score_add++; return checkScores(await rpc('open_score_add', { p_team: team, p_delta: delta, p_req: req })); },
     };
-    // 연습 모드: 입구를 통과한 뒤에는 DB 를 전혀 부르지 않는다. 점수·이름은 이 화면 메모리에만 있고 새로 고치면 처음(0점)으로 돌아간다.
+    // 연습 모드: DB 를 전혀 부르지 않는다. 점수·이름은 이 화면 메모리에만 있고 새로 고치면 처음(0점)으로 돌아간다.
     const practice = {
       scores: Object.fromEntries(TEAM_KEYS.map((t) => [t, 0])),
       people: (() => {
@@ -639,7 +532,7 @@ window.__scoreAudio = { log: [], muted: false, started: false, state: 'none', cu
     // ── 점수 주기 ─────────────────────────────────────────
     // 한 번에 한 요청: 서버 답을 기다리는 동안(busy)은 점수 단추·키가 모두 잠긴다. 그 사이 누른 것은 큐에 쌓지 않고 무시한다(두 번 들어가지 않게).
     // 답이 오면 서버가 돌려준 점수가 진짜 값이라 그 값으로 연출이 돌고, 실패하면 화면 점수는 그대로 둔다.
-    const canGive = () => S.ready && !S.busy && !S.verifying && !S.dialog && !locking;
+    const canGive = () => S.ready && !S.busy && !S.verifying;
     function selectTeam(t) {
       S.team = t;
       for (const k of TEAM_KEYS) {
@@ -703,7 +596,6 @@ window.__scoreAudio = { log: [], muted: false, started: false, state: 'none', cu
     function pruneOld() { const now = Date.now(); for (const [k, v] of S.pend) if (now >= v.until) S.pend.delete(k); }
     function giveFailed(e, team, delta, req) {
       const msg = String((e && e.message) || '').trim() || '알 수 없는 오류';
-      if (isAuthErr(e)) { lockNow('auth'); return false; }
       // 서버가 이유를 적어 거절한 오류(e.code 있음)면 확실히 안 들어간 것(요청 번호도 버림). 그 밖(시간 초과·통신 끊김·이상한 답)은 서버에 들어갔는지 모른다.
       const uncertain = !e.code || e.retryable;
       if (!uncertain) {
@@ -768,15 +660,12 @@ window.__scoreAudio = { log: [], muted: false, started: false, state: 'none', cu
     function updateLink() { $('#linkWarn').hidden = S.pollFails < 2; }
     async function refreshOnce() {
       if (PRACTICE) return true;
-      if (locking) return false;
       if (S.polling) { S.pollAgain = true; return false; }
       S.polling = true;
       const w0 = S.writes;
       let ok = false;
       try {
         const [sc, pe] = await Promise.allSettled([api.state(), api.people()]);
-        if (locking) return false; // 잠그는 사이 날아간 받기: 결과를 화면·상태에 반영하지 않음
-        for (const r of [sc, pe]) if (r.status === 'rejected' && isAuthErr(r.reason)) return lockNow('auth');
         if (pe.status === 'fulfilled') { S.people = pe.value; renderNames(); }
         if (sc.status === 'rejected') {
           S.pollFails++;
@@ -796,14 +685,11 @@ window.__scoreAudio = { log: [], muted: false, started: false, state: 'none', cu
       } finally { S.polling = false; }
       return ok;
     }
-    stopApp = () => { clearTimeout(S.pollTimer); S.pollAgain = false; }; // 잠그는 순간: 다음 받기 예약을 지움
     function schedulePoll(ms) {
-      if (PRACTICE || locking) return;
+      if (PRACTICE) return;
       clearTimeout(S.pollTimer);
       S.pollTimer = setTimeout(async () => {
-        if (locking) return;
         if (!document.hidden || S.verifying || !S.ready) await refreshOnce();
-        if (locking) return;
         const again = S.pollAgain;
         S.pollAgain = false;
         schedulePoll(again ? 800 : C.pollMs);
@@ -811,13 +697,12 @@ window.__scoreAudio = { log: [], muted: false, started: false, state: 'none', cu
     }
     document.addEventListener('visibilitychange', () => { if (!document.hidden) schedulePoll(0); });
 
-    // ── 소리·이름·잠그기·전체 화면 단추 ───────────────────
+    // ── 소리·이름·전체 화면 단추 ───────────────────
     function updateControls() {
       const can = canGive();
       for (const b of document.querySelectorAll('.quick, #addBtn, #subBtn')) b.disabled = !can;
       $('#undoBtn').disabled = !can || !S.last;
       $('#undoWhat').textContent = S.last ? `${TEAMS[S.last.team]} ${signed(S.last.delta)}` : '';
-      $('#lockBtn').disabled = S.busy || !!S.dialog;
       const sb = $('#soundBtn');
       sb.textContent = audio.muted ? '🔇 소리 꺼짐' : '🔊 소리 켜짐';
       sb.setAttribute('aria-pressed', String(!audio.muted));
@@ -852,48 +737,6 @@ window.__scoreAudio = { log: [], muted: false, started: false, state: 'none', cu
       } catch {}
     }
 
-    // ── 확인 상자(화면 안) ────────────────────────────────
-    let dlgDone = null;
-    let dlgOpenAt = 0;
-    const DLG_GUARD_MS = 500; // 열린 직후 이 시간의 키 입력은 무시(습관적으로 누른 키가 바로 확정되지 않게)
-    const dlgGuarded = () => performance.now() - dlgOpenAt < DLG_GUARD_MS;
-    function ask(name, o) {
-      S.dialog = name;
-      $('#dlgTitle').textContent = o.title;
-      $('#dlgBody').innerHTML = o.body;
-      $('#dlgOk').textContent = o.ok;
-      $('#dlgOk').className = `btn ${o.danger ? 'danger' : 'primary'}`;
-      $('#dlg').hidden = false;
-      updateControls();
-      dlgOpenAt = performance.now();
-      $('#dlgCancel').focus(); // 초점은 늘 '취소'
-      return new Promise((res) => { dlgDone = res; });
-    }
-    function closeDialog(yes) {
-      if (!S.dialog) return;
-      S.dialog = null;
-      $('#dlg').hidden = true;
-      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-      updateControls();
-      const r = dlgDone;
-      dlgDone = null;
-      if (r) r(!!yes);
-    }
-    $('#dlgOk').addEventListener('click', (e) => { if (e.detail === 0 && dlgGuarded()) return; closeDialog(true); });
-    $('#dlgCancel').addEventListener('click', (e) => { if (e.detail === 0 && dlgGuarded()) return; closeDialog(false); });
-    document.addEventListener('keyup', (e) => { if (S.dialog && (e.key === ' ' || e.key === 'Enter') && dlgGuarded()) e.preventDefault(); }, true);
-    $('#dlg').addEventListener('click', (e) => { if (e.target === $('#dlg')) closeDialog(false); });
-    $('#dlg').addEventListener('keydown', (e) => { if (e.key !== 'Tab') return; e.preventDefault(); (document.activeElement === $('#dlgOk') ? $('#dlgCancel') : $('#dlgOk')).focus(); });
-    async function askLock() {
-      if (S.busy || S.dialog) return;
-      const yes = await ask('lock', {
-        title: '화면을 잠글까요?',
-        body: '이 탭에 기억한 관리자 비밀번호를 지우고 비밀번호 입력 화면으로 돌아가요. 다시 열려면 비밀번호를 넣어야 해요.<br>저장된 점수는 그대로예요.',
-        ok: '잠그기',
-      });
-      if (yes && !S.busy) lockNow('lock');
-    }
-
     // ── 단추 · 키 ─────────────────────────────────────────
     const blurAfter = (fn) => (e) => { fn(e); if (e.currentTarget.blur) e.currentTarget.blur(); }; // 단추에 초점이 남아 Enter·스페이스가 그 단추를 또 누르지 않게
     for (const b of document.querySelectorAll('.quick')) b.addEventListener('click', blurAfter(() => give(S.team, Number(b.dataset.delta))));
@@ -904,7 +747,6 @@ window.__scoreAudio = { log: [], muted: false, started: false, state: 'none', cu
     $('#soundTestBtn').addEventListener('click', blurAfter(() => soundTest()));
     $('#namesBtn').addEventListener('click', blurAfter(() => toggleNames()));
     $('#fsBtn').addEventListener('click', blurAfter(() => toggleFs()));
-    $('#lockBtn').addEventListener('click', blurAfter(() => askLock()));
     $('#alertClose').addEventListener('click', blurAfter(() => hideAlert()));
     $('#refreshBtn').addEventListener('click', blurAfter(() => { if (!PRACTICE) schedulePoll(0); }));
     $('#customAmt').addEventListener('input', () => { const v = $('#customAmt').value; const c = v.replace(/[^0-9+\-−–＋－,\s]/g, ''); if (c !== v) $('#customAmt').value = c; });
@@ -918,11 +760,6 @@ window.__scoreAudio = { log: [], muted: false, started: false, state: 'none', cu
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.target;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return; // 글자를 치는 중엔 가로채지 않음
-      if (S.dialog) {
-        if (e.key === 'Escape') { if (!e.repeat) { e.preventDefault(); closeDialog(false); } return; }
-        if (e.repeat || dlgGuarded()) e.preventDefault();
-        return;
-      }
       const onControl = t && t.closest && t.closest('button, a, summary, select');
       if ((e.key === 'Enter' || e.key === ' ') && onControl) { if (e.repeat) e.preventDefault(); return; } // 단추 위의 Enter·스페이스는 브라우저가 한 번만 누름(누르고 있는 반복은 막음)
       const code = e.code;
@@ -970,7 +807,6 @@ window.__scoreAudio = { log: [], muted: false, started: false, state: 'none', cu
         people: S.people.length,
         muted: audio.muted,
         reduced: reduced(),
-        dialog: S.dialog,
         error: S.alert ? S.alert.msg : null,
         errorKind: S.alert ? S.alert.kind : null,
         status: S.status,
@@ -1003,7 +839,7 @@ window.__scoreAudio = { log: [], muted: false, started: false, state: 'none', cu
       updateControls();
     } else {
       setStatus('점수를 불러오는 중…', 'busy');
-      refreshOnce().then(() => { if (!locking) { const again = S.pollAgain; S.pollAgain = false; schedulePoll(again ? 800 : C.pollMs); } });
+      refreshOnce().then(() => { const again = S.pollAgain; S.pollAgain = false; schedulePoll(again ? 800 : C.pollMs); });
     }
     return () => {
       try { return summary(); } catch (e) { // 상태가 망가져도 시험이 읽다가 멈추지 않게
@@ -1012,5 +848,5 @@ window.__scoreAudio = { log: [], muted: false, started: false, state: 'none', cu
     };
   }
 
-  gateInit();
+  app = startApp();
 })();

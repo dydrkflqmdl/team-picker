@@ -1,9 +1,9 @@
 // 발표용 뽑기 화면(draw.html) 통합 시험.  실행: cd tests && node run.mjs draw [시나리오 번호 ...]   (예: node run.mjs draw 1 5)
 //   30~30.4: 부서 숨김(모든 공개 화면에 부서 문자열 없음·같은 이름 구분 표시·이름 글자 크기·넘침)
-//   2·방 부분(3·4·6·9·10·11·12·24~30 안): 방은 뽑는 연출 없이 단추 한 번(방 정하기)에 admin_shuffle 로 전원을 정하고 바로 결과판. 예전 DB 대비·미리 넣은 방은 scenario 31
+//   2·방 부분(3·4·6·9·10·11·12·24~30 안): 방은 뽑는 연출 없이 단추 한 번(방 정하기)에 open_room_fill 로 전원을 정하고 바로 결과판. 예전 DB 대비·미리 넣은 방은 scenario 31
 //   1~12·16~19: 기본 진행 '전체 한 번에'(unit=all) · 13~15: 권한·관리자 페이지·키 · 21~29: 남겨 둔 '한 팀씩'(?unit=group)·'한 명씩'(?unit=person) 회귀
-//   40~47: 입구(관리자 비밀번호 — 통과 전 화면·명단 DOM 없음·주소 옵션·저장된 비밀번호 무시·같은 탭 새로 고침·새 탭·잠그기·통신 오류·키·노출·캡처). 캡처 폴더: LOCK_SHOTS (기본 DRAW_SHOTS/lock)
-//   모든 시나리오: openLive·enterGate 가 입구에서 비밀번호를 직접 넣음(같은 탭은 sessionStorage 로 저절로). 콘솔에 비밀번호가 나오면 실패
+//   13: 비밀번호 없이 열림(입구·잠그기 없음, 명단은 open_draw_people) · 40~42: 모두 비우기만 그 자리에서 비밀번호를 물음(취소·빈 값·틀림은 안 지움·맞으면 지움·노출/기억 없음·연습 모드는 안 물음)
+//   모든 시나리오: openLive 는 비밀번호 없이 draw.html 을 열어 첫 화면을 기다림. 지우기 때만 okClear 가 비밀번호 칸에 넣음. 콘솔에 비밀번호가 나오면 실패
 //   npm run test:draw  도 같음.  캡처 폴더: 환경변수 DRAW_SHOTS (기본 tests/.out/draw-shots). 전환 연속 캡처는 그 아래 transition-team/ · transition-room/
 // 운영 DB 에는 닿지 않는다: 모든 browser context 에 guardNetwork 를 걸고, 시나리오 끝마다 막힌 외부 요청이 0건인지 확인한다.
 // 각 시나리오는 끝난 뒤 로컬 postgres 를 직접 조회해(pg) 결과를 검증한다.
@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { ADMIN_CODE, connect } from './db.mjs';
 import { resetRoster } from './seed.mjs';
 import { startServer } from './server.mjs';
-import { enterGate as gate, launchBrowser, participantLogin, scenarioRunner, sleep, tid, waitFn } from './helpers.mjs';
+import { launchBrowser, participantLogin, scenarioRunner, sleep, tid, waitFn } from './helpers.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SHOTS = process.env.DRAW_SHOTS || join(HERE, '.out', 'draw-shots');
@@ -22,7 +22,7 @@ const TEAM_KO = { red: '빨강', blue: '파랑', yellow: '노랑', green: '초�
 const ROOM_ORDER = ['m1', 'm2', 'm3', 'm4', 'm5', 'f1', 'f2'];
 // 실제 연출 시간으로 도는 시나리오: 시간 자체(룰렛 최소 시간·움직임 줄이기·건너뛴 뒤 바로)·화면 보호 시간·연타·마우스 연속 클릭·장면/전환 캡처·
 // 도는(섞는·느려지는) 도중에 표본을 뜨는 것(19·30·30.3·30.4·30.5)을 본다. 나머지는 연출 시간을 1/10 로 줄여 돈다(helpers.mjs fastTiming → draw.js 의 window.__TEST_TIMING__).
-const REAL_TIME = new Set(['1', '7', '10', '11', '12', '16', '18', '19', '24', '24.5', '24.6', '30', '30.3', '30.4', '30.5', '43', '45']);
+const REAL_TIME = new Set(['1', '7', '10', '11', '12', '16', '18', '19', '24', '24.5', '24.6', '30', '30.3', '30.4', '30.5', '42']);
 
 export async function drawTests(only = []) {
   mkdirSync(SHOTS, { recursive: true });
@@ -57,7 +57,7 @@ export async function drawTests(only = []) {
   const { scenario } = run;
 
   /** 새 context(+가드). code:true 면 관리자 비밀번호를 localStorage 'team-picker-admin' 에 미리 넣어 둔다(board.html 에 들어간 적이 있는 기기 흉내).
-   *  draw.html 은 그 값을 쓰지 않으므로(입구에서 직접 넣음) 들어가는 것은 openLive·enterGate 가 한다. */
+   *  draw.html 은 그 값을 쓰지 않는다(비밀번호 없이 열림). */
   async function newCtx(o = {}) {
     const { trace, ...rest } = o;
     const { ctx, guard } = await run.newCtx(browser, server.url, rest);
@@ -88,8 +88,9 @@ export async function drawTests(only = []) {
   const dedup = (a) => a.filter((x, i) => i === 0 || x !== a[i - 1]);
   const unguard = (page) => wait(page, () => window.__draw && !window.__draw.guarded && !window.__draw.busy); // 화면 전환 직후 보호 시간이 끝날 때까지
 
-  const enterGate = (page, pw = ADMIN_CODE) => gate(page, { global: '__draw', code: tid(page, 'draw-code'), err: tid(page, 'draw-login-error'), pw }); // 입구: 직접 넣었으면 true
-  async function openLive(page, query = '') { await page.goto(`${server.url}/draw.html${query}`); await enterGate(page); await waitView(page, 'menu'); }
+  async function openLive(page, query = '') { await page.goto(`${server.url}/draw.html${query}`); await waitView(page, 'menu'); } // 비밀번호 없이 바로 열림
+  // '모두 비우고 …' 확인 상자: 비밀번호 칸에 넣고 확인(연습 모드는 칸이 없음)
+  const okClear = async (page, pw = ADMIN_CODE) => { await tid(page, 'draw-dialog-password').fill(pw); await tid(page, 'draw-dialog-ok').click(); };
   // 첫 화면 숫자 키는 화면이 막 열린 직후(보호 시간) 무시되므로 보호가 끝난 뒤 누름
   async function chooseKind(page, kind) { await unguard(page); await page.keyboard.press(kind === 'team' ? 'Digit1' : 'Digit2'); await waitView(page, 'intro'); }
   /** 방 배정으로 들어가기: 방이 이미 모두 정해져 있으면 곧바로 결과판(finale), 아니면 시작 화면(intro). 어느 쪽이든 도착할 때까지 기다림 */
@@ -257,7 +258,9 @@ export async function drawTests(only = []) {
     s.ok(spread(men) <= 1 && spread(women) <= 1, `성별 안 방 인원 차이 ≤1: 남 ${JSON.stringify(men)} 여 ${JSON.stringify(women)}`);
     s.eq(await finaleMap(page), mapOf(rs, 'room'), '전체 결과 이름 = DB 결과');
     s.eq(await page.evaluate(() => [...document.querySelectorAll('#finaleBoard .rrow.men section')].length + '/' + [...document.querySelectorAll('#finaleBoard .rrow.women section')].length), '5/2', '남자 5칸·여자 2칸');
-    s.eq(calls('admin_shuffle').map((c) => [c.args.p_what, c.args.p_mode]), [['room', 'fill']], 'admin_shuffle(room, fill) 한 번');
+    s.eq(calls('open_room_fill').length, 1, 'open_room_fill 한 번');
+    s.eq(calls('open_room_fill').map((c) => Object.keys(c.args || {})), [[]], 'open_room_fill 는 비밀번호(p_code)·다른 인자 없이 부름');
+    s.eq(calls('admin_shuffle').length, 0, '관리자 함수 admin_shuffle 은 안 부름');
     s.eq(calls('pick_room').length + calls('pick').length + calls('admin_clear').length, 0, '한 명씩 뽑기·팀·비우기 요청 없음');
     s.eq(r.d.revealed, 29, '__draw.revealed = 29');
     s.ok(await visible(page, 'draw-next-kind') && /팀 뽑기로/.test(await text(page, 'draw-next-kind')), '① 팀 뽑기로 → 단추');
@@ -269,7 +272,7 @@ export async function drawTests(only = []) {
     const d1 = await openRoom(page);
     s.eq(d1.view, 'finale', '방이 이미 정해져 있으면 바로 결과판');
     s.eq(await finaleMap(page), mapOf(rs, 'room'), '다시 들어가도 같은 결과');
-    s.eq(calls('admin_shuffle').length + calls('pick_room').length + calls('admin_clear').length, 0, '다시 들어가도 쓰기 요청 없음');
+    s.eq(calls('open_room_fill').length + calls('pick_room').length + calls('admin_clear').length, 0, '다시 들어가도 쓰기 요청 없음');
     // 성별 없는 1명
     await resetRoster(db, { noGender: true }); resetCalls();
     ({ page } = await newCtx({ code: true }));
@@ -311,7 +314,7 @@ export async function drawTests(only = []) {
     ({ page } = await newCtx({ code: true }));
     await openLive(page); await chooseKind(page, 'team');
     await tid(page, 'draw-clear').click(); await wait(page, () => window.__draw.dialog === 'clear');
-    s.eq(await page.evaluate(() => document.activeElement && document.activeElement.id), 'dlgCancel', '상자 초점은 취소');
+    s.eq(await page.evaluate(() => document.activeElement && document.activeElement.id), 'dlgPw', '비밀번호를 묻는 상자는 초점이 비밀번호 칸');
     for (let i = 0; i < 10; i++) { await page.keyboard.press('ArrowRight'); await page.keyboard.press('PageDown'); }
     s.eq((await st(page)).dialog, 'clear', '[팀·비우기] →·PageDown 으로는 확정 안 됨');
     await page.keyboard.press('Escape'); await wait(page, () => window.__draw.dialog === null);
@@ -320,7 +323,7 @@ export async function drawTests(only = []) {
     await tid(page, 'draw-dialog-cancel').click(); await wait(page, () => window.__draw.dialog === null);
     s.eq(calls('admin_reset').length, 0, '[팀·비우기] 취소 뒤 admin_reset 없음');
     await tid(page, 'draw-clear').click(); await wait(page, () => window.__draw.dialog === 'clear');
-    await tid(page, 'draw-dialog-ok').click(); await waitView(page, 'play');
+    await okClear(page); await waitView(page, 'play');
     rs = await rows();
     s.eq(rs.filter((x) => x.team || x.picked_at).length, 0, '[팀·비우기] 팀·뽑은 시각 모두 비움');
     s.eq(diffRows(snap, rs, { ignore: ['team', 'picked_at'] }), [], '[팀·비우기] 조식·점심·방·자유시간 등 다른 칸 불변');
@@ -345,7 +348,7 @@ export async function drawTests(only = []) {
     s.eq(diffRows(snap, rs, { ids: snap.filter((x) => x.room).map((x) => x.id) }), [], '[방·그대로] 이미 방 있는 사람 불변');
     s.eq(diffRows(snap, rs, { ignore: ['room'] }), [], '[방·그대로] 다른 칸 불변');
     s.eq(rs.filter((x) => x.room).length, 29, '[방·그대로] 최종 전원 방');
-    s.eq(calls('admin_shuffle').map((c) => c.args.p_mode), ['fill'], '[방·그대로] admin_shuffle(fill) 한 번');
+    s.eq(calls('open_room_fill').length, 1, '[방·그대로] open_room_fill 한 번');
     s.eq(roomDone > 0 && roomDone < 29, true, '[방·그대로] (준비) 일부만 정해져 있었음');
     s.eq(await finaleMap(page), mapOf(rs, 'room'), '[방·그대로] 전체 결과 = DB');
     // 3-d 방: 모두 비우기
@@ -354,9 +357,9 @@ export async function drawTests(only = []) {
     ({ page } = await newCtx({ code: true }));
     await openLive(page); await openRoom(page);
     await tid(page, 'draw-clear').click(); await wait(page, () => window.__draw.dialog === 'clear');
-    await tid(page, 'draw-dialog-ok').click(); await waitRoomResult(page);
+    await okClear(page); await waitRoomResult(page);
     s.eq(calls('admin_clear').map((c) => c.args.p_what), ['room'], '[방·비우기] admin_clear(room) 1번');
-    s.eq(calls('admin_shuffle').map((c) => c.args.p_mode), ['fill'], '[방·비우기] 비운 뒤 admin_shuffle(fill) 1번');
+    s.eq(calls('open_room_fill').length, 1, '[방·비우기] 비운 뒤 open_room_fill 1번');
     rs = await rows();
     const men = counts(rs, 'room', ['m1', 'm2', 'm3', 'm4', 'm5']); const women = counts(rs, 'room', ['f1', 'f2']);
     s.eq(rs.filter((x) => x.room).length, 29, '[방·비우기] 다시 뽑아 전원 방');
@@ -395,7 +398,7 @@ export async function drawTests(only = []) {
     await tid(page, 'draw-next-kind').click(); await waitRoomResult(page);
     s.eq(await finaleMap(page), mapOf(snap, 'room'), '[방] 결과판 = DB');
     s.eq(diffRows(snap, await rows()), [], 'DB 불변');
-    s.eq(calls('pick_room').length + calls('admin_shuffle').length, 0, '[방] 결과판을 보기만 해서는 쓰기 요청 0');
+    s.eq(calls('pick_room').length + calls('open_room_fill').length, 0, '[방] 결과판을 보기만 해서는 쓰기 요청 0');
     // 다시 정하기: 확인 상자(취소하면 그대로) → 비우고 다시 → 결과판
     await unguard(page);
     await tid(page, 'draw-redo').click(); await wait(page, () => window.__draw.dialog === 'clear');
@@ -403,9 +406,9 @@ export async function drawTests(only = []) {
     await tid(page, 'draw-dialog-cancel').click(); await wait(page, () => !window.__draw.dialog);
     s.eq(calls('admin_clear').length, 0, '[방·다시 정하기] 취소하면 비우지 않음');
     await tid(page, 'draw-redo').click(); await wait(page, () => window.__draw.dialog === 'clear');
-    await tid(page, 'draw-dialog-ok').click();
-    await wait(page, () => window.__draw.calls.admin_shuffle > 0 && window.__draw.view === 'finale' && !window.__draw.busy);
-    s.eq([calls('admin_clear').length, calls('admin_shuffle').length], [1, 1], '[방·다시 정하기] 비우기 1번 → 정하기 1번');
+    await okClear(page);
+    await wait(page, () => window.__draw.calls.open_room_fill > 0 && window.__draw.view === 'finale' && !window.__draw.busy);
+    s.eq([calls('admin_clear').length, calls('open_room_fill').length], [1, 1], '[방·다시 정하기] 비우기 1번 → 정하기 1번');
     const rsAfter = await rows();
     s.eq(rsAfter.filter((x) => x.room).length, 29, '[방·다시 정하기] 다시 전원 방');
     s.eq(diffRows(snap, rsAfter, { ignore: ['room'] }), [], '[방·다시 정하기] 팀 등 다른 칸 불변');
@@ -416,7 +419,7 @@ export async function drawTests(only = []) {
     // 다시 뽑기(팀): 모두 비우고 처음부터 → 확인 → 한 번 누름 → 전체 결과
     await chooseKind(page, 'team');
     await tid(page, 'draw-clear').click(); await wait(page, () => window.__draw.dialog === 'clear');
-    await tid(page, 'draw-dialog-ok').click(); await waitView(page, 'play');
+    await okClear(page); await waitView(page, 'play');
     const r = await runAll(page);
     const rs = await rows();
     s.eq(r.presses, 1, '[다시 뽑기] 누른 횟수 1');
@@ -600,7 +603,7 @@ export async function drawTests(only = []) {
     await resetRoster(db); resetCalls();
     const before = await rows();
     const { page, guard } = await newCtx({ trace: true });
-    await openLive(page, '?practice=1'); // 연습 모드도 입구를 지남(확인용 board_state 읽기 한 번)
+    await openLive(page, '?practice=1'); // 연습 모드도 비밀번호 없이 열림(DB 는 안 부름)
     s.eq([(await st(page)).mode, (await st(page)).unit], ['practice', 'all'], '연습·전체 한 번에');
     s.ok(await visible(page, 'draw-practice-badge'), "'연습' 표시");
     await chooseKind(page, 'team');
@@ -620,7 +623,7 @@ export async function drawTests(only = []) {
     s.ok(await visible(page, 'draw-nogender'), '[방] 성별 없는 견본 안내');
     r = { d: await assignRoom(page) };
     s.eq(r.d.revealed, 29, '[방] 결과판 29명(성별 없는 1명 빼고)');
-    s.eq(r.d.calls, { board_state: 0, pick: 0, pick_room: 0, admin_reset: 0, admin_clear: 0, admin_shuffle: 0 }, '화면 안 DB 호출 기록 0');
+    s.eq(r.d.calls, { open_draw_people: 0, pick: 0, pick_room: 0, admin_reset: 0, admin_clear: 0, open_room_fill: 0 }, '화면 안 DB 호출 기록 0');
     // 연습 방 배정도 같은 모양: 남녀 따로, 같은 성별 안에서 인원 차이 ≤1
     const rm = await finaleMap(page);
     const MEN = ['토끼', '판다', '여우', '수달', '고래', '사자', '하마', '펭귄', '기린', '오리', '두더지', '너구리', '코알라', '미어캣', '알파카', '부엉이', '햄스터', '거북이', '다람쥐', '고슴도치'].map((n) => `견본 ${n}`);
@@ -630,10 +633,10 @@ export async function drawTests(only = []) {
     // 새로 고침하면 처음으로(연습은 기억하지 않음)
     await page.reload(); await waitView(page, 'menu');
     s.ok(/뽑음 0 \/ 27명/.test(await text(page, 'draw-menu-team-status')), `새로 고침 뒤 처음으로: ${await text(page, 'draw-menu-team-status')}`);
-    s.eq(server.calls.map((c) => c.fn), ['board_state', 'board_state'], '서버가 받은 rpc 는 입구 확인 board_state 뿐(처음 + 새로 고침 뒤 다시 확인)');
-    s.eq(guard.proxied.filter((u) => !/\/rpc\/board_state$/.test(String(u.url || u))).length, 0, '브라우저가 supabase 로 보낸 요청은 입구 확인뿐');
+    s.eq(server.calls.map((c) => c.fn), [], '연습 모드: 서버가 받은 rpc 0건(board_state·open_draw_people 도 없음)');
+    s.eq(guard.proxied.length, 0, '브라우저가 supabase 로 보낸 요청 0건');
     s.eq(diffRows(before, await rows()), [], 'DB 변화 0');
-    s.eq(await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter((k) => k.startsWith('draw-') || k === 'team-picker-admin')), ['draw-gate'], '연습 모드가 남기는 것은 이 탭의 입구 기억(sessionStorage)뿐');
+    s.eq(await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter((k) => k.startsWith('draw-') || k === 'team-picker-admin')), [], '연습 모드가 남기는 기억 없음(비밀번호·입구 기억도 없음)');
   });
 
   await scenario(10, '[전체] 움직임 줄이기(reducedMotion: reduce)', async (s) => {
@@ -931,65 +934,38 @@ export async function drawTests(only = []) {
     }
   });
 
-  // ══ 13. 권한 없음 + 참가자 화면 ═══════════════════════
-  await scenario(13, '입구: 비밀번호 없이/틀린 비밀번호/관리자 페이지에 들어간 기기·링크 + 참가자 화면', async (s) => {
+  // ══ 13. 비밀번호 없이 열림 + 참가자 화면 ═══════════════════════
+  await scenario(13, '비밀번호 없이 열림: 입구·잠그기 없음, 명단 읽기는 open_draw_people 뿐(p_code 없음) + 참가자 화면', async (s) => {
     await resetRoster(db); resetCalls();
     const forbidden = () => server.calls.filter((c) => ['pick', 'pick_room'].includes(c.fn) || c.fn.startsWith('admin_'));
-    let { page } = await newCtx();
-    await page.goto(`${server.url}/draw.html`);
-    await waitView(page, 'login');
-    s.ok(await visible(page, 'draw-login'), '비밀번호 화면');
-    s.eq(await tid(page, 'draw-menu').count(), 0, '첫 화면은 문서에도 없음');
-    s.eq(await page.evaluate(() => document.activeElement && document.activeElement.id), 'code', '처음 초점은 비밀번호 칸');
-    for (const k of ['Enter', 'Space', 'Enter', 'ArrowRight', 'PageDown', 'Enter']) await page.keyboard.press(k); // 빈 칸(공백만)에서 Enter: 요청 없이 안내만
-    s.ok(/넣어 주세요/.test(await text(page, 'draw-login-error')), `빈 칸 Enter 안내: ${await text(page, 'draw-login-error')}`);
-    await tid(page, 'draw-code').fill('');
-    await page.locator('body').click({ position: { x: 5, y: 5 } }); // 칸 밖에서 진행 키
-    for (const k of ['Digit1', 'Digit2', 'Space', 'Enter', 'ArrowRight', 'PageDown']) await page.keyboard.press(k);
-    await sleep(200);
-    s.eq((await st(page)).view, 'login', '키를 눌러도 비밀번호 화면 그대로');
-    s.eq(server.calls.length, 0, '비밀번호 없이 열었을 때 rpc 요청 0건');
-    // 틀린 비밀번호
-    await tid(page, 'draw-code').fill('틀린-비밀번호');
-    await tid(page, 'draw-login-submit').click();
-    await wait(page, () => window.__draw.view === 'login' && !window.__draw.busy && window.__draw.gate === 'wrong');
-    s.ok(/맞지 않아요/.test(await text(page, 'draw-login-error')), `틀린 비밀번호 안내: ${await text(page, 'draw-login-error')}`);
-    s.eq((await st(page)).view, 'login', '틀린 비밀번호는 거절');
-    s.eq(await page.evaluate(() => [localStorage.getItem('team-picker-admin'), sessionStorage.getItem('draw-gate')]), [null, null], '틀린 비밀번호는 어디에도 저장 안 됨');
-    s.eq(forbidden().length, 0, '틀린 비밀번호 뒤 pick/pick_room/admin_* 요청 0건');
-    s.eq(server.calls.map((c) => `${c.fn}:${c.status}`), ['board_state:400'], '서버가 받은 요청은 확인 한 건(거절)');
-    await page.keyboard.press('Escape');
-    for (const k of ['Digit1', 'Digit2', 'Space']) await page.keyboard.press(k);
-    s.eq((await st(page)).view, 'login', '틀린 뒤에도 키로 못 들어감');
-    // 관리자 페이지에 들어간 적 있는 기기(localStorage 에 맞는 비밀번호): 그래도 입구가 나오고, draw.js 는 그 키를 읽지도 쓰지도 않음
-    const w = await newCtx({ code: true });
-    await w.ctx.addInitScript(() => { // localStorage 접근 기록
-      const L = Storage.prototype; window.__ls = [];
-      for (const m of ['getItem', 'setItem', 'removeItem']) { const f = L[m]; L[m] = function (...a) { if (this === window.localStorage) window.__ls.push(`${m}:${a[0]}`); return f.apply(this, a); }; }
-    });
-    resetCalls();
-    await w.page.goto(`${server.url}/draw.html`);
-    await waitView(w.page, 'login'); await sleep(300);
-    s.eq((await st(w.page)).gate, 'idle', '[저장된 비밀번호] 입구가 나옴(저절로 안 들어감)');
-    s.eq(server.calls.length, 0, '[저장된 비밀번호] 요청 0건');
-    s.eq(await w.page.evaluate(() => window.__ls.filter((x) => x.endsWith(':team-picker-admin'))), [], '[저장된 비밀번호] draw.js 가 team-picker-admin 을 읽지도 쓰지도 않음');
-    await enterGate(w.page); await waitView(w.page, 'menu');
-    await w.page.reload(); await waitView(w.page, 'menu');
-    s.eq(await w.page.evaluate(() => window.__ls.filter((x) => x.endsWith(':team-picker-admin'))), [], '[들어간 뒤·새로 고침 뒤에도] team-picker-admin 접근 0');
-    s.eq(await w.page.evaluate(() => JSON.parse(localStorage.getItem('team-picker-admin'))), ADMIN_CODE, '[저장된 비밀번호] 관리자 페이지 값은 그대로');
-    // 맞는 비밀번호로 들어감
-    resetCalls();
-    await tid(page, 'draw-code').fill(ADMIN_CODE);
-    await tid(page, 'draw-login-submit').click();
-    await waitView(page, 'menu');
-    s.eq(await page.evaluate(() => [localStorage.getItem('team-picker-admin'), sessionStorage.getItem('draw-gate')]), [null, ADMIN_CODE], '맞는 비밀번호는 이 탭 sessionStorage 에만(localStorage 에는 안 씀)');
-    s.eq(server.calls.map((c) => `${c.fn}:${c.status}`), ['board_state:200'], '들어갈 때 요청은 확인 한 건(그 명단으로 첫 화면)');
-    s.eq(forbidden().length, 0, '로그인만으로 쓰기 요청 없음');
-    // 새로 고침: 같은 탭이면 다시 묻지 않음(서버에 다시 확인)
-    resetCalls();
-    await page.reload(); await waitView(page, 'menu');
-    s.ok(!(await visible(page, 'draw-login')), '같은 탭 새로 고침은 다시 묻지 않음');
-    s.eq(server.calls.map((c) => c.fn), ['board_state'], '새로 고침 뒤 서버에 다시 확인 한 번');
+    // 관리자 페이지에 들어간 적 없는 기기와 있는 기기(localStorage 에 비밀번호) 모두 똑같이 바로 열림. draw.js 는 그 키를 읽지도 쓰지도 않음
+    for (const [label, code] of [['비밀번호 저장 없음', false], ['관리자 페이지 비밀번호가 저장된 기기', true]]) {
+      resetCalls();
+      const w = await newCtx({ code });
+      await w.ctx.addInitScript(() => { // localStorage 접근 기록
+        const L = Storage.prototype; window.__ls = [];
+        for (const m of ['getItem', 'setItem', 'removeItem']) { const f = L[m]; L[m] = function (...a) { if (this === window.localStorage) window.__ls.push(`${m}:${a[0]}`); return f.apply(this, a); }; }
+      });
+      await w.page.goto(`${server.url}/draw.html`);
+      await waitView(w.page, 'menu');
+      s.eq(await w.page.evaluate(() => ['#loginView', '#code', '#loginBtn', '#reconnectBtn', '#lockBtn', 'input[type=password]:not([hidden])', 'template#appTpl'].map((q) => document.querySelectorAll(q).length)), [0, 0, 0, 0, 0, 0, 0], `[${label}] 입구·비밀번호 칸·잠그기 단추가 문서에 없음`);
+      s.eq(await tid(w.page, 'draw-menu').isVisible(), true, `[${label}] 비밀번호 없이 바로 첫 화면`);
+      s.eq(server.calls.map((c) => `${c.fn}:${c.status}`), ['open_draw_people:200'], `[${label}] 서버가 받은 요청은 명단 읽기 open_draw_people 한 건(board_state 없음)`);
+      s.eq(server.calls.map((c) => Object.keys(c.args || {})), [[]], `[${label}] 명단 읽기에 비밀번호(p_code) 등 인자 없음`);
+      s.eq(forbidden().length, 0, `[${label}] 열기만으로 쓰기·관리자 요청 없음`);
+      s.eq(await w.page.evaluate(() => [...Object.keys(sessionStorage)].filter((k) => k.startsWith('draw-gate'))), [], `[${label}] sessionStorage 에 비밀번호·입구 기억 없음`);
+      s.eq(await w.page.evaluate(() => window.__ls.filter((x) => x.endsWith(':team-picker-admin'))), [], `[${label}] draw.js 가 team-picker-admin 을 읽지도 쓰지도 않음`);
+      // 새로 고침: 다시 묻지 않고 명단만 다시 읽음
+      resetCalls();
+      await w.page.reload(); await waitView(w.page, 'menu');
+      s.eq(server.calls.map((c) => c.fn), ['open_draw_people'], `[${label}] 새로 고침 뒤에도 명단 읽기 한 번뿐`);
+      s.ok(/뽑음 0 \/ 29명/.test(await text(w.page, 'draw-menu-team-status')), `[${label}] 첫 화면 팀 상태: ${await text(w.page, 'draw-menu-team-status')}`);
+      // 키: 첫 화면 숫자 키로 바로 진행
+      await chooseKind(w.page, 'team');
+      s.eq((await st(w.page)).view, 'intro', `[${label}] 보호 시간 뒤 숫자 키로 진행`);
+    }
+    s.eq(forbidden().length, 0, '열고 시작 화면까지 가도 pick/pick_room/admin_* 요청 0건');
+    s.eq(server.calls.filter((c) => c.fn === 'board_state').length, 0, 'board_state(관리자 읽기)는 한 번도 안 부름');
 
     // 참가자 화면(index.html)
     const ictx = await newCtx();
@@ -1014,13 +990,11 @@ export async function drawTests(only = []) {
     page.once('dialog', (d) => d.accept()); // 자동 섞기는 확인을 한 번만 받음(뒤 단계의 뜻밖의 확인 상자는 받지 않음)
     await page.locator('#roomAuto').click();
     await wait(page, () => document.getElementById('roomMsg').textContent.length > 0, null, 15000); // 결과·규칙 검사는 shuffle 2·admin_shuffle_db_test.sh 가 봄
-    // 링크로 가도 입구가 나오고, 비밀번호를 넣어야 열림
+    // 링크로 가면 비밀번호 없이 바로 열림
     await link.click();
     await page.waitForURL(/draw\.html/);
-    await waitView(page, 'login');
-    s.eq((await st(page)).gate, 'idle', '관리자 페이지 링크로 와도 입구');
-    s.eq(await enterGate(page), true, '비밀번호를 직접 넣어야 열림');
     await waitView(page, 'menu');
+    s.eq([await page.locator('#loginView').count(), await page.locator('#lockBtn').count()], [0, 0], '관리자 페이지 링크로 와도 입구·잠그기 없이 바로 열림');
     s.ok(/뽑음 0 \/ 29명/.test(await text(page, 'draw-menu-team-status')) && /모두 정해졌어요 \(29명\)/.test(await text(page, 'draw-menu-room-status')), `링크로 들어간 첫 화면 상태: 팀 ${await text(page, 'draw-menu-team-status')} / 방 ${await text(page, 'draw-menu-room-status')}`);
     s.ok(await visible(page, 'draw-to-board'), '첫 화면에 관리자 페이지로 돌아가는 링크');
   });
@@ -1073,7 +1047,7 @@ export async function drawTests(only = []) {
     await tid(page, 'draw-unit-reset').click(); await waitView(page, 'menu');
     s.eq((await st(page)).unit, 'all', '되돌리기 링크 → 전체 한 번에');
     s.eq(diffRows(before, await rows()), [], '키·단추 확인 동안 DB 불변');
-    s.eq(server.calls.filter((c) => c.fn !== 'board_state').length, 0, 'board_state 말고는 요청 없음');
+    s.eq(server.calls.filter((c) => c.fn !== 'open_draw_people').length, 0, '명단 읽기(open_draw_people) 말고는 요청 없음');
   });
 
   // ════════════════════════════════════════════════════════════════
@@ -1230,7 +1204,7 @@ export async function drawTests(only = []) {
     rs = await rows();
     s.eq(rs.filter((r) => r.room).length, 28, '[방] DB 28명');
     s.eq(rs.filter((r) => r.room && r.room[0] !== (r.gender === '남' ? 'm' : 'f')).length, 0, '[방] 성별 섞임');
-    s.eq(calls('admin_shuffle').length, 1, '[방] admin_shuffle 1번(연타해도)');
+    s.eq(calls('open_room_fill').length, 1, '[방] open_room_fill 1번(연타해도)');
     s.eq(calls('pick_room').length, 0, '[방] 한 명씩 pick_room 요청 없음');
 
     // 4-c 한 팀씩에서 '남은 팀 모두 공개' 연타 + 확인 상자 연타
@@ -1349,7 +1323,7 @@ export async function drawTests(only = []) {
   });
 
   // ══ 27. (한 팀씩·한 명씩) 연습 모드 ══════════════════════════════════════
-  await scenario(27, '[한 팀씩·한 명씩] 연습 모드(입구를 지난 뒤 DB 요청 0건)', async (s) => {
+  await scenario(27, '[한 팀씩·한 명씩] 연습 모드(비밀번호 없이 열리고 DB 요청 0건)', async (s) => {
     await resetRoster(db); resetCalls();
     const before = await rows();
     const { page, guard } = await newCtx();
@@ -1357,7 +1331,7 @@ export async function drawTests(only = []) {
     s.eq((await st(page)).mode, 'practice', '모드');
     s.ok(await visible(page, 'draw-practice-badge'), "'연습' 표시");
     s.ok(await page.locator('#watermark').isVisible(), '연습 워터마크');
-    s.ok(!(await visible(page, 'draw-login')), '입구를 지나면 첫 화면(입구는 숨김)');
+    s.eq([await page.locator('#loginView').count(), await page.locator('#lockBtn').count()], [0, 0], '입구·잠그기 단추 없이 바로 첫 화면');
     s.ok(/^연습/.test(await page.title()), `탭 제목: ${await page.title()}`);
     await chooseKind(page, 'team');
     s.ok(/전체 27명/.test(await text(page, 'draw-intro-summary')), `요약: ${await text(page, 'draw-intro-summary')}`);
@@ -1373,7 +1347,7 @@ export async function drawTests(only = []) {
     s.ok(await visible(page, 'draw-nogender'), '[방] 성별 없는 견본 안내');
     r = { d: await assignRoom(page) };
     s.eq(r.d.revealed, 29, '[방] 공개 방법과 상관없이 단추 한 번에 결과판 29명');
-    s.eq(r.d.calls, { board_state: 0, pick: 0, pick_room: 0, admin_reset: 0, admin_clear: 0, admin_shuffle: 0 }, '화면 안 DB 호출 기록 0');
+    s.eq(r.d.calls, { open_draw_people: 0, pick: 0, pick_room: 0, admin_reset: 0, admin_clear: 0, open_room_fill: 0 }, '화면 안 DB 호출 기록 0');
     // 한 명씩 + 모두 공개 + 비우기
     await page.goto(`${server.url}/draw.html?practice=1&unit=person`); await waitView(page, 'menu');
     await chooseKind(page, 'team'); await startBtn(page);
@@ -1391,9 +1365,8 @@ export async function drawTests(only = []) {
     // 새로 고침하면 처음으로
     await page.reload(); await waitView(page, 'menu');
     s.ok(/뽑음 0 \/ 27명/.test(await text(page, 'draw-menu-team-status')), `새로 고침 뒤 처음으로: ${await text(page, 'draw-menu-team-status')}`);
-    s.eq(server.calls.filter((c) => c.fn !== 'board_state').length, 0, '서버가 받은 rpc 는 입구 확인 board_state 뿐');
-    s.eq(server.calls.length, 3, `입구 확인 = 페이지를 연 횟수(처음·한 명씩으로 이동·새로 고침): ${server.calls.length}`);
-    s.eq(guard.proxied.filter((u) => !/\/rpc\/board_state$/.test(String(u.url || u))).length, 0, '브라우저가 supabase 로 보낸 요청은 입구 확인뿐');
+    s.eq(server.calls.length, 0, `연습 모드: 서버가 받은 rpc 0건(${server.calls.map((c) => c.fn)})`);
+    s.eq(guard.proxied.length, 0, '브라우저가 supabase 로 보낸 요청 0건');
     s.eq(diffRows(before, await rows()), [], 'DB 변화 0');
     s.eq(await page.evaluate(() => localStorage.getItem('team-picker-admin')), null, '연습 모드는 비밀번호를 localStorage 에 저장하지 않음');
     s.eq(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('draw-reveal'))), [], '연습 모드는 공개 위치를 localStorage 에 남기지 않음');
@@ -1768,7 +1741,7 @@ export async function drawTests(only = []) {
 
   const setCfg = async (k, v) => { if (v == null) await db.query('delete from public.config where key = $1', [k]); else await db.query('insert into public.config (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value', [k, v]); };
   // ══ 31. 미리 넣은 방 유지 · 예전 DB(함수 없음) ══════════════════════
-  await scenario(31, '[방] 미리 넣은 방은 그대로 두고 나머지만 정함(성별 안 섞임·인원 차이 ≤1) · 예전 DB(admin_shuffle 없음)에서도 정상', async (s) => {
+  await scenario(31, '[방] 미리 넣은 방은 그대로 두고 나머지만 정함(성별 안 섞임·인원 차이 ≤1) · 예전 DB(open_room_fill 없음)에서도 정상', async (s) => {
     try {
       // 31-a 몇 명이 미리 방에 들어 있으면 그 방은 그대로, 나머지만 DB 가 정함
       await resetRoster(db); resetCalls();
@@ -1785,9 +1758,9 @@ export async function drawTests(only = []) {
       const men = counts(rs, 'room', ['m1', 'm2', 'm3', 'm4', 'm5']); const women = counts(rs, 'room', ['f1', 'f2']);
       s.ok(spread(men) <= 1 && spread(women) <= 1, `[미리 넣음] 인원 차이 ≤1: 남 ${JSON.stringify(men)} 여 ${JSON.stringify(women)}`);
       s.eq(await finaleMap(page), mapOf(rs, 'room'), '[미리 넣음] 결과판 = DB');
-      // 31-b 예전 DB: admin_shuffle 가 없으면(404 PGRST202) 한 명씩 pick_room 으로 대신 정하고 결과판
+      // 31-b 예전 DB: open_room_fill 이 없으면(404 PGRST202) 한 명씩 pick_room 으로 대신 정하고 결과판
       await resetRoster(db); resetCalls();
-      server.missing.add('admin_shuffle');
+      server.missing.add('open_room_fill');
       ({ page } = await newCtx({ code: true }));
       await openLive(page); await openRoom(page);
       let d = await assignRoom(page);
@@ -1800,32 +1773,10 @@ export async function drawTests(only = []) {
       d = await openRoom(page);
       s.eq([d.view, await text(page, 'draw-page-error')], ['finale', ''], '[예전 DB] 다시 들어가도 오류 없이 결과판');
     } finally {
-      server.missing.delete('admin_shuffle');
+      server.missing.delete('open_room_fill');
     }
   });
 
-  // ══ 40~47. 입구(관리자 비밀번호): 통과 전에는 화면·명단 없음, 이 탭에만 기억, 잠그기, 통신 오류, 키, 노출 ══════════
-  const LOCK_SHOTS = process.env.LOCK_SHOTS || join(SHOTS, 'lock');
-  const APP_IDS = ['draw-menu', 'draw-intro', 'draw-play', 'draw-finale', 'draw-board', 'draw-finale-board', 'draw-menu-team-status', 'draw-practice-badge', 'draw-lock', 'draw-loading', 'draw-dialog'];
-  const WRITE_FNS = (c) => c.fn !== 'board_state'; // 이 화면이 부르는 함수 가운데 board_state 말고는 모두 쓰기(pick·pick_room·admin_*)
-  /** 입구에서 문서에 남은 것: 화면 요소·명단 이름(보이는 글자와 숨은 DOM 모두)·견본 명단·첫 화면 글 */
-  async function gateLeak(page) {
-    const names = [...new Set((await rows()).map((r) => r.name))];
-    return page.evaluate(({ ids, names }) => {
-      const html = document.body.outerHTML.replace(/<template[\s\S]*?<\/template>/g, ''); // <template> 안(아직 만들지 않은 화면 틀)은 문서가 아님. 그 틀에도 명단은 없음
-      const text = document.body.innerText;
-      const practice = /견본 (토끼|판다|여우|사과|포도|감자)/;
-      return {
-        appEls: ids.filter((id) => document.querySelector(`[data-testid="${id}"]`)),
-        textNames: names.filter((n) => text.includes(n)),
-        domNames: names.filter((n) => html.includes(n) || document.documentElement.outerHTML.includes(n)),
-        practice: practice.test(text) || practice.test(document.documentElement.outerHTML),
-        menuText: /무엇을 (뽑|할)까요|레크리에이션 팀 뽑기|방 배정|연습 모드|명\)/.test(text),
-        stageKids: [...document.getElementById('stage').children].map((e) => e.id),
-        lis: document.querySelectorAll('li').length,
-      };
-    }, { ids: APP_IDS, names });
-  }
   // ══ 32. 팀 뽑기 제외(config team_exclude): 팀 뽑기에서만 빠지고 방에는 그대로 ══════════════════════
   await scenario(32, '[팀 제외] 견본 3명이 빠진 명단: 줄·결과·남은 수에서 빠지고 나머지 전원이 팀(차이 ≤1), 방에는 그대로, 이미 팀이 있으면 그 팀에 보임, 연습 모드도 같음', async (s) => {
     try {
@@ -1870,13 +1821,13 @@ export async function drawTests(only = []) {
       const rs2 = await rows();
       s.eq(rs2.filter((x) => OUT.includes(x.id) && x.room).length, 3, 'DB 방: 제외 3명도 정해짐');
       // 모두 비우고 처음부터: 팀을 비워도 제외 3명은 계속 빠짐
-      await page.goto(`${server.url}/draw.html`); await enterGate(page); await waitView(page, 'menu'); await chooseKind(page, 'team');
+      await page.goto(`${server.url}/draw.html`); await waitView(page, 'menu'); await chooseKind(page, 'team');
       await tid(page, 'draw-clear').click(); await wait(page, () => window.__draw.dialog === 'clear');
       s.ok(/26명/.test(await page.locator('#dlgBody').innerText()), `비우기 확인 문구에 26명: ${await page.locator('#dlgBody').innerText()}`);
-      await tid(page, 'draw-dialog-ok').click(); await waitView(page, 'play');
+      await okClear(page); await waitView(page, 'play');
       s.eq((await st(page)).remaining, 26, '비운 뒤 남은 26명(제외 3명은 안 들어옴)');
       // 한 명씩: 줄에도 제외 3명이 없음
-      await page.goto(`${server.url}/draw.html?unit=person`); await enterGate(page); await waitView(page, 'menu'); await chooseKind(page, 'team');
+      await page.goto(`${server.url}/draw.html?unit=person`); await waitView(page, 'menu'); await chooseKind(page, 'team');
       await startBtn(page);
       d = await st(page);
       s.eq(d.remaining, 26, '[한 명씩] 줄 26명');
@@ -1922,368 +1873,147 @@ export async function drawTests(only = []) {
     } finally { await setCfg('team_exclude', null); }
   });
 
-  const NO_LEAK = { appEls: [], textNames: [], domNames: [], practice: false, menuText: false, stageKids: ['error', 'loginView'], lis: 0 };
-  const gateIdle = (page) => wait(page, () => { const d = window.__draw; return d && d.view === 'login' && !d.busy && d.gate !== 'checking'; });
-  const gateState = (page) => page.evaluate(() => window.__draw.gate);
+  // ══ 40~42. 비밀번호는 지우기 직전에만 묻는다 ══════════════════════════════════════
+  const WRITE_FNS = (c) => c.fn !== 'open_draw_people'; // 읽기(open_draw_people) 말고는 모두 쓰기(pick·pick_room·admin_*·open_room_fill)
+  /** 시작 화면에서 '모두 비우고 …' 를 눌러 비밀번호 상자를 띄움 */
+  async function openClearDialog(page) { await tid(page, 'draw-clear').click(); await wait(page, () => window.__draw.dialog === 'clear'); }
 
-  await scenario(40, '입구: 비밀번호 없이·틀린 비밀번호·주소 옵션·저장된 비밀번호 — 화면·명단 DOM 없음, 쓰기 0건', async (s) => {
-    await resetRoster(db, { picked: true }); resetCalls(); // 일부는 이미 뽑은 상태(첫 화면 인원 숫자가 새어 나오는지도 봄)
-    const { ctx, page } = await newCtx({ code: true }); // 관리자 페이지에 들어간 적 있는 기기(맞는 비밀번호가 localStorage 에)
-    for (const q of ['', '?practice=1', '?unit=group', '?unit=person', '?practice=1&unit=person', '?unit=all&practice=1']) {
-      await page.goto(`${server.url}/draw.html${q}`);
-      await gateIdle(page); await sleep(250);
-      s.eq(await gateState(page), 'idle', `[${q || '옵션 없음'}] 입구`);
-      s.eq(await gateLeak(page), NO_LEAK, `[${q || '옵션 없음'}] 비밀번호 없이: 화면·명단 DOM 없음`);
-      s.eq(await page.title(), '발표용 뽑기', `[${q || '옵션 없음'}] 탭 제목에 연습·종류 표시 없음`);
-      await tid(page, 'draw-code').fill('틀린-비밀번호-1');
-      await tid(page, 'draw-code').press('Enter');
-      await gateIdle(page);
-      s.eq(await gateState(page), 'wrong', `[${q || '옵션 없음'}] 틀린 비밀번호`);
-      s.eq(await gateLeak(page), NO_LEAK, `[${q || '옵션 없음'}] 틀린 비밀번호 뒤: 화면·명단 DOM 없음`);
-      s.eq(await page.evaluate(() => sessionStorage.getItem('draw-gate')), null, `[${q || '옵션 없음'}] 틀린 비밀번호는 기억 안 함`);
-    }
-    s.eq(server.calls.filter(WRITE_FNS).length, 0, '그동안 쓰기 요청 0건');
-    s.eq(server.calls.map((c) => `${c.fn}:${c.status}`), Array(6).fill('board_state:400'), '요청은 틀린 비밀번호 확인 6건뿐(모두 거절)');
-    s.eq(await page.evaluate(() => JSON.parse(localStorage.getItem('team-picker-admin'))), ADMIN_CODE, 'localStorage 의 관리자 페이지 비밀번호는 그대로(안 지움·안 씀)');
-    const ws = await page.evaluate(() => (window.__draw && Object.keys(window.__draw)) || []);
-    s.ok(!ws.includes('people'), 'window.__draw 에 명단 없음');
-  });
-
-  await scenario(41, '입구: 같은 탭 새로 고침은 다시 묻지 않음(첫 화면·룰렛 저장 중·전체 결과), 서버에 다시 확인', async (s) => {
-    await resetRoster(db); resetCalls();
+  await scenario(40, '모두 비우기(팀): 누를 때 비밀번호를 물음 — 취소·빈 값·틀린 값은 아무것도 안 지우고, 맞으면 admin_reset 으로 지움', async (s) => {
+    await resetRoster(db, { picked: true }); resetCalls();
+    const snap = await rows();
     const { page } = await newCtx();
-    await page.goto(`${server.url}/draw.html`);
-    s.eq(await enterGate(page), true, '처음에는 직접 넣음');
-    await waitView(page, 'menu');
-    // 첫 화면
+    await openLive(page); await chooseKind(page, 'team');
+    s.eq([...new Set(server.calls.map((c) => c.fn))], ['open_draw_people'], '비우기를 누르기 전까지 서버 요청은 명단 읽기뿐(비밀번호 없이 열림)');
+    // 비밀번호 상자: type=password·form 아님·자동 완성 끔
+    await openClearDialog(page);
+    const attrs = await page.evaluate(() => { const i = document.getElementById('dlgPw'); return { type: i.type, ac: i.getAttribute('autocomplete'), form: !!i.form || !!i.closest('form'), hidden: i.hidden, focus: document.activeElement === i, fs: parseFloat(getComputedStyle(i).fontSize) }; });
+    s.eq([attrs.type, attrs.ac, attrs.form, attrs.hidden, attrs.focus, attrs.fs >= 16], ['password', 'off', false, false, true, true], '비밀번호 칸: type=password·자동 완성 끔·form 아님·보임·처음 초점·글자 ≥16px');
+    // 빈 값: 상자가 안 닫히고 안내, 요청 없음
+    await tid(page, 'draw-dialog-ok').click();
+    s.eq([(await st(page)).dialog, /비밀번호를 넣어 주세요/.test(await text(page, 'draw-dialog-error'))], ['clear', true], '빈 값으로 확인: 상자가 그대로이고 안내');
+    s.eq(calls('admin_reset').length, 0, '빈 값: admin_reset 요청 없음');
+    // 취소(단추·Esc)
+    await tid(page, 'draw-dialog-password').fill(ADMIN_CODE);
+    await tid(page, 'draw-dialog-cancel').click(); await wait(page, () => window.__draw.dialog === null);
+    await openClearDialog(page);
+    s.eq(await tid(page, 'draw-dialog-password').inputValue(), '', '다시 열면 칸이 비어 있음(비밀번호를 기억하지 않음)');
+    await tid(page, 'draw-dialog-password').fill(ADMIN_CODE);
+    await page.keyboard.press('Escape'); await wait(page, () => window.__draw.dialog === null);
+    s.eq(calls('admin_reset').length, 0, '취소·Esc: admin_reset 요청 없음');
+    s.eq(diffRows(snap, await rows()), [], '취소·Esc: DB 불변');
+    // 틀린 비밀번호: 요청은 가지만 서버가 거절 → 아무것도 안 지워지고 안내, 화면 유지
+    await openClearDialog(page);
+    await tid(page, 'draw-dialog-password').fill('틀린-비밀번호'); await sleep(600); await tid(page, 'draw-dialog-password').press('Enter'); // 열린 직후 500ms 는 Enter 무시
+    await wait(page, () => window.__draw.dialog === null && !window.__draw.busy && window.__draw.view === 'intro');
+    s.eq(calls('admin_reset').map((c) => [c.status, c.args.p_code, c.args.p_id]), [[400, '틀린-비밀번호', null]], '틀린 비밀번호: admin_reset 한 번, 서버가 거절(400)');
+    s.ok(/비밀번호가 맞지 않아요/.test(await text(page, 'draw-page-error')), `틀린 비밀번호 안내: ${await text(page, 'draw-page-error')}`);
+    s.eq(diffRows(snap, await rows()), [], '틀린 비밀번호: DB 불변(팀 그대로)');
+    s.eq([(await st(page)).view, await page.locator('#loginView').count()], ['intro', 0], '틀려도 화면은 시작 화면 그대로(입구로 안 돌아감)');
+    // 맞는 비밀번호: Enter 로 확인 → 지워지고 다시 뽑기
     resetCalls();
-    await page.reload();
-    s.eq(await enterGate(page), false, '[첫 화면] 새로 고침 뒤 묻지 않음');
-    await waitView(page, 'menu');
-    s.eq(server.calls.map((c) => `${c.fn}:${c.status}`), ['board_state:200'], '[첫 화면] 서버에 다시 확인 한 번(그 명단으로 첫 화면)');
-    // 룰렛 저장 중
-    await page.route(/\/rpc\/pick$/, async (r) => { await sleep(120); r.fallback(); });
-    await chooseKind(page, 'team'); await startBtn(page);
-    await page.keyboard.press('Space');
-    for (let i = 0; i < 400; i++) { const n = (await rows()).filter((r) => r.team).length; if (n >= 6) break; await sleep(25); }
-    s.eq((await st(page)).phase, 'saving', '룰렛(저장) 도중');
-    await page.reload();
-    s.eq(await enterGate(page), false, '[룰렛 저장 중] 새로 고침 뒤 묻지 않음');
-    await waitView(page, 'menu');
-    await sleep(500);
-    const n1 = (await rows()).filter((r) => r.team).length;
-    await chooseKind(page, 'team');
-    s.ok(await visible(page, 'draw-keep'), `[룰렛 저장 중] 이어 하기 단추: ${await text(page, 'draw-keep')}`);
-    await tid(page, 'draw-keep').click(); await waitView(page, 'play');
-    await runAll(page);
-    s.eq((await rows()).filter((r) => r.team).length, 29, `[룰렛 저장 중] 남은 ${29 - n1}명 이어서 저장 → 29명`);
-    // 전체 결과
-    const m1 = await finaleMap(page);
-    resetCalls();
-    await page.reload();
-    s.eq(await enterGate(page), false, '[전체 결과] 새로 고침 뒤 묻지 않음');
-    await waitFinale(page);
-    s.eq([(await st(page)).view, await finaleMap(page)], ['finale', m1], '[전체 결과] 같은 전체 결과 다시');
-    s.eq(server.calls.filter(WRITE_FNS).length, 0, '[전체 결과] 새로 고침으로 쓰기 0건');
-    s.eq(calls('board_state').length, 2, '[전체 결과] 입구 다시 확인 1 + 전체 결과 최신 명단 1');
-    s.eq(await page.evaluate(() => [Object.keys(localStorage).filter((k) => !k.startsWith('draw-reveal')), document.cookie]), [[], ''], '오래 남는 저장소(localStorage·쿠키)에 새로 적은 것 없음');
+    await openClearDialog(page);
+    await tid(page, 'draw-dialog-password').fill(ADMIN_CODE); await sleep(600); await tid(page, 'draw-dialog-password').press('Enter');
+    await waitView(page, 'play');
+    const rs = await rows();
+    s.eq(rs.filter((x) => x.team || x.picked_at).length, 0, '맞는 비밀번호: 팀·뽑은 시각 모두 비움');
+    s.eq(diffRows(snap, rs, { ignore: ['team', 'picked_at'] }), [], '맞는 비밀번호: 다른 칸 불변');
+    s.eq(calls('admin_reset').map((c) => [c.status, c.args.p_code === ADMIN_CODE, c.args.p_id]), [[204, true, null]], 'admin_reset 한 번(p_code=입력한 값, p_id=null)');
+    s.eq(calls('board_state').length + calls('admin_shuffle').length, 0, 'board_state·admin_shuffle 은 안 부름');
+    const r = await runAll(page);
+    s.eq(r.presses, 1, '비운 뒤 한 번 눌러 전원 다시 뽑음');
+    s.eq((await rows()).filter((x) => x.team).length, 29, '전원 팀');
+    s.eq(calls('pick').map((c) => Object.keys(c.args).sort().join(',')).filter((k) => k !== 'p_dept,p_name').length, 0, 'pick 은 부서·이름만 보냄(p_code 없음)');
   });
 
-  await scenario(42, '입구: 새 탭(같은 context)·새 context(브라우저를 다시 연 것)는 다시 물음', async (s) => {
-    await resetRoster(db); resetCalls();
-    const a = await newCtx();
-    await openLive(a.page);
-    const p2 = await a.ctx.newPage();
-    await p2.goto(`${server.url}/draw.html`);
-    await gateIdle(p2);
-    s.eq(await gateState(p2), 'idle', '같은 브라우저의 새 탭: 입구');
-    s.eq(await gateLeak(p2), NO_LEAK, '새 탭: 화면·명단 DOM 없음');
-    s.eq(await p2.evaluate(() => sessionStorage.getItem('draw-gate')), null, '새 탭에는 기억 없음');
-    s.eq(await a.page.evaluate(() => sessionStorage.getItem('draw-gate')), ADMIN_CODE, '원래 탭은 그대로 기억');
-    const b = await newCtx({ code: true });
-    await b.page.goto(`${server.url}/draw.html?practice=1`);
-    await gateIdle(b.page);
-    s.eq(await gateState(b.page), 'idle', '새 context(브라우저를 다시 연 것과 같음): 입구');
-    s.eq(server.calls.filter(WRITE_FNS).length, 0, '쓰기 0건');
-  });
-
-  await scenario(43, '잠그기: 확인 상자·취소, 누르면 입구로(기억·명단 DOM 지움), 룰렛 중·화면 전환 직후에는 안 눌림', async (s) => {
-    await resetRoster(db); resetCalls();
+  await scenario(41, '모두 비우기(방): 비밀번호를 묻고 틀리면 방이 그대로, 맞으면 admin_clear(room) 뒤 open_room_fill 로 다시 정함', async (s) => {
+    await resetRoster(db, { picked: true }); resetCalls();
+    const snap = await rows();
     const { page } = await newCtx();
-    await page.goto(`${server.url}/draw.html`);
-    await tid(page, 'draw-code').fill(ADMIN_CODE);
-    await tid(page, 'draw-code').press('Enter');
-    await wait(page, () => window.__draw && window.__draw.view === 'menu');
-    s.ok((await st(page)).guarded, '통과 직후는 보호 시간');
-    await tid(page, 'draw-lock').click({ force: true });
-    await sleep(150);
-    s.eq((await st(page)).dialog, null, '통과 직후(보호 시간)에는 잠그기가 안 눌림');
+    await openLive(page); await openRoom(page);
+    await openClearDialog(page);
+    await tid(page, 'draw-dialog-password').fill('틀린-비밀번호'); await tid(page, 'draw-dialog-ok').click();
+    await wait(page, () => window.__draw.dialog === null && !window.__draw.busy && window.__draw.view === 'intro');
+    s.eq(calls('admin_clear').map((c) => [c.status, c.args.p_what]), [[400, 'room']], '틀린 비밀번호: admin_clear(room) 한 번, 서버가 거절');
+    s.eq(calls('open_room_fill').length, 0, '틀리면 다시 정하기(open_room_fill)도 안 함');
+    s.ok(/비밀번호가 맞지 않아요/.test(await text(page, 'draw-page-error')), `안내: ${await text(page, 'draw-page-error')}`);
+    s.eq(diffRows(snap, await rows()), [], '틀린 비밀번호: DB 불변(방 그대로)');
+    resetCalls();
+    await openClearDialog(page);
+    await tid(page, 'draw-dialog-password').fill(ADMIN_CODE); await tid(page, 'draw-dialog-ok').click();
+    await waitRoomResult(page);
+    s.eq(calls('admin_clear').map((c) => [c.status, c.args.p_code === ADMIN_CODE, c.args.p_what]), [[204, true, 'room']], '맞는 비밀번호: admin_clear(room) 한 번');
+    s.eq(calls('open_room_fill').map((c) => Object.keys(c.args || {})), [[]], '비운 뒤 open_room_fill 한 번(인자 없음)');
+    const rs = await rows();
+    s.eq(rs.filter((x) => x.room).length, 29, '다시 정해 전원 방');
+    s.eq(diffRows(snap, rs, { ignore: ['room'] }), [], '팀·조식 등 다른 칸 불변');
+    // 결과판의 '모두 비우고 다시 정하기'(draw-redo)도 같은 비밀번호 상자
+    resetCalls();
     await unguard(page);
-    s.ok(await visible(page, 'draw-lock'), '첫 화면에 잠그기 단추');
-    await tid(page, 'draw-lock').click();
-    await wait(page, () => window.__draw.dialog === 'lock');
-    await page.keyboard.press('Enter'); await sleep(50); // 열린 직후(0.5초) Enter 는 무시
-    s.eq((await st(page)).dialog, 'lock', '열린 직후 Enter 로 닫히지 않음');
-    s.ok(/잠글까요/.test(await text(page, 'draw-dialog-title')), `확인 상자: ${await text(page, 'draw-dialog-title')}`);
-    s.eq(await page.evaluate(() => document.activeElement && document.activeElement.id), 'dlgCancel', '처음 초점은 취소');
-    await tid(page, 'draw-dialog-cancel').click();
-    await wait(page, () => window.__draw.dialog === null);
-    s.eq([(await st(page)).view, await page.evaluate(() => sessionStorage.getItem('draw-gate'))], ['menu', ADMIN_CODE], '취소하면 그대로');
-    // 룰렛 중에는 안 눌림
-    await page.route(/\/rpc\/pick$/, async (r) => { await sleep(150); r.fallback(); });
-    await chooseKind(page, 'team'); await startBtn(page);
-    await page.keyboard.press('Space');
-    await wait(page, () => window.__draw.phase === 'saving');
-    s.ok(await tid(page, 'draw-lock').isDisabled(), '룰렛(저장) 중 잠그기 단추 꺼짐');
-    await tid(page, 'draw-lock').click({ force: true }); await sleep(100);
-    await page.evaluate(() => document.getElementById('lockBtn').click()); await sleep(100);
-    s.eq((await st(page)).dialog, null, '룰렛 중 눌러도 확인 상자 안 열림');
-    await wait(page, () => window.__draw.phase === 'landing' || window.__draw.view === 'finale');
-    s.ok(await tid(page, 'draw-lock').isDisabled(), '멈추는 중에도 꺼짐');
-    await waitFinale(page);
-    s.ok((await st(page)).guarded, '전체 결과로 넘어간 직후 보호 시간');
-    await tid(page, 'draw-lock').click({ force: true }); await sleep(100);
-    s.eq((await st(page)).dialog, null, '전체 결과로 넘어간 직후(보호 시간)에는 안 눌림');
-    await unguard(page);
-    s.ok((await page.locator('#finaleBoard li').count()) === 29, '전체 결과에 29명');
-    // 잠그기
-    const writes0 = server.calls.filter(WRITE_FNS).length;
-    await tid(page, 'draw-lock').click();
-    await wait(page, () => window.__draw.dialog === 'lock');
-    await sleep(600);
-    const loaded = page.waitForEvent('load');
-    const now = await page.evaluate(async () => {
-      document.getElementById('dlgOk').click();
-      await new Promise((r) => setTimeout(r, 0));
-      return { lis: document.querySelectorAll('li').length, kids: [...document.getElementById('stage').children].map((e) => e.id), mem: sessionStorage.getItem('draw-gate') };
-    }).catch((e) => ({ err: String(e).slice(0, 80) }));
-    if (now.err) s.note(`누른 바로 뒤 DOM 은 페이지가 먼저 다시 불러져 못 읽음: ${now.err}`);
-    else s.eq(now, { lis: 0, kids: ['error', 'loginView'], mem: null }, '누른 즉시: 명단 DOM·기억 지움');
-    await loaded;
-    await gateIdle(page);
-    s.eq(await gateState(page), 'idle', '잠근 뒤 입구');
-    s.ok(/잠갔어요/.test(await text(page, 'draw-login-info')), `잠근 뒤 안내: ${await text(page, 'draw-login-info')}`);
-    s.eq(await page.evaluate(() => sessionStorage.getItem('draw-gate')), null, '잠근 뒤 sessionStorage 비밀번호 없음');
-    s.eq(await gateLeak(page), NO_LEAK, '잠근 뒤 화면·명단 DOM 없음');
-    s.eq(server.calls.filter(WRITE_FNS).length, writes0, '잠그기로 쓰기 요청 없음');
-    // 새로 고쳐도 입구(기억이 없음)
-    resetCalls();
-    await page.reload(); await gateIdle(page);
-    s.eq([await gateState(page), server.calls.length], ['idle', 0], '잠근 뒤 새로 고침: 입구, 요청 0건');
-    // 다시 넣으면 들어감(전체 결과를 띄운 채 잠갔으므로 전체 결과로 다시 — 결과는 DB 에 있음)
-    await enterGate(page);
-    await wait(page, () => window.__draw && ['menu', 'finale'].includes(window.__draw.view) && !window.__draw.busy);
-    s.note(`잠근 뒤 다시 넣으면: ${(await st(page)).view}`);
-    // 첫 화면에서 잠그기
-    await unguard(page);
-    if ((await st(page)).view === 'finale') { await tid(page, 'draw-finale-home').click(); await waitView(page, 'menu'); await unguard(page); }
-    await tid(page, 'draw-lock').click(); await wait(page, () => window.__draw.dialog === 'lock');
-    await Promise.all([page.waitForEvent('load'), tid(page, 'draw-dialog-ok').click()]);
-    await gateIdle(page);
-    s.eq(await gateLeak(page), NO_LEAK, '[첫 화면에서 잠금] 화면·명단 DOM 없음');
+    await tid(page, 'draw-redo').click(); await wait(page, () => window.__draw.dialog === 'clear');
+    s.eq(await page.evaluate(() => !document.getElementById('dlgPw').hidden), true, '결과판에서도 비밀번호 칸이 나옴');
+    await tid(page, 'draw-dialog-cancel').click(); await wait(page, () => window.__draw.dialog === null);
+    s.eq(server.calls.map((c) => c.fn), [], '취소하면 요청 0건');
   });
 
-  await scenario(44, '입구: 통신 오류는 틀린 것과 따로 안내 + 다시 연결 / 새로 고침 재확인 때 오류·비밀번호 바뀜', async (s) => {
-    await resetRoster(db); resetCalls();
-    const { page } = await newCtx();
-    let down = 0;
-    await page.route(/\/rpc\/board_state$/, async (r) => { if (down > 0) { down--; return r.abort('failed'); } return r.fallback(); });
-    await page.goto(`${server.url}/draw.html`);
-    await gateIdle(page);
-    // 처음 넣을 때 통신 오류
-    down = 1;
-    await tid(page, 'draw-code').fill(ADMIN_CODE);
-    await tid(page, 'draw-code').press('Enter');
-    await gateIdle(page);
-    const offMsg = await text(page, 'draw-login-error');
-    s.eq(await gateState(page), 'offline', '통신 오류 상태');
-    s.ok(/연결/.test(offMsg) && !/맞지 않아요/.test(offMsg), `통신 오류 안내(틀림과 다름): ${offMsg}`);
-    s.ok(await visible(page, 'draw-reconnect'), "'다시 연결' 단추");
-    s.eq(await page.evaluate(() => [document.getElementById('code').value, sessionStorage.getItem('draw-gate')]), ['', null], '입력 칸 비움·아직 기억 안 함');
-    s.eq(await gateLeak(page), NO_LEAK, '통신 오류: 화면·명단 DOM 없음');
-    // 틀린 비밀번호 안내와 다른지
-    await tid(page, 'draw-code').fill('틀린-비밀번호-2'); await tid(page, 'draw-code').press('Enter'); await gateIdle(page);
-    const wrongMsg = await text(page, 'draw-login-error');
-    s.ok(wrongMsg !== offMsg && /맞지 않아요/.test(wrongMsg), `틀림 안내: ${wrongMsg}`);
-    s.ok(!(await visible(page, 'draw-reconnect')), "틀리면 '다시 연결' 없음");
-    // 서버 오류(500, 통신은 됨): 인터넷 안내가 아닌 '서버가 확인하지 못했어요' + 다시 연결
-    let fail500 = 1;
-    await page.route(/\/rpc\/board_state$/, async (r) => {
-      if (fail500 > 0) { fail500--; return r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'internal error', code: 'XX000' }) }); }
-      return r.fallback();
-    });
-    await tid(page, 'draw-code').fill(ADMIN_CODE); await tid(page, 'draw-code').press('Enter'); await gateIdle(page);
-    const srvMsg = await text(page, 'draw-login-error');
-    s.eq(await gateState(page), 'server', '[500] 서버 오류 상태(통신 오류·틀림과 다름)');
-    s.ok(/서버가 확인하지 못했어요/.test(srvMsg) && !/인터넷/.test(srvMsg) && !/맞지 않아요/.test(srvMsg), `[500] 안내: ${srvMsg}`);
-    s.ok(await visible(page, 'draw-reconnect'), "[500] '다시 연결' 단추");
-    s.eq(await gateLeak(page), NO_LEAK, '[500] 화면·명단 DOM 없음');
-    await tid(page, 'draw-reconnect').click(); await waitView(page, 'menu');
-    s.ok(true, "[500] '다시 연결'로 들어감");
-    // 들어온 상태에서 새로 고침 때 500: 기억은 그대로, 다시 연결로 들어감
-    fail500 = 1;
-    await page.reload(); await gateIdle(page);
-    s.eq(await gateState(page), 'server', '[새로 고침·500] 서버 오류 안내');
-    s.eq(await page.evaluate(() => sessionStorage.getItem('draw-gate')), ADMIN_CODE, '[새로 고침·500] 기억 유지');
-    await tid(page, 'draw-reconnect').click(); await waitView(page, 'menu');
-    await page.unroute(/\/rpc\/board_state$/);
-    await page.route(/\/rpc\/board_state$/, async (r) => { if (down > 0) { down--; return r.abort('failed'); } return r.fallback(); });
-    await page.evaluate(() => sessionStorage.removeItem('draw-gate'));
-    await page.reload(); await gateIdle(page);
-    // 다시 통신 오류 → 다시 연결로 들어감
-    down = 1;
-    await tid(page, 'draw-code').fill(ADMIN_CODE); await tid(page, 'draw-code').press('Enter'); await gateIdle(page);
-    s.eq(await gateState(page), 'offline', '다시 통신 오류');
-    await tid(page, 'draw-reconnect').click();
-    await waitView(page, 'menu');
-    s.eq(await page.evaluate(() => sessionStorage.getItem('draw-gate')), ADMIN_CODE, "'다시 연결'로 들어가고 기억");
-    // 새로 고침 때 통신 오류: 기억은 두고 입구에서 다시 연결
-    down = 1;
-    await page.reload(); await gateIdle(page);
-    s.eq(await gateState(page), 'offline', '[새로 고침] 다시 확인 중 통신 오류 → 입구(오류 안내)');
-    s.eq(await gateLeak(page), NO_LEAK, '[새로 고침·통신 오류] 화면·명단 DOM 없음');
-    s.eq(await page.evaluate(() => sessionStorage.getItem('draw-gate')), ADMIN_CODE, '[새로 고침·통신 오류] 기억은 그대로(틀린 게 아니므로)');
-    await tid(page, 'draw-reconnect').click();
-    await waitView(page, 'menu');
-    s.ok(true, '[새로 고침·통신 오류] 다시 연결로 들어감(비밀번호 다시 안 넣음)');
-    // 비밀번호가 바뀐 뒤 새로 고침 → 기억 지우고 입구
-    await db.query("update public.config set value = 'test-admin-code-changed' where key = 'admin_code'");
-    try {
-      await page.reload(); await gateIdle(page);
-      s.eq(await gateState(page), 'wrong', '[비밀번호 바뀜] 새로 고침 → 입구');
-      s.ok(/바뀌었어요/.test(await text(page, 'draw-login-error')), `[비밀번호 바뀜] 안내: ${await text(page, 'draw-login-error')}`);
-      s.eq(await page.evaluate(() => sessionStorage.getItem('draw-gate')), null, '[비밀번호 바뀜] 기억 지움');
-      // 들어온 뒤 바뀜(첫 화면에서 팀 뽑기를 고르면 명단을 다시 받다가 거절) → 입구로
-      await enterGate(page, 'test-admin-code-changed'); await waitView(page, 'menu');
-      await db.query(`update public.config set value = '${ADMIN_CODE}' where key = 'admin_code'`);
-      await unguard(page);
-      await Promise.all([page.waitForEvent('load'), page.keyboard.press('Digit1')]);
-      await gateIdle(page);
-      s.eq(await gateState(page), 'wrong', '[들어온 뒤 바뀜] 입구로 돌아감');
-      s.ok(/바뀌었어요/.test(await text(page, 'draw-login-error')), `[들어온 뒤 바뀜] 안내: ${await text(page, 'draw-login-error')}`);
-      s.eq(await gateLeak(page), NO_LEAK, '[들어온 뒤 바뀜] 화면·명단 DOM 없음');
-    } finally {
-      await db.query(`update public.config set value = '${ADMIN_CODE}' where key = 'admin_code'`);
-    }
-    s.eq(server.calls.filter(WRITE_FNS).length, 0, '쓰기 0건');
-  });
-
-  await scenario(45, '입구 키: 연타해도 확인 한 번, Space·Enter 는 진행 키가 아님, 통과 직후 연타·클릭이 첫 화면 단추를 안 누름', async (s) => {
-    await resetRoster(db); resetCalls();
-    const { page } = await newCtx();
-    await page.route(/\/rpc\/board_state$/, async (r) => { await sleep(1200); r.fallback(); }); // 느린 확인
-    await page.goto(`${server.url}/draw.html`);
-    await gateIdle(page);
-    await tid(page, 'draw-code').fill(ADMIN_CODE);
-    await tid(page, 'draw-code').press('Enter');
-    for (let i = 0; i < 6; i++) { await tid(page, 'draw-login-submit').click({ force: true }).catch(() => {}); await page.keyboard.press('Enter'); }
-    s.eq((await st(page)).gate, 'checking', '확인 중');
-    s.ok(await tid(page, 'draw-login-submit').isDisabled(), '확인 중 들어가기 단추 꺼짐');
-    await waitView(page, 'menu');
-    s.eq(calls('board_state').length, 1, '연타해도 확인 요청 한 번');
-    // 통과 직후 연타: 새 탭에서 Enter 를 누른 채(반복)·스페이스·클릭
-    const p2 = await page.context().newPage();
-    await p2.goto(`${server.url}/draw.html`); await gateIdle(p2);
-    resetCalls();
-    await tid(p2, 'draw-code').fill(ADMIN_CODE);
-    await p2.keyboard.down('Enter'); // 제출
-    const t0 = Date.now();
-    let opened = false;
-    let clicks = 0;
-    let menuAt = 0;
-    while (Date.now() - t0 < 1600) { // 키를 누른 채(반복 Enter) + 스페이스·Enter 연타 + 보호 시간 동안 첫 화면 단추 클릭
-      await p2.keyboard.down('Enter');
-      await p2.keyboard.press('Space');
-      await p2.keyboard.press('Enter');
-      const d = await st(p2);
-      if (d.view === 'menu' && !menuAt) menuAt = Date.now();
-      if (d.view === 'menu' && d.guarded && Date.now() - menuAt < 600) { // 보호 시간(screenGuardMs.gate 1초)이 끝나기 한참 전까지만 클릭
-        const box = await p2.locator('#pickTeam').boundingBox().catch(() => null);
-        if (box) { await p2.mouse.click(box.x + box.width / 2, box.y + box.height / 2); clicks++; }
-      }
-      if (d.view === 'intro' || d.view === 'loading') opened = true;
-    }
-    await p2.keyboard.up('Enter');
-    await sleep(300);
-    const d = await st(p2);
-    s.ok(!opened && d.view === 'menu', `통과 직후 연타해도 첫 화면 그대로: ${d.view}`);
-    s.ok(clicks >= 2, `보호 시간 동안 첫 화면 단추를 ${clicks}번 클릭함`);
-    s.eq(server.calls.filter((c) => c.fn !== 'board_state').length, 0, '통과 직후 연타로 다른 요청 없음');
-    s.eq(calls('board_state').length, 1, '확인 한 번(명단을 다시 받지도 않음)');
-    // 보호 시간이 지나면 단추가 정상으로 눌림
-    await unguard(p2);
-    await p2.locator('#pickTeam').click(); await waitView(p2, 'intro');
-    s.ok(true, '보호 시간 뒤에는 첫 화면 단추가 눌림');
-    // 통과 직후 보호 중 숫자 키 1·2 → 첫 화면 그대로
-    const p3 = await page.context().newPage();
-    await p3.goto(`${server.url}/draw.html`); await gateIdle(p3);
-    resetCalls();
-    await tid(p3, 'draw-code').fill(ADMIN_CODE); await tid(p3, 'draw-code').press('Enter');
-    await wait(p3, () => window.__draw && window.__draw.view === 'menu');
-    let digits = 0;
-    const m0 = Date.now();
-    while (Date.now() - m0 < 600 && (await st(p3)).guarded) { await p3.keyboard.press(digits % 2 ? 'Digit2' : 'Digit1'); digits++; } // 보호 시간(1초)이 끝나기 한참 전까지만
-    await sleep(300);
-    s.ok(digits >= 2 && (await st(p3)).view === 'menu', `통과 직후 보호 중 1·2 를 ${digits}번 눌러도 첫 화면 그대로`);
-    s.eq(server.calls.map((c) => c.fn), ['board_state'], '보호 중 숫자 키로 명단 다시 받기·뽑기 요청 없음');
-  });
-
-  await scenario(46, '비밀번호 노출 없음: 입력 칸 가림·주소·화면 글자·문서·탭 제목·콘솔·쿠키·localStorage', async (s) => {
-    await resetRoster(db); resetCalls();
+  await scenario(42, '비밀번호 노출·기억 없음 + 열자마자 연타·키가 첫 화면 단추를 안 누름 + 연습 모드는 비밀번호를 안 물음', async (s) => {
+    await resetRoster(db, { picked: true }); resetCalls();
     const { ctx, page, guard } = await newCtx();
-    await page.goto(`${server.url}/draw.html`); await gateIdle(page);
-    const attrs = await page.evaluate(() => { const i = document.getElementById('code'); return { type: i.type, ac: i.getAttribute('autocomplete'), form: !!i.form || !!i.closest('form') }; });
-    s.eq(attrs, { type: 'password', ac: 'off', form: false }, '입력 칸: type=password, 자동 완성 끔, form 으로 보내지 않음');
+    await openLive(page); await chooseKind(page, 'team');
     const leaks = [];
     const look = async (label, pw) => {
       const r = await page.evaluate((pw) => ({
         text: document.body.innerText.includes(pw), dom: document.documentElement.outerHTML.includes(pw), title: document.title.includes(pw),
-        url: location.href.includes(pw), input: document.getElementById('code').value.includes(pw), ls: Object.values(localStorage).some((v) => String(v).includes(pw)),
+        url: location.href.includes(pw), input: document.getElementById('dlgPw').value.includes(pw),
+        ls: Object.values(localStorage).some((v) => String(v).includes(pw)), ss: Object.values(sessionStorage).some((v) => String(v).includes(pw)),
       }), pw);
       for (const [k, v] of Object.entries(r)) if (v) leaks.push(`${label}:${k}`);
     };
-    await tid(page, 'draw-code').fill('틀린-비밀번호-3'); await tid(page, 'draw-code').press('Enter'); await gateIdle(page);
+    await openClearDialog(page);
+    await tid(page, 'draw-dialog-password').fill('틀린-비밀번호-3'); await tid(page, 'draw-dialog-ok').click();
+    await wait(page, () => window.__draw.dialog === null && !window.__draw.busy && window.__draw.view === 'intro');
     await look('틀린 뒤', '틀린-비밀번호-3');
-    await tid(page, 'draw-code').fill(ADMIN_CODE); await tid(page, 'draw-code').press('Enter'); await waitView(page, 'menu');
-    await look('들어온 뒤', ADMIN_CODE);
+    await openClearDialog(page);
+    await look('다시 열었을 때', '틀린-비밀번호-3');
+    await tid(page, 'draw-dialog-password').fill(ADMIN_CODE); await tid(page, 'draw-dialog-ok').click(); await waitView(page, 'play');
+    await look('지운 뒤', ADMIN_CODE);
     await page.reload(); await waitView(page, 'menu');
     await look('새로 고침 뒤', ADMIN_CODE);
     await chooseKind(page, 'team'); await startBtn(page); await runAll(page);
     await look('전체 결과', ADMIN_CODE);
-    s.eq(leaks, [], '화면 글자·문서·탭 제목·주소·입력 칸·localStorage 어디에도 비밀번호 없음');
+    s.eq(leaks, [], '화면 글자·문서·탭 제목·주소·입력 칸·localStorage·sessionStorage 어디에도 비밀번호 없음');
     s.eq(await ctx.cookies(), [], '쿠키 없음');
-    s.ok(!s.consoles.some((t) => t.includes('틀린-비밀번호-3')), '콘솔에 틀린 비밀번호도 안 나옴');
-    s.ok(!guard.proxied.some((x) => String(x.url).includes(ADMIN_CODE)), '요청 주소에 비밀번호 없음(본문으로만 보냄)');
+    s.ok(!s.consoles.some((t) => t.includes('틀린-비밀번호-3') || t.includes(ADMIN_CODE)), '콘솔에 비밀번호가 안 나옴');
+    s.ok(!guard.proxied.some((x) => String(x.url).includes(ADMIN_CODE) || String(x.url).includes('틀린')), '요청 주소에 비밀번호 없음(본문으로만 보냄)');
+    // 연습 모드: 비우기 상자에 비밀번호 칸이 없고 DB 도 안 부름
+    resetCalls();
+    const pr = await newCtx();
+    await openLive(pr.page, '?practice=1'); await chooseKind(pr.page, 'team'); await startBtn(pr.page); await runAll(pr.page);
+    await unguard(pr.page);
+    await tid(pr.page, 'draw-finale-home').click(); await waitView(pr.page, 'menu'); await chooseKind(pr.page, 'team');
+    await openClearDialog(pr.page);
+    s.eq(await pr.page.evaluate(() => document.getElementById('dlgPw').hidden), true, '[연습] 비우기 상자에 비밀번호 칸 없음');
+    await tid(pr.page, 'draw-dialog-ok').click(); await waitView(pr.page, 'play');
+    s.eq(server.calls.length, 0, '[연습] 비밀번호 없이 비우고 서버 요청 0건');
+    // 열자마자 연타: 보호 시간(screenGuardMs) 동안 Space·Enter·1·2 와 첫 화면 단추 클릭이 아무것도 안 누름
+    resetCalls();
+    const p2 = await page.context().newPage();
+    await p2.goto(`${server.url}/draw.html`);
+    await wait(p2, () => window.__draw && window.__draw.view === 'menu');
+    let clicks = 0, keys = 0;
+    const t0 = Date.now();
+    while (Date.now() - t0 < 500 && (await st(p2)).guarded) {
+      await p2.keyboard.press('Space'); await p2.keyboard.press('Enter'); await p2.keyboard.press(keys % 2 ? 'Digit2' : 'Digit1'); keys++;
+      const box = await p2.locator('#pickTeam').boundingBox().catch(() => null);
+      if (box) { await p2.mouse.click(box.x + box.width / 2, box.y + box.height / 2); clicks++; }
+    }
+    await sleep(200);
+    const d2 = await st(p2);
+    s.ok(keys >= 1 && clicks >= 1 && d2.view === 'menu', `열자마자 키 ${keys}번·클릭 ${clicks}번을 눌러도 첫 화면 그대로: ${d2.view}`);
+    s.eq(server.calls.map((c) => c.fn), ['open_draw_people'], '명단 읽기 한 번뿐(뽑기·비우기 요청 없음)');
+    await unguard(p2);
+    await p2.locator('#pickTeam').click(); await waitView(p2, 'intro');
+    s.ok(true, '보호 시간 뒤에는 첫 화면 단추가 눌림');
   });
-
-  for (const [w, h] of [[1920, 1080], [1280, 720]]) {
-    await scenario(47, `입구 캡처 ${w}×${h}: 입구·틀림·통신 오류·들어온 뒤 잠그기 단추`, async (s) => {
-      await resetRoster(db); resetCalls();
-      mkdirSync(LOCK_SHOTS, { recursive: true });
-      const { page } = await newCtx({ viewport: { width: w, height: h } });
-      let down = 0;
-      await page.route(/\/rpc\/board_state$/, async (r) => { if (down > 0) { down--; return r.abort('failed'); } return r.fallback(); });
-      const snap = async (name) => {
-        await settle(page);
-        const file = join(LOCK_SHOTS, `${w}x${h}_${name}.png`);
-        await page.screenshot({ path: file });
-        shotFiles.push(file);
-        const issues = await layoutCheck(page, `lock ${name}`, String(w));
-        s.eq(issues, [], `[${name}] 넘침·무대 밖 없음`);
-      };
-      await page.goto(`${server.url}/draw.html`); await gateIdle(page);
-      await snap('1_gate');
-      await tid(page, 'draw-code').fill('틀린-비밀번호'); await tid(page, 'draw-code').press('Enter'); await gateIdle(page);
-      await snap('2_wrong');
-      down = 1;
-      await tid(page, 'draw-code').fill(ADMIN_CODE); await tid(page, 'draw-code').press('Enter'); await gateIdle(page);
-      await snap('3_offline');
-      await tid(page, 'draw-reconnect').click(); await waitView(page, 'menu'); await unguard(page);
-      s.ok(await visible(page, 'draw-lock'), '첫 화면에 잠그기 단추');
-      await page.mouse.move(1, 1); // 누른 자리의 hover 모양이 캡처에 남지 않게
-      await snap('4_menu_lock');
-    });
-  }
 
   // ── 정리 · 보고 ──────────────────────────────────────
   await browser.close();

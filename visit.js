@@ -1,10 +1,11 @@
 // 사전 답사 화면(visit.html). 12/8 오크밸리 현장 답사 때 담당자 여럿이 휴대폰으로 같은 체크리스트를 체크하고 항목을 더한다.
-//  - 입구: 관리자 비밀번호를 넣어야 열린다(발표용 점수판 score.js 와 같은 방식, 기억 키만 따로 visit-gate). 비밀번호를 넣기 전에는 체크리스트가 문서에 없다(<template id="appTpl"> 에 있다가 통과한 뒤에 만들어짐).
-//  - 데이터: DB 함수 visit_list · visit_add · visit_update · visit_hide · visit_title_set · visit_uncheck_all (모두 첫 인자 p_code = 관리자 비밀번호)
-//  - 화면이 보이는 동안 20초마다 스스로 다시 읽는다(잠그면 멈춤).
+//  - 비밀번호 없이 바로 열린다(화면은 <template id="appTpl"> 에서 열자마자 만듦).
+//  - 데이터: 읽기·체크·글 고치기·항목 추가·제목은 비밀번호가 필요 없는 공개 DB 함수 open_visit_list · open_visit_add · open_visit_update · open_visit_title_set.
+//    항목 지우기(visit_hide)·체크 모두 해제(visit_uncheck_all)만 누를 때 그 자리에서 관리자 비밀번호를 묻고, 그 값을 p_code 로 넘긴다(기억하지 않음, 서버가 검사).
+//  - 화면이 보이는 동안 20초마다 스스로 다시 읽는다.
 //  - 사용자가 적은 글은 textContent·value 로만 화면에 넣는다(innerHTML 에는 고정된 틀만).
 //  - 이 화면의 자료는 워크숍 참가 데이터가 아니라서 관리자 페이지의 초기화·한눈에 보기·엑셀과 무관하다(체크 모두 해제만 이 화면에 있음).
-//  - 시험용 관측: window.__visit(gate · state · load · tick), window.VisitProgress(진행률 계산).
+//  - 시험용 관측: window.__visit(state · load · tick), window.VisitProgress(진행률 계산).
 
 // ── 진행률 계산(순수 함수: 화면·DB 와 무관하게 시험이 부를 수 있음) ──
 const VisitProgress = (() => {
@@ -45,123 +46,21 @@ window.VisitProgress = VisitProgress;
   // common.js 를 못 받았으면(통신 불안정·차단) 안내는 common.js 가 띄우고 여기서 멈춘다
   if (typeof rpc !== 'function') return;
 
-  // ── 입구(담당자 확인) ─────────────────────────────────
-  // 관리자 비밀번호를 넣어야 화면이 열린다. 맞는지는 서버가 판단한다: check_admin 은 브라우저에서 직접 부를 수 없어
-  // 그것을 거치는 관리자 읽기 함수 board_state 로 확인한다(관리자 페이지·뽑기 화면·점수판과 같은 방법).
-  // 기억: 이 탭의 sessionStorage(GATE_KEY)에만 — 같은 탭에서 새로 고치면 다시 묻지 않고(대신 서버에 다시 확인), 탭을 닫으면 사라진다.
-  //   localStorage·쿠키에는 적지 않고, 관리자 페이지가 localStorage 에 저장한 비밀번호도 읽지 않는다(새 탭은 직접 넣음).
-  // 다시 확인할 때 서버가 비밀번호를 거절하면 기억을 지우고 입구에 남고, 통신이 안 되면(틀린 것과 구분) 기억은 둔 채 '다시 연결'을 보인다.
-  const GATE_KEY = 'visit-gate';
-  const GATE_NOTE_KEY = 'visit-gate-note'; // 잠근 뒤 다시 열린 입구에 보일 안내('lock' | 'auth'). 비밀번호 아님, 한 번 읽고 지움
-  const sess = sessionSlot(GATE_KEY);
-  const gate = { state: 'idle', busy: false, retry: null, retryAuto: false, checks: 0 };
-  let app = null; // 입구를 통과하면 startApp 이 돌려준 화면 도구({ state, load, tick })
-  let locking = false;
-  let stopApp = () => {}; // startApp 이 정해 두는 '주기적 읽기 멈추기'
-  // state: idle · checking · wrong(비밀번호 거절) · offline(통신 오류) · server(그 밖의 서버 오류) · locked(잠가서 다시 여는 중)
-  function gateUi(state, err, info) {
-    gate.state = state;
-    const wait = state === 'checking' || state === 'locked';
-    $('#stage').dataset.view = 'login';
-    document.body.dataset.phase = 'login';
-    $('#code').disabled = wait;
-    $('#loginBtn').disabled = wait;
-    $('#reconnectBtn').hidden = !gate.retry || state === 'locked';
-    $('#reconnectBtn').disabled = wait;
-    $('#gateInfo').textContent = info || '';
-    $('#gateInfo').hidden = !info;
-    $('#loginErr').textContent = err || '';
-    $('#loginErr').dataset.kind = err ? state : '';
-    if (!wait) $('#code').focus();
-  }
-  async function check(c, auto) {
-    if (gate.busy || app) return;
-    gate.busy = true;
-    gate.checks++;
-    gateUi('checking', '', auto ? '이 탭에서 확인한 비밀번호를 서버에 다시 확인하고 있어요…' : '확인하고 있어요…');
-    try {
-      const d = await rpc('board_state', { p_code: c }); // 성공 = 관리자 비밀번호가 맞음
-      if (!d || !Array.isArray(d.people)) throw new Error('서버 답을 제대로 받지 못했어요.');
-    } catch (e) {
-      gate.busy = false;
-      const msg = String((e && e.message) || '');
-      if (/비밀번호/.test(msg)) {
-        sess.clear();
-        gate.retry = null;
-        return gateUi('wrong', /틀렸/.test(msg) ? (auto ? '관리자 비밀번호가 바뀌었어요. 새 비밀번호를 넣어 주세요.' : '비밀번호가 맞지 않아요. 다시 넣어 주세요.') : msg);
-      }
-      gate.retry = c; // 맞는지 아직 모름(기억은 그대로). '다시 연결'이 같은 값으로 다시 보냄(메모리에만)
-      gate.retryAuto = auto;
-      if ((e && e.retryable) || /연결이 느려요|인터넷 연결/.test(msg)) {
-        return gateUi('offline', '서버와 연결이 안 돼 비밀번호를 확인하지 못했어요(비밀번호가 틀렸다는 뜻은 아니에요). 인터넷 연결을 확인한 뒤 ‘다시 연결’을 눌러 주세요.');
-      }
-      return gateUi('server', `서버가 확인하지 못했어요: ${msg || '알 수 없는 오류'} 잠시 뒤 ‘다시 연결’을 눌러 주세요.`);
-    }
-    gate.busy = false;
-    gate.retry = null;
-    sess.set(c);
-    $('#code').value = '';
-    $('#loginErr').textContent = '';
-    $('#gateInfo').textContent = '';
-    $('#gateInfo').hidden = true;
-    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-    app = startApp(c);
-  }
-  function gateSubmit() {
-    if (gate.busy || app) return;
-    const c = $('#code').value;
-    $('#code').value = '';
-    if (!c.trim()) return gateUi('idle', '관리자 비밀번호를 넣어 주세요.');
-    check(c, false);
-  }
-  $('#code').addEventListener('keydown', (e) => { // 입구에서 Enter 는 비밀번호 제출로만
-    if (e.key !== 'Enter' || e.isComposing) return;
-    e.preventDefault();
-    if (!e.repeat) gateSubmit();
-  });
-  $('#loginBtn').addEventListener('click', gateSubmit);
-  $('#reconnectBtn').addEventListener('click', () => { if (gate.retry) check(gate.retry, gate.retryAuto); });
-  function gateInit() {
-    let note = null;
-    try { note = sessionStorage.getItem(GATE_NOTE_KEY); sessionStorage.removeItem(GATE_NOTE_KEY); } catch {}
-    const saved = sess.get();
-    if (saved) return check(saved, true); // 같은 탭에서 새로 고침: 묻지 않고 서버에 다시 확인
-    if (note === 'auth') return gateUi('wrong', '관리자 비밀번호가 바뀌었어요. 새 비밀번호를 넣어 주세요.');
-    gateUi('idle', '', note === 'lock' ? '화면을 잠갔어요. 다시 열려면 관리자 비밀번호를 넣어 주세요.' : '');
-  }
-  // 잠그기(또는 들어온 뒤 서버가 비밀번호를 거절함): 이 탭의 기억을 지우고, 화면에 남은 체크리스트 DOM 을 바로 없앤 뒤 페이지를 다시 불러 입구로.
-  function lockNow(reason) {
-    if (locking) return;
-    locking = true;
-    stopApp();
-    sess.clear();
-    try { sessionStorage.setItem(GATE_NOTE_KEY, reason === 'lock' ? 'lock' : 'auth'); } catch {}
-    const stop = (e) => { e.stopImmediatePropagation(); e.preventDefault(); };
-    for (const t of ['keydown', 'keyup', 'keypress', 'click', 'mousedown', 'input', 'change']) window.addEventListener(t, stop, true);
-    for (const el of [...$('#stage').children]) if (el.id !== 'loginView' && el.id !== 'error') el.remove();
-    $('#error').textContent = '';
-    app = null;
-    $('#loginView').hidden = false;
-    gateUi('locked', '', navigator.onLine === false ? '화면을 잠갔어요. 인터넷이 연결되면 새로 고쳐 주세요.' : '잠그는 중…');
-    location.reload();
-  }
+  let app = null; // startApp 이 돌려준 화면 도구({ state, load, tick })
   Object.defineProperty(window, '__visit', { // 시험용 상태 요약·도구(읽기 전용)
     configurable: false,
     enumerable: false,
     get() {
       return Object.freeze({
-        gate: () => gate.state,
-        checks: () => gate.checks,
-        state: () => (app ? app.state() : { gate: gate.state, loaded: false, items: [] }),
+        state: () => (app ? app.state() : { loaded: false, items: [] }),
         load: () => (app ? app.load() : Promise.resolve(false)),
         tick: () => { if (app) app.tick(); },
       });
     },
   });
 
-  function startApp(code) { // code: 서버가 맞다고 한 관리자 비밀번호
+  function startApp() {
     $('#stage').append($('#appTpl').content.cloneNode(true));
-    $('#loginView').hidden = true;
     $('#stage').dataset.view = 'list';
     document.body.dataset.phase = 'list';
     const card = document.querySelector('#visitCard');
@@ -214,16 +113,67 @@ window.VisitProgress = VisitProgress;
     errEl.addEventListener('click', () => setErr('save', '')); // 저장 오류는 눌러서 닫음(읽기 오류는 다시 읽히면 저절로 사라짐)
     let msgTimer;
     const say = (text) => { clearTimeout(msgTimer); msgEl.textContent = text || ''; if (text) msgTimer = setTimeout(() => { msgEl.textContent = ''; }, 6000); };
-    // 서버가 비밀번호를 거절하면(관리자 비밀번호가 바뀜) 잠그고 입구로 돌아감
-    function handleAuth(e) {
-      if (!e || !String(e.message).includes('비밀번호')) return false;
-      lockNow('auth');
-      return true;
+    // 지우기·체크 모두 해제: 누를 때마다 관리자 비밀번호를 이 자리에서 묻고(기억 안 함) 그 값을 p_code 로 넘김. 서버가 맞는지 검사.
+    //   틀리면 상자에 머물며 안내만(다시 넣을 수 있음), 취소·Esc·바깥 누르기면 아무 일도 안 함. 비밀번호 말고 다른 오류는 상자를 닫고 o.fail(err).
+    //   o.run(code) 이 성공하면 {value} 를, 아니면 null 을 돌려줌.
+    const pwDlg = q('#pwDlg'), pwInput = q('#pwInput'), pwErr = q('#pwErr'), pwOk = q('#pwOk'), pwCancel = q('#pwCancel');
+    let pwDone = null, pwOpts = null;
+    const pwClose = (r) => {
+      pwDlg.hidden = true;
+      pwInput.value = '';
+      pwErr.textContent = '';
+      const f = pwDone;
+      pwDone = null;
+      if (f) f(r);
+    };
+    function askCode(o) {
+      if (pwDone) return Promise.resolve(null);
+      pwOpts = o;
+      q('#pwTitle').textContent = o.title;
+      q('#pwBody').textContent = o.body;
+      pwOk.textContent = o.ok;
+      pwOk.disabled = pwCancel.disabled = pwInput.disabled = false;
+      pwDlg.hidden = false;
+      pwInput.focus();
+      return new Promise((res) => { pwDone = res; });
     }
+    async function pwSubmit() {
+      if (pwOk.disabled || !pwDone) return;
+      const code = pwInput.value;
+      if (!code.trim()) { pwErr.textContent = '관리자 비밀번호를 넣어 주세요.'; pwInput.focus(); return; }
+      pwErr.textContent = '';
+      pwOk.disabled = pwCancel.disabled = pwInput.disabled = true;
+      const o = pwOpts;
+      try {
+        const value = await o.run(code);
+        pwClose({ value });
+      } catch (err) {
+        if (String((err && err.message) || '').includes('비밀번호')) {
+          pwOk.disabled = pwCancel.disabled = pwInput.disabled = false;
+          pwInput.value = '';
+          pwErr.textContent = '비밀번호가 맞지 않아요. 다시 넣어 주세요.';
+          pwInput.focus();
+        } else { pwClose(null); o.fail(err); }
+      }
+    }
+    pwOk.addEventListener('click', pwSubmit);
+    pwCancel.addEventListener('click', () => { if (!pwCancel.disabled) pwClose(null); });
+    pwDlg.addEventListener('click', (e) => { if (e.target === pwDlg && !pwCancel.disabled) pwClose(null); });
+    pwDlg.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); if (!pwCancel.disabled) pwClose(null); }
+      else if (e.key === 'Enter' && e.target === pwInput && !e.isComposing) { e.preventDefault(); pwSubmit(); }
+      else if (e.key === 'Tab') { // 상자 밖으로 초점이 나가지 않게
+        const f = [pwInput, pwCancel, pwOk].filter((x) => !x.disabled);
+        if (!f.length) { e.preventDefault(); return; }
+        const i = f.indexOf(document.activeElement);
+        const n = f[(i + (e.shiftKey ? f.length - 1 : 1)) % f.length];
+        e.preventDefault(); n.focus();
+      }
+    });
     const failText = (e) => (e && e.code === 'PGRST202' ? '이 DB에는 사전 답사 기능이 아직 없어요. 진행자(개발 담당)에게 알려 주세요.' : (e && e.message) || '잠시 문제가 생겼어요.');
 
-    // ── 읽기 가능한 때: 화면이 보이고, 잠그는 중이 아닐 때 ──
-    const canRead = () => document.visibilityState === 'visible' && !locking && card.isConnected;
+    // ── 읽기 가능한 때: 화면이 보일 때 ──
+    const canRead = () => document.visibilityState === 'visible' && card.isConnected;
     function updateRead() {
       if (!lastReadAt) { readEl.textContent = ''; return; }
       const d = new Date(lastReadAt);
@@ -445,9 +395,8 @@ window.VisitProgress = VisitProgress;
       loadingN++;
       lastTry = Date.now();
       try {
-        const d = await rpc('visit_list', { p_code: code });
+        const d = await rpc('open_visit_list');
         if (mine < appliedSeq || mine <= staleBefore) return false; // 더 새 답이 이미 반영됐거나, 저장 전에 보낸 읽기라 오래된 모습일 수 있음
-        if (locking) return false;
         if (!isObj(d) || !Array.isArray(d.items)) throw new Error('받은 내용을 읽지 못했어요. 잠시 뒤 다시 시도해 주세요.');
         appliedSeq = mine;
         title = String(d.title == null ? '' : d.title);
@@ -460,7 +409,6 @@ window.VisitProgress = VisitProgress;
         render();
         return true;
       } catch (e) {
-        if (handleAuth(e)) return false;
         if (mine < appliedSeq) return false;
         lastFail = true;
         setErr('poll', `사전 답사를 새로 읽지 못했어요. 연결이 다시 되면 저절로 다시 읽어요. (${failText(e)})`);
@@ -508,9 +456,9 @@ window.VisitProgress = VisitProgress;
           if (want === VisitProgress.isDone(item)) break; // 눌렀다 다시 눌러 제자리로 돌아옴
           let r;
           try {
-            r = await write(() => rpc('visit_update', { p_code: code, p_id: item.id, p_row: { done: want } }));
+            r = await write(() => rpc('open_visit_update', { p_id: item.id, p_row: { done: want } }));
           } catch (e) {
-            if (!handleAuth(e)) saveFail('체크를', e);
+            saveFail('체크를', e);
             pendingDone.delete(id);
             render(true); // 서버가 아는 값으로 되돌림
             return;
@@ -568,7 +516,7 @@ window.VisitProgress = VisitProgress;
       setFieldState(li, f, 'saving');
       let ok = false;
       try {
-        const r = await write(() => rpc('visit_update', { p_code: code, p_id: item.id, p_row: { [f]: send } }));
+        const r = await write(() => rpc('open_visit_update', { p_id: item.id, p_row: { [f]: send } }));
         ok = true;
         applyReturned(r, id, { [f]: send });
         if (inp.value === value) {
@@ -580,7 +528,7 @@ window.VisitProgress = VisitProgress;
       } catch (e) {
         inp.classList.add('visit-err');
         setFieldState(li, f, 'err');
-        if (!handleAuth(e)) saveFail(f === 'owner' ? '담당을' : '결과·메모를', e);
+        saveFail(f === 'owner' ? '담당을' : '결과·메모를', e);
       } finally {
         st.saving = false;
       }
@@ -658,16 +606,21 @@ window.VisitProgress = VisitProgress;
       } else if (act === 'del') {
         const it = serverMap.get(id);
         if (!it) return;
-        if (!confirm(`"${it.task}" 항목을 목록에서 지울까요?\n지우면 다른 담당자 화면에서도 목록에서 사라져요.`)) return;
         btn.disabled = true;
         try {
-          await write(() => rpc('visit_hide', { p_code: code, p_id: it.id }));
-          serverMap.delete(id);
-          pendingDone.delete(id);
-          render(true);
-          say('항목을 지웠어요.');
-        } catch (err) {
-          if (!handleAuth(err)) saveFail('지우기를', err);
+          const r = await askCode({
+            title: '항목을 지울까요?',
+            body: `"${it.task}" 항목을 목록에서 지워요.\n지우면 다른 담당자 화면에서도 목록에서 사라져요. 관리자 비밀번호를 넣어 주세요.`,
+            ok: '지우기',
+            run: (code) => write(() => rpc('visit_hide', { p_code: code, p_id: it.id })),
+            fail: (err) => saveFail('지우기를', err),
+          });
+          if (r) {
+            serverMap.delete(id);
+            pendingDone.delete(id);
+            render(true);
+            say('항목을 지웠어요.');
+          }
         } finally { btn.disabled = false; }
       }
     });
@@ -692,12 +645,12 @@ window.VisitProgress = VisitProgress;
       submit.disabled = true;
       msg.textContent = '';
       try {
-        const r = await write(() => rpc('visit_update', { p_code: code, p_id: it.id, p_row: row }));
+        const r = await write(() => rpc('open_visit_update', { p_id: it.id, p_row: row }));
         applyReturned(r, id, row);
         form.hidden = true;
         render(true);
       } catch (err) {
-        if (!handleAuth(err)) msg.textContent = `저장하지 못했어요. (${failText(err)})`;
+        msg.textContent = `저장하지 못했어요. (${failText(err)})`;
       } finally { submit.disabled = false; }
     });
 
@@ -718,12 +671,12 @@ window.VisitProgress = VisitProgress;
       const btn = q('#visitTitleSave');
       btn.disabled = true;
       try {
-        await write(() => rpc('visit_title_set', { p_code: code, p_title: value }));
+        await write(() => rpc('open_visit_title_set', { p_title: value }));
         title = value;
         closeTitle();
         render(true);
       } catch (err) {
-        if (!handleAuth(err)) saveFail('제목을', err);
+        saveFail('제목을', err);
       } finally { btn.disabled = false; }
     });
 
@@ -742,7 +695,7 @@ window.VisitProgress = VisitProgress;
       addBtn.disabled = true;
       addMsg.textContent = '';
       try {
-        const r = await write(() => rpc('visit_add', { p_code: code, p_zone: zone, p_task: task, p_owner: owner, p_memo: memo }));
+        const r = await write(() => rpc('open_visit_add', { p_zone: zone, p_task: task, p_owner: owner, p_memo: memo }));
         const got = Array.isArray(r) ? r[0] : r;
         if (isObj(got) && got.id != null) { // 분모에 바로 들어가게 먼저 넣고, 곧이어 다시 읽어 맞춤
           const last = Math.max(0, ...[...serverMap.values()].map((it) => Number(it.sort_no) || 0));
@@ -756,7 +709,7 @@ window.VisitProgress = VisitProgress;
         addTask.focus(); // 키보드를 내리지 않고 다음 항목을 바로 적게
         say('항목을 추가했어요.');
       } catch (err) {
-        if (!handleAuth(err)) addMsg.textContent = `추가하지 못했어요. 적은 글은 그대로 두었어요. 다시 눌러 주세요. (${failText(err)})`;
+        addMsg.textContent = `추가하지 못했어요. 적은 글은 그대로 두었어요. 다시 눌러 주세요. (${failText(err)})`;
       } finally { adding = false; addBtn.disabled = false; }
     });
     addForm.addEventListener('input', () => { addMsg.textContent = ''; });
@@ -772,16 +725,21 @@ window.VisitProgress = VisitProgress;
     uncheckBtn.addEventListener('click', async () => {
       const n = VisitProgress.calc(effective()).done;
       if (!n) { say('체크된 항목이 없어요.'); return; }
-      if (!confirm(`체크한 ${n}개를 모두 해제할까요?\n항목은 지워지지 않고 체크만 풀려요. 함께 쓰는 목록이라 다른 담당자 화면에서도 풀려요.`)) return;
       uncheckBtn.disabled = true;
       try {
-        const r = await write(() => rpc('visit_uncheck_all', { p_code: code }));
-        for (const [id, it] of serverMap) serverMap.set(id, { ...it, done: false });
-        pendingDone.clear();
-        render(true);
-        say(`${Number.isFinite(Number(r)) && r !== null ? Number(r) : n}개의 체크를 해제했어요.`);
-      } catch (err) {
-        if (!handleAuth(err)) saveFail('체크 해제를', err);
+        const r = await askCode({
+          title: '체크를 모두 풀까요?',
+          body: `체크한 ${n}개를 모두 해제해요.\n항목은 지워지지 않고 체크만 풀려요. 함께 쓰는 목록이라 다른 담당자 화면에서도 풀려요. 관리자 비밀번호를 넣어 주세요.`,
+          ok: '모두 해제',
+          run: (code) => write(() => rpc('visit_uncheck_all', { p_code: code })),
+          fail: (err) => saveFail('체크 해제를', err),
+        });
+        if (r) {
+          for (const [id, it] of serverMap) serverMap.set(id, { ...it, done: false });
+          pendingDone.clear();
+          render(true);
+          say(`${Number.isFinite(Number(r.value)) && r.value !== null ? Number(r.value) : n}개의 체크를 해제했어요.`);
+        }
       } finally { uncheckBtn.disabled = false; }
     });
 
@@ -792,25 +750,17 @@ window.VisitProgress = VisitProgress;
       if (!loadingN && (!loaded || Date.now() - lastTry >= POLL_MS)) load();
       if (Date.now() - lastRetry >= POLL_MS) { lastRetry = Date.now(); retryDirty(); }
     };
-    const timer = setInterval(tick, 1000);
-    stopApp = () => clearInterval(timer);
+    setInterval(tick, 1000);
     document.addEventListener('visibilitychange', () => { if (canRead() && !loadingN) load(); });
     setTimeout(tick); // 들어오자마자 처음 읽기
 
-    // ── 잠그기(확인 한 번) ──
-    $('#lockBtn').addEventListener('click', () => {
-      const unsaved = inflight > 0 || !!card.querySelector('[data-dirty]');
-      if (!confirm(`화면을 잠글까요?\n이 탭에 기억한 관리자 비밀번호를 지우고 비밀번호 입력 화면으로 돌아가요. 다시 열려면 비밀번호를 넣어야 해요.${unsaved ? '\n아직 저장되지 않은 글이 있어요. 잠그면 그 글은 저장되지 않아요.' : '\n저장된 체크리스트는 그대로예요.'}`)) return;
-      lockNow('lock');
-    });
-
     // 시험용: 지금 상태를 들여다보고 읽기를 바로 시킴(화면 동작에는 쓰지 않음)
     return {
-      state: () => ({ gate: gate.state, title, loaded, items: effective(), pending: pendingDone.size, inflight, loading: loadingN, loadSeq, appliedSeq, lastReadAt, errors: { ...errs } }),
+      state: () => ({ title, loaded, items: effective(), pending: pendingDone.size, inflight, loading: loadingN, loadSeq, appliedSeq, lastReadAt, errors: { ...errs } }),
       load: () => load(true),
       tick,
     };
   }
 
-  gateInit();
+  app = startApp();
 })();

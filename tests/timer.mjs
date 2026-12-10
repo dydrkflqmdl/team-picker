@@ -1,18 +1,18 @@
-// 스톱워치·타이머 화면(timer.html + timer.js + timer.css) 시험. 관리자 비밀번호 입구(#loginView, sessionStorage 키 timer-gate)를 통과해야 본 화면이 만들어진다.
+// 스톱워치·타이머 화면(timer.html + timer.js + timer.css) 시험. 관리자 비밀번호 없이 바로 열린다(입구·잠그기 없음).
 // 사용: node run.mjs timer [시나리오 번호 ...]   (DB 올리기 → 시나리오 → DB 끄기). 운영 DB 에는 닿지 않음(모든 브라우저 context 에 guardNetwork).
-// 이 화면은 DB 를 쓰지 않고 입구 확인에만 board_state 를 부른다. 시간은 page.clock(가짜 시계)으로 흘려 보며, 실제로 기다리는 시간은 최소.
-// 화면은 [스톱워치][타이머] 탭 두 개, 브금은 입구 통과 뒤 만드는 숨은 <audio id="bgmAudio">(audio/stopwatch-bgm.mp3). 실제 소리는 절대 안 낸다:
+// 이 화면은 DB 를 전혀 쓰지 않는다(대리 서버 호출 기록 0건). 시간은 page.clock(가짜 시계)으로 흘려 보며, 실제로 기다리는 시간은 최소.
+// 화면은 [스톱워치][타이머] 탭 두 개, 브금은 화면이 열릴 때 만드는 숨은 <audio id="bgmAudio" preload=none>(audio/stopwatch-bgm.mp3). 실제 소리는 절대 안 낸다:
 //   모든 context 에 addInitScript 로 HTMLMediaElement.prototype.play/pause/load 를 가짜로 바꾼다(원본 호출 없음). 호출은 window.__audioCalls({fn, src, t})에 쌓고,
 //   window.__audioMode('ok'|'notallowed'|'error'|'pending')가 play() 의 결과를 정하며, window.__audioPend(resolve·reject)·__audioPlaying()·__audioFail() 로 이벤트를 흉내 낸다.
 //   mp3·유튜브 요청은 context 의 request 이벤트로 세어(ctx.net) 켜기 전·가짜 재생 중에는 0건인지 본다.
 // 예외: 시나리오 17 만 가짜 audio 없이 실제 <audio> 를 두고 mp3 요청을 route 로 404 응답한다(서버에 파일이 있든 없든 같음, 소리가 날 데이터가 없음).
-// 시나리오: 1 입구·권한 / 2 스톱워치 / 3 타이머 / 4 브금 켜기·끄기 / 5 화면 크기(탭마다) / 6 두 탭(브라우저 탭) 안 간섭 / 7 브금 실패 / 8 잠그기 / 9 100분 이상
+// 시나리오: 1 비밀번호 없이 열림·입구/잠그기 없음 / 2 스톱워치 / 3 타이머 / 4 브금 켜기·끄기 / 5 화면 크기(탭마다) / 6 두 탭(브라우저 탭) 안 간섭 / 7 브금 실패 / 8 DB 호출 0건 / 9 100분 이상
 //   10 탭 구조·접근성 / 11 탭을 바꿔도 시간이 감 / 12 오디오가 탭을 바꿔도 이어짐 / 13 다른 탭에서 타이머 종료 / 14 탭 기억 / 15 프로젝터 크기·상태 / 16 유튜브 흔적 없음 / 17 음원 파일이 실제로 없을 때(404)
 import { ADMIN_CODE, connect } from './db.mjs';
 import { startServer } from './server.mjs';
 import { guardedContext, openTestBrowser, passCounter, rememberAdmin, sleep, tid } from './helpers.mjs';
 
-// 가짜 audio: 소리는 절대 안 남(원본 play/pause/load 를 부르지 않음). paused 는 보조 상태로 흉내. pause 횟수는 새로 고침을 넘어서도 세려고 sessionStorage 에도 적음(잠그기는 pause 뒤 바로 새로 고침)
+// 가짜 audio: 소리는 절대 안 남(원본 play/pause/load 를 부르지 않음). paused 는 보조 상태로 흉내. pause 횟수는 새로 고침을 넘어서도 세려고 sessionStorage 에도 적음
 const FAKE_AUDIO = `(() => {
   window.__audioCalls = []; window.__audioMode = 'ok'; window.__audioPend = null;
   const P = HTMLMediaElement.prototype, st = new WeakMap();
@@ -90,19 +90,12 @@ export async function timerTests(only = []) {
     return ctx;
   }
   const watch = (page) => { page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => consoles.push(m.text())); };
-  async function login(page, code = ADMIN_CODE) {
-    await page.locator('#code').fill(code);
-    await page.locator('#loginBtn').click();
-  }
-  // timer.html 을 열고 입구를 통과해 본 화면이 뜰 때까지 기다림. clock: 가짜 시계를 깔고 멈춰 둠(runFor 로만 흐름). enter: false 면 입구에서 멈춤
-  async function openTimer(ctx, { clock = false, enter = true } = {}) {
+  // timer.html 을 열고 본 화면이 뜰 때까지 기다림(비밀번호 없음). clock: 가짜 시계를 깔고 멈춰 둠(runFor 로만 흐름)
+  async function openTimer(ctx, { clock = false } = {}) {
     const page = await ctx.newPage();
     watch(page);
     if (clock) await page.clock.install();
     await page.goto(`${server.url}/timer.html`);
-    await page.locator('#code').waitFor({ timeout: 10000 });
-    if (!enter) return page;
-    await login(page);
     await page.locator('#timerApp').waitFor({ timeout: 10000 });
     if (clock) await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 500); // 이 뒤로는 runFor/fastForward 로만 시간이 감
     return page;
@@ -122,73 +115,34 @@ export async function timerTests(only = []) {
 
   const scenarios = {};
 
-  // ── 1. 입구·권한 ──
+  // ── 1. 비밀번호 없이 열림: 입구·잠그기 없음, DB 호출 0건 ──
   scenarios[1] = async () => {
-    const appWords = ['timerApp', 'swDisplay', 'tmDisplay', 'bgmToggle', 'bgmAudio', 'timer-tabs'];
-    const noApp = async (page, label) => {
-      const d = await page.evaluate(() => ({
-        html: document.documentElement.outerHTML.replace(/<template[\s\S]*?<\/template>/g, ''),
-        n: ['#timerApp', '#swCard', '#tmCard', '#bgmCard', '#swDisplay', '#tmDisplay', '#lockBtn', '#bgmAudio'].map((s) => document.querySelectorAll(s).length),
-        sw: window.__timer.sw(), tm: window.__timer.tm(), bgm: window.__timer.bgm(), tpl: !!document.querySelector('template#appTpl'),
-      }));
-      eq(d.n, [0, 0, 0, 0, 0, 0, 0, 0], `[입구] ${label}: #timerApp·스톱워치·타이머·브금·잠그기가 DOM 에 0개`);
-      eq(appWords.filter((w) => d.html.includes(w)), [], `[입구] ${label}: 템플릿 밖 HTML 에 본 화면 요소 글자가 없음(template 안에만 있음)`);
-      eq([d.sw, d.tm, d.bgm, d.tpl], [null, null, null, true], `[입구] ${label}: __timer.sw()·tm()·bgm() 가 null 이고 템플릿은 그대로`);
-      ok(await page.locator('#loginView').isVisible(), `[입구] ${label}: 입구 화면이 보임`);
-    };
-
-    // 비밀번호 없이 열면 입구만 보임. 관리자 페이지에 비밀번호가 저장돼 있어도 입구를 건너뛰지 않음
-    const ctx = await newCtx({ board: true });
-    const page = await openTimer(ctx, { enter: false });
-    await page.waitForTimeout(800);
-    eq(await page.evaluate(() => window.__timer.gate()), 'idle', '[입구] 비밀번호 없이 열면 입구 상태(idle)(관리자 페이지에 저장된 비밀번호가 있어도)');
-    await noApp(page, '비밀번호 없이');
-    eq([ctx.net.mp3.length, await page.locator('audio').count()], [0, 0], '[입구] 비밀번호 전에는 mp3 요청 0건·audio 요소 0개');
-    // 빈 값
-    await page.locator('#loginBtn').click();
-    ok(/비밀번호를 넣어 주세요/.test(await page.locator('#loginErr').innerText()), '[입구] 비밀번호를 비우고 누르면 넣어 달라는 안내');
-    await noApp(page, '빈 비밀번호');
-    // 틀림
-    await login(page, '틀린-비밀번호');
-    await until(async () => (await page.evaluate(() => window.__timer.gate())) === 'wrong', '틀린 비밀번호 거절');
-    ok(/맞지 않아요/.test(await page.locator('#loginErr').innerText()), '[입구] 틀린 비밀번호: 맞지 않다는 안내');
-    await noApp(page, '틀린 비밀번호');
-    eq([await page.evaluate(() => sessionStorage.getItem('timer-gate')), await page.locator('#code').inputValue(), ctx.net.mp3.length], [null, '', 0], '[입구] 틀림: 기억(timer-gate) 없음·입력 칸 비워짐·mp3 요청 0건');
-    // 틀린 비밀번호를 기억시켜 두고 새로 고침해도 입구에 남고 기억이 지워짐
-    await page.evaluate(() => sessionStorage.setItem('timer-gate', '틀린-비밀번호'));
-    await page.reload();
-    await page.locator('#code').waitFor({ timeout: 10000 });
-    await until(async () => (await page.evaluate(() => window.__timer.gate())) === 'wrong', '기억한 틀린 비밀번호 거절');
-    await noApp(page, '틀린 비밀번호를 기억한 채 새로 고침');
-    eq([await page.evaluate(() => sessionStorage.getItem('timer-gate')), ctx.net.mp3.length], [null, 0], '[입구] 서버가 거절하면 기억을 지움·mp3 요청 0건');
-    // 맞는 비밀번호: 본 화면·audio 1개(mp3 요청은 켜기 전까지 0건). 기억은 sessionStorage 에만. 새로 고침 유지
-    await login(page);
-    await page.locator('#timerApp').waitFor({ timeout: 10000 });
-    eq([await page.locator('#bgmAudio').count(), ctx.net.mp3.length], [1, 0], '[입구] 통과 뒤 #bgmAudio 1개·mp3 요청은 아직 0건(preload=none)');
-    ok(await page.locator('#timerApp').isVisible() && !(await page.locator('#loginView').isVisible()), '[입구] 맞는 비밀번호: 본 화면이 보이고 입구는 사라짐');
-    eq([await page.evaluate(() => sessionStorage.getItem('timer-gate')), await page.evaluate(() => localStorage.getItem('timer-gate')), await page.evaluate(() => Object.keys(localStorage).some((k) => /timer/.test(k)))], [ADMIN_CODE, null, false], '[입구] 기억은 이 탭의 sessionStorage(timer-gate)에만');
+    // 관리자 페이지에 저장된 비밀번호가 없는 새 브라우저에서도 바로 열림
+    const ctx = await newCtx({});
+    const base = server.calls.length;
+    const page = await openTimer(ctx);
+    await page.waitForTimeout(500);
+    const d = await page.evaluate(() => ({
+      n: ['#timerApp', '#swCard', '#tmCard', '#bgmCard', '#swDisplay', '#tmDisplay', '#bgmAudio'].map((x) => document.querySelectorAll(x).length),
+      gone: ['#loginView', '#code', '#loginBtn', '#reconnectBtn', '#gateInfo', '#loginErr', '#lockBtn', '[data-testid="timer-lock"]', 'input[type=password]', 'template#appTpl'].map((x) => document.querySelectorAll(x).length),
+      html: document.documentElement.outerHTML,
+      keys: [...Object.keys(sessionStorage), ...Object.keys(localStorage)],
+      gate: typeof window.__timer.gate, sw: window.__timer.sw(), view: document.querySelector('#stage').dataset.view,
+    }));
+    eq(d.n, [1, 1, 1, 1, 1, 1, 1], '[열림] 비밀번호 없이 열자마자 본 화면(#timerApp·스톱워치·타이머·브금 독·#bgmAudio)이 1개씩');
+    eq(d.gone, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], '[열림] 입구(#loginView·비밀번호 칸·들어가기·다시 연결)·잠그기 단추·password 입력·appTpl 템플릿이 DOM 에 0개');
+    eq([/관리자 비밀번호|담당자 확인|잠그기/.test(d.html), d.keys.some((k) => /gate/.test(k)), d.gate, d.view], [false, false, 'undefined', 'app'], '[열림] 화면에 비밀번호·잠그기 글자가 없고 저장소에 timer-gate 가 없음·__timer.gate 없음');
+    ok(d.sw && d.sw.running === false, '[열림] 열자마자 스톱워치가 동작 가능한 상태(__timer.sw())');
+    eq([ctx.net.mp3.length, await page.locator('audio').count(), server.calls.length - base], [0, 1, 0], '[열림] mp3 요청 0건(preload=none)·audio 1개·대리 서버(DB) 호출 0건(board_state 도 없음)');
+    // 새로 고침·새 탭도 그대로 바로 열림
     await page.reload();
     await page.locator('#timerApp').waitFor({ timeout: 10000 });
-    ok(!(await page.locator('#loginView').isVisible()), '[입구] 같은 탭에서 새로 고침하면 다시 묻지 않음');
-    // 새 탭은 다시 물음
-    const other = await openTimer(ctx, { enter: false });
-    await other.waitForTimeout(600);
-    await noApp(other, '같은 브라우저의 새 탭');
+    const other = await openTimer(ctx);
+    eq([await page.locator('#lockBtn').count(), await other.locator('#timerApp').isVisible(), await other.locator('#loginView').count(), server.calls.length - base], [0, true, 0, 0], '[열림] 새로 고침·같은 브라우저의 새 탭도 바로 열림·DB 호출 0건');
     await other.close();
-    // 잠그기: 입구로 복귀, 기억 삭제, 새로 고침해도 입구
-    await Promise.all([page.waitForEvent('load'), page.locator('#lockBtn').click()]);
-    await page.locator('#code').waitFor({ timeout: 10000 });
-    await page.waitForTimeout(400);
-    await noApp(page, '잠근 뒤');
-    ok(/잠갔어요/.test(await page.locator('#gateInfo').innerText()), '[잠그기] 입구에 "화면을 잠갔어요" 안내');
-    eq(await page.evaluate(() => sessionStorage.getItem('timer-gate')), null, '[잠그기] 이 탭의 기억(timer-gate)이 지워짐');
-    await page.reload();
-    await page.locator('#code').waitFor({ timeout: 10000 });
-    await noApp(page, '잠근 뒤 새로 고침');
-    eq(await page.evaluate(() => window.__timer.gate()), 'idle', '[잠그기] 잠근 뒤 새로 고침해도 입구');
     await page.close();
 
-    // timer.html noindex, 원문에 본 화면이 템플릿 안에만
+    // timer.html noindex
     const rawTimer = await (await fetch(`${server.url}/timer.html`)).text();
     ok(/<meta[^>]+name="robots"[^>]+content="[^"]*noindex/i.test(rawTimer), '[timer.html] <meta name="robots" content="noindex"> 가 있음');
     ok(!/youtube|iframe_api/i.test(rawTimer), '[timer.html] 문서 원문에 유튜브 글자·스크립트 주소가 없음');
@@ -210,10 +164,10 @@ export async function timerTests(only = []) {
     await np.goto(`${server.url}/board.html`);
     await np.locator('#code').waitFor({ timeout: 10000 });
     await np.waitForTimeout(500);
-    eq([await np.locator('#timerLink').isVisible(), await np.locator('#visitLink').isVisible()], [true, true], '[관리자 페이지] 비밀번호 없이 열어도 스톱워치 링크와 사전 답사 링크가 둘 다 보임(링크만이라 입구가 막음)');
+    eq([await np.locator('#timerLink').isVisible(), await np.locator('#visitLink').isVisible()], [true, true], '[관리자 페이지] 비밀번호 없이 열어도 스톱워치 링크와 사전 답사 링크가 둘 다 보임');
     await Promise.all([np.waitForURL(/timer\.html/), np.locator('#timerLink').click()]);
-    await np.locator('#code').waitFor({ timeout: 10000 });
-    await noApp(np, '관리자 페이지 링크로 들어갔을 때');
+    await np.locator('#timerApp').waitFor({ timeout: 10000 });
+    eq([await np.locator('#loginView').count(), await np.locator('#lockBtn').count()], [0, 0], '[관리자 페이지] 비밀번호 없이 링크로 들어가면 입구 없이 바로 본 화면');
     await np.close();
     // 프로젝터 보기(?tv=1)에서는 두 링크가 둘 다 숨겨짐
     const tvp = await (await newCtx({ board: true })).newPage();
@@ -235,7 +189,7 @@ export async function timerTests(only = []) {
       eq([await p.locator('a[href*="timer"]').count(), await p.locator('script[src*="timer"]').count(), await p.evaluate(() => typeof window.__timer)], [0, 0, 'undefined'], `[다른 화면] ${f} 에 timer 링크·스크립트·__timer 가 없음`);
       await p.close();
     }
-    eq(ctx.net.yt, [], '[입구] 유튜브 쪽 요청 0건');
+    eq(ctx.net.yt, [], '[열림] 유튜브 쪽 요청 0건');
   };
 
   // ── 2. 스톱워치 ──
@@ -379,20 +333,10 @@ export async function timerTests(only = []) {
   // ── 4. 브금 켜기·끄기 ──
   scenarios[4] = async () => {
     const ctx = await newCtx();
-    const page = await openTimer(ctx, { enter: false });
-    await page.waitForTimeout(500);
-    eq([ctx.net.mp3.length, await page.locator('audio').count()], [0, 0], '[브금] 입구 통과 전에는 mp3 요청 0건·audio 요소 0개');
-    await page.close();
-    const p = await ctx.newPage();
-    watch(p);
-    await p.clock.install();
-    await p.goto(`${server.url}/timer.html`);
-    await login(p);
-    await p.locator('#timerApp').waitFor({ timeout: 10000 });
-    await p.clock.pauseAt((await p.evaluate(() => Date.now())) + 500);
+    const p = await openTimer(ctx, { clock: true });
     const btn = tid(p, 'timer-bgm-toggle');
     const state = async () => [await btn.getAttribute('aria-pressed'), (await btn.innerText()).includes('🔊') ? '🔊' : (await btn.innerText()).includes('🔇') ? '🔇' : '?'];
-    eq([await p.locator('#bgmAudio').count(), ctx.net.mp3.length], [1, 0], '[브금] 입구 통과 뒤 #bgmAudio 1개, 켜기 전에는 mp3 요청 0건(preload=none)');
+    eq([await p.locator('#bgmAudio').count(), ctx.net.mp3.length], [1, 0], '[브금] 열린 뒤 #bgmAudio 1개, 켜기 전에는 mp3 요청 0건(preload=none)');
     // 처음엔 꺼짐
     eq([await state(), (await calls(p, 'play')).length, await p.evaluate(() => window.__timer.bgm().on)], [['false', '🔇'], 0, false], '[브금] 처음엔 꺼짐(aria-pressed=false·🔇), play 호출 0건');
     // 꺼짐일 때 타이머 종료음은 AudioContext 를 안 만듦
@@ -461,7 +405,7 @@ export async function timerTests(only = []) {
     if (D.left < T.left - 0.5 || D.right > T.right + 0.5 || D.top < T.top - 0.5 || D.bottom > T.bottom + 0.5) out.push(`독이 머리 줄 밖(독 ${px(D.top)}~${px(D.bottom)} / 머리 ${px(T.top)}~${px(T.bottom)})`);
     if (vw >= 1100) {
       const h1 = $('.top h1').getBoundingClientRect(), tr = $('.top-r').getBoundingClientRect();
-      if (h1.right > D.left + 0.5 || D.right > tr.left + 0.5) out.push('독이 제목과 관리자 페이지·잠그기 사이에 있지 않음');
+      if (h1.right > D.left + 0.5 || D.right > tr.left + 0.5) out.push('독이 제목과 관리자 페이지 링크 사이에 있지 않음');
     } else if (D.bottom > TB.top + 0.5 || D.bottom > P.top + 0.5) out.push(`독이 탭·패널 위에 있지 않음(독 아래 ${px(D.bottom)} / 탭 위 ${px(TB.top)})`);
     const targets = [['스톱워치 탭', $('#tabSw')], ['타이머 탭', $('#tabTm')], [`${name} 숫자`, disp], ...[...panel.querySelectorAll('button')].map((b) => [`단추 "${b.textContent.trim().slice(0, 8)}"`, b])];
     for (const [n, e] of targets) {
@@ -491,12 +435,7 @@ export async function timerTests(only = []) {
   scenarios[5] = async () => {
     for (const { name, viewport, strict, ...mob } of VPS) {
       const ctx = await newCtx({ viewport, ...mob });
-      const page = await openTimer(ctx, { enter: false });
-      // 입구 화면: 입력 글자·가로 넘침
-      const g = await page.evaluate(() => ({ fs: parseFloat(getComputedStyle(document.querySelector('#code')).fontSize), sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, h: document.querySelector('#loginBtn').getBoundingClientRect().height }));
-      eq([g.fs >= 16, g.sw <= g.cw, g.h >= 43.5], [true, true, true], `[${name}] 입구: 입력 글자 ${g.fs}px ≥ 16·가로 넘침 없음(${g.sw}/${g.cw})·들어가기 단추 높이 ${g.h}px ≥ 44`);
-      await login(page);
-      await page.locator('#timerApp').waitFor({ timeout: 10000 });
+      const page = await openTimer(ctx);
       await page.waitForTimeout(200);
       for (const t of ['sw', 'tm']) {
         await showTab(page, t);
@@ -653,63 +592,29 @@ export async function timerTests(only = []) {
   };
 
 
-  // ── 8. 잠그기: 돌고 있거나 값이 있으면 확인창, 없으면 바로 ──
+  // ── 8. 스톱워치·타이머·브금을 다 써 봐도 DB 를 안 부르고 비밀번호도 안 묻는다 ──
   scenarios[8] = async () => {
-    const ctx = await newCtx();
-    const MSG = '스톱워치·타이머가 지워져요. 잠글까요?';
-    async function open() {
-      const p = await openTimer(ctx);
-      const d = { msgs: [], accept: false };
-      p.on('dialog', async (x) => { d.msgs.push(x.message()); if (d.accept) await x.accept(); else await x.dismiss(); });
-      return [p, d];
-    }
-    const locked = async (p) => { await p.locator('#code').waitFor({ timeout: 10000 }); await p.waitForFunction(() => window.__timer.gate() === 'idle', null, { timeout: 8000 }); };
-    const pauses = (p) => p.evaluate(() => Number(sessionStorage.getItem('__audioPause') || 0));
-
-    // 아무것도 안 돌고 값도 없음: 확인창 없이 바로 잠금(audio.pause() 도 불림)
-    let [p, d] = await open();
-    await Promise.all([p.waitForEvent('load'), tid(p, 'timer-lock').click()]);
-    await locked(p);
-    eq([d.msgs, await p.evaluate(() => sessionStorage.getItem('timer-gate')), await pauses(p), ((await p.locator('#gateInfo').innerText()) || '').includes('잠갔어요')], [[], null, 1, true], '[잠그기] 아무것도 안 돌면 확인창 없이 잠기고 비밀번호 기억이 지워짐·audio.pause()');
-    await p.close();
-
-    // 스톱워치가 돌고 있음: 확인창 한 번, 취소하면 안 잠김, 수락하면 잠김
-    [p, d] = await open();
+    const ctx = await newCtx({});
+    const base = server.calls.length;
+    const p = await openTimer(ctx);
+    const dialogs = [];
+    p.on('dialog', async (x) => { dialogs.push(x.message()); await x.dismiss(); });
     await showTab(p, 'sw');
     await tid(p, 'timer-sw-toggle').click();
-    await tid(p, 'timer-lock').click();
-    await until(() => d.msgs.length === 1, '확인창');
+    await tid(p, 'timer-sw-lap').click();
+    await tid(p, 'timer-bgm-toggle').click();
+    await showTab(p, 'tm');
+    await setTm(p, 0, 5);
+    await tid(p, 'timer-tm-toggle').click();
     await p.waitForTimeout(300);
-    eq([d.msgs, await p.locator('#timerApp').isVisible(), (await p.evaluate(() => window.__timer.sw())).running, await p.evaluate(() => sessionStorage.getItem('timer-gate')), await pauses(p)], [[MSG], true, true, ADMIN_CODE, 0], '[잠그기] 스톱워치가 돌 때: 확인창 한 번(문구 일치), 취소하면 안 잠김(화면·스톱워치·기억 그대로·pause 없음)');
-    d.accept = true;
-    await Promise.all([p.waitForEvent('load'), tid(p, 'timer-lock').click()]);
-    await locked(p);
-    eq([d.msgs.length, await p.evaluate(() => sessionStorage.getItem('timer-gate')), await pauses(p), await p.locator('#timerApp').count()], [2, null, 1, 0], '[잠그기] 수락하면 잠김(확인창 두 번째)·기억 삭제·pause 호출·본 화면이 사라짐');
-    await p.close();
-
-    // 타이머가 돌고 있음 / 멈춘 채 값이 남음 / 스톱워치가 멈춘 채 값이 남음: 각각 확인창
-    for (const [label, setup] of [
-      ['타이머가 돌 때', async (q) => { await showTab(q, 'tm'); await tid(q, 'timer-tm-toggle').click(); }],
-      ['타이머가 멈춘 채 값이 남았을 때', async (q) => { await showTab(q, 'tm'); await tid(q, 'timer-tm-toggle').click(); await q.waitForTimeout(60); await tid(q, 'timer-tm-toggle').click(); }],
-      ['스톱워치가 멈춘 채 값이 남았을 때', async (q) => { await showTab(q, 'sw'); await tid(q, 'timer-sw-toggle').click(); await q.waitForTimeout(60); await tid(q, 'timer-sw-toggle').click(); }],
-    ]) {
-      [p, d] = await open();
-      await setup(p);
-      await tid(p, 'timer-lock').click();
-      await until(() => d.msgs.length === 1, `확인창(${label})`);
-      await p.waitForTimeout(200);
-      eq([d.msgs, await p.locator('#timerApp').isVisible()], [[MSG], true], `[잠그기] ${label}: 확인창 한 번, 취소하면 안 잠김`);
-      await p.close();
-    }
-    // 초기화해서 비운 뒤에는 다시 확인창 없이 잠김
-    [p, d] = await open();
+    await tid(p, 'timer-tm-reset').click();
     await showTab(p, 'sw');
-    await tid(p, 'timer-sw-toggle').click();
     await tid(p, 'timer-sw-reset').click();
-    await Promise.all([p.waitForEvent('load'), tid(p, 'timer-lock').click()]);
-    await locked(p);
-    eq(d.msgs, [], '[잠그기] 스톱워치를 시작했다가 초기화해 비우면 확인창 없이 잠김');
-    await p.close();
+    await p.reload();
+    await p.locator('#timerApp').waitFor({ timeout: 10000 });
+    eq(server.calls.slice(base), [], '[DB 없음] 쓰고 새로 고쳐도 대리 서버 호출 0건(board_state·admin_*·open_* 모두 없음)');
+    eq([dialogs, await p.locator('input[type=password]').count(), await p.evaluate(() => Object.keys(sessionStorage).filter((k) => !k.startsWith('__')))], [[], 0, []], '[DB 없음] 확인창·비밀번호 칸·sessionStorage 기억이 없음');
+    eq(ctx.net.yt, [], '[DB 없음] 유튜브 쪽 요청 0건');
   };
 
   // ── 9. 스톱워치 100분 이상: 숫자가 칸 안에 ──
@@ -825,13 +730,8 @@ export async function timerTests(only = []) {
   // ── 12. 오디오는 탭을 바꿔도 이어짐 ──
   scenarios[12] = async () => {
     const ctx = await newCtx();
-    const page = await ctx.newPage();
-    watch(page);
-    await page.goto(`${server.url}/timer.html`);
-    await page.locator('#code').waitFor({ timeout: 10000 });
-    eq([await page.locator('#bgmAudio').count(), await page.locator('audio').count(), ctx.net.mp3.length], [0, 0, 0], '[오디오] 입구에서는 #bgmAudio·audio 가 0개·mp3 요청 0건');
-    await login(page);
-    await page.locator('#timerApp').waitFor({ timeout: 10000 });
+    const page = await openTimer(ctx);
+    eq([await page.locator('#bgmAudio').count(), await page.locator('audio').count(), ctx.net.mp3.length], [1, 1, 0], '[오디오] 열린 뒤 #bgmAudio·audio 1개·mp3 요청 0건');
     const A = () => page.evaluate(() => window.__timer.audio());
     const btn = tid(page, 'timer-bgm-toggle');
     const nodeOk = () => page.evaluate(() => { const a = document.querySelectorAll('#bgmAudio'); return [a.length, document.querySelectorAll('audio').length, a[0] === window.__probeNode, a[0].dataset.probe, a[0].parentElement.id]; });
@@ -948,22 +848,15 @@ export async function timerTests(only = []) {
     eq(await page.evaluate(() => localStorage.getItem('timer-tab')), null, '[탭 기억] 탭을 고르기 전에는 기억 없음');
     await showTab(page, 'tm');
     eq(await page.evaluate(() => localStorage.getItem('timer-tab')), 'tm', '[탭 기억] 타이머 탭을 고르면 localStorage timer-tab=tm');
-    eq(await after(), ['tm', false, true, 'true'], '[탭 기억] 새로 고침(입구 자동 통과) 뒤에도 타이머 탭');
+    eq(await after(), ['tm', false, true, 'true'], '[탭 기억] 새로 고침 뒤에도 타이머 탭');
     await showTab(page, 'sw');
     eq(await after(), ['sw', true, false, 'false'], '[탭 기억] 스톱워치 탭으로 바꾸고 새로 고치면 스톱워치 탭');
     await page.evaluate(() => localStorage.setItem('timer-tab', 'x'));
     eq(await after(), ['sw', true, false, 'false'], '[탭 기억] 잘못된 저장값("x")은 기본(스톱워치)');
-    // 새 탭(같은 context)에서도 localStorage 라 이어짐 · 입구는 다시 묻고, 통과하면 기억한 탭
+    // 새 탭(같은 context)에서도 localStorage 라 이어짐
     await showTab(page, 'tm');
     const other = await openTimer(ctx);
-    eq(await other.evaluate(() => window.__timer.tab()), 'tm', '[탭 기억] 같은 브라우저의 새 탭도 입구를 통과하면 기억한 탭');
-    // 잠그기 뒤 입구를 다시 통과해도 기억(localStorage 라 잠그기로 안 지워짐)
-    await Promise.all([other.waitForEvent('load'), tid(other, 'timer-lock').click()]);
-    await other.locator('#code').waitFor({ timeout: 10000 });
-    eq(await other.evaluate(() => localStorage.getItem('timer-tab')), 'tm', '[탭 기억] 잠그기 뒤에도 localStorage timer-tab 은 그대로');
-    await login(other);
-    await other.locator('#timerApp').waitFor({ timeout: 10000 });
-    eq(await other.evaluate(() => window.__timer.tab()), 'tm', '[탭 기억] 잠근 뒤 입구를 다시 통과해도 기억한 탭(타이머)');
+    eq(await other.evaluate(() => window.__timer.tab()), 'tm', '[탭 기억] 같은 브라우저의 새 탭도 기억한 탭');
     // localStorage 접근이 막힌 환경: 오류 없이 동작, 기본 스톱워치
     const bctx = await newCtx({ init: `Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new DOMException('denied', 'SecurityError'); } });` });
     const bp = await openTimer(bctx);
@@ -1018,19 +911,17 @@ export async function timerTests(only = []) {
   // ── 16. 유튜브 흔적 없음 ──
   scenarios[16] = async () => {
     const ctx = await newCtx();
-    const page = await openTimer(ctx, { enter: false });
+    const page = await openTimer(ctx);
     const trace = () => page.evaluate(() => [...document.querySelectorAll('script, iframe, link, embed, object')].filter((e) => /youtube|youtu\.be|ytimg|googlevideo|iframe_api/i.test(e.outerHTML)).map((e) => e.tagName));
     const raw = async (f) => (await (await fetch(`${server.url}/${f}`)).text());
     eq([/youtube|youtu\.be|ytimg|googlevideo|iframe_api|YT\.Player/i.test(await raw('timer.html')), /youtube|youtu\.be|ytimg|googlevideo|iframe_api|YT\.Player/i.test(await raw('timer.js'))], [false, false], '[유튜브 없음] timer.html·timer.js 원문에 유튜브 글자가 없음');
-    eq(await trace(), [], '[유튜브 없음] 입구: 유튜브가 든 script/iframe 이 없음');
-    await login(page);
-    await page.locator('#timerApp').waitFor({ timeout: 10000 });
+    eq(await trace(), [], '[유튜브 없음] 열린 직후: 유튜브가 든 script/iframe 이 없음');
     await showTab(page, 'tm');
     await tid(page, 'timer-bgm-toggle').click();
     await tid(page, 'timer-bgm-toggle').click();
     await showTab(page, 'sw');
     await page.waitForTimeout(500);
-    eq([await trace(), await page.locator('iframe').count(), await page.evaluate(() => typeof window.YT), await page.evaluate(() => typeof window.onYouTubeIframeAPIReady)], [[], 0, 'undefined', 'undefined'], '[유튜브 없음] 입구 통과·브금 켜고 끈 뒤에도 유튜브 script/iframe 없음·window.YT 없음');
+    eq([await trace(), await page.locator('iframe').count(), await page.evaluate(() => typeof window.YT), await page.evaluate(() => typeof window.onYouTubeIframeAPIReady)], [[], 0, 'undefined', 'undefined'], '[유튜브 없음] 브금 켜고 끈 뒤에도 유튜브 script/iframe 없음·window.YT 없음');
     eq([ctx.net.yt, guards[guards.length - 1].blocked], [[], []], '[유튜브 없음] youtube·googlevideo·ytimg 요청 0건(guard 가 막은 외부 요청도 0건)');
   };
 
