@@ -1,4 +1,4 @@
-// 사전 답사 화면(visit.html + visit.js + visit.css) 화면 + DB 연동 시험. 관리자 비밀번호 입구(#loginView, sessionStorage 키 visit-gate)를 통과해야 체크리스트가 만들어진다.
+// 사전 답사 화면(visit.html + visit.js + visit.css) 화면 + DB 연동 시험. 비밀번호 없이 열자마자 체크리스트가 만들어지고, 지우기·체크 모두 해제만 누를 때 화면 안 비밀번호 상자(#pwDlg)로 관리자 비밀번호를 묻는다.
 // 사용: node run.mjs visit [시나리오 번호 ...]   (DB 올리기 → 시나리오 → DB 끄기). 운영 DB 에는 닿지 않음(helpers.mjs 의 guardNetwork, 브라우저를 여러 개 열어도 모두 가드를 건다).
 // DB 쪽 함수 자체의 시험은 tests/visit_db_test.sh 가 한다. 여기서는 화면을 눌러 DB 가 어떻게 바뀌는지를 본다.
 // 견본 데이터만 쓴다: 구역 "견본 구역 A·B·C", 항목 "견본 확인 항목 N". 사람 이름은 넣지 않고, 관리자 비밀번호는 시험용 값.
@@ -61,33 +61,26 @@ export async function visitTests(only = []) {
     return ctx;
   }
   const stateOf = (page) => page.evaluate(() => window.__visit.state());
-  // 입구에서 비밀번호를 넣고 들어가기 단추를 누름
-  async function login(page, code = ADMIN_CODE) {
-    await page.locator('#code').fill(code);
-    await page.locator('#loginBtn').click();
-  }
-  // visit.html 을 열어 비밀번호 입구를 통과하고 처음 읽기가 끝날 때까지 기다림. clock: true 면 화면 시계를 가짜로(빨리 감기용, 시간은 그대로 흐름). enter: false 면 입구에서 멈춤
-  async function openVisit(ctx, { clock = false, expectItems = null, enter = true } = {}) {
+  // visit.html 을 열고 처음 읽기가 끝날 때까지 기다림(비밀번호 입구 없음). clock: true 면 화면 시계를 가짜로(빨리 감기용, 시간은 그대로 흐름). wait: false 면 기다리지 않음
+  async function openVisit(ctx, { clock = false, expectItems = null, wait = true } = {}) {
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
     if (clock) await page.clock.install();
     page.dlg = dialogs(page);
-    page.calls = { list: 0, update: [], add: 0, hide: 0, title: 0, uncheck: 0 }; // 이 탭이 보낸 요청
-    await page.route('**/rest/v1/rpc/visit_*', (route) => {
-      const u = route.request().url();
-      if (u.endsWith('/visit_list')) page.calls.list++;
-      else if (u.endsWith('/visit_update')) page.calls.update.push(route.request().postDataJSON());
-      else if (u.endsWith('/visit_add')) page.calls.add++;
-      else if (u.endsWith('/visit_hide')) page.calls.hide++;
-      else if (u.endsWith('/visit_title_set')) page.calls.title++;
-      else if (u.endsWith('/visit_uncheck_all')) page.calls.uncheck++;
+    page.calls = { list: 0, update: [], add: 0, hide: 0, title: 0, uncheck: 0, all: [] }; // 이 탭이 보낸 요청(all: 모든 visit 관련 요청 {fn, args})
+    await page.route('**/rest/v1/rpc/*visit_*', (route) => {
+      const fn = route.request().url().split('/').pop();
+      page.calls.all.push({ fn, args: route.request().postDataJSON() || {} });
+      if (fn === 'open_visit_list') page.calls.list++;
+      else if (fn === 'open_visit_update') page.calls.update.push(route.request().postDataJSON());
+      else if (fn === 'open_visit_add') page.calls.add++;
+      else if (fn === 'visit_hide') page.calls.hide++;
+      else if (fn === 'open_visit_title_set') page.calls.title++;
+      else if (fn === 'visit_uncheck_all') page.calls.uncheck++;
       return route.fallback();
     });
     await page.goto(`${server.url}/visit.html`);
-    await page.locator('#code').waitFor({ timeout: 10000 });
-    if (!enter) return page;
-    await login(page);
-    await waitLoaded(page, expectItems);
+    if (wait) await waitLoaded(page, expectItems);
     return page;
   }
   async function waitLoaded(page, expectItems = null) {
@@ -108,86 +101,93 @@ export async function visitTests(only = []) {
   const expandRow = async (page, task) => { const b = row(page, task).locator('.visit-more'); if ((await b.isVisible()) && (await b.getAttribute('aria-expanded')) !== 'true') await b.click(); };
   const expandAll = async (page) => { for (const b of await page.locator('.visit-more:visible').all()) if ((await b.getAttribute('aria-expanded')) !== 'true') await b.click(); };
   const closeAll = async () => { for (const c of ctxs.splice(0)) await c.close().catch(() => {}); };
-  async function press(page, sel, accept) { // 확인 상자가 뜨는 단추: 계획대로 누르고 뜬 상자를 돌려줌
+  // 지우기·모두 해제: 단추를 누르면 화면 안 비밀번호 상자(#pwDlg)가 뜸. cancel 이면 취소, 아니면 pw 를 넣고 확인 단추. 상자 글(제목·본문)을 돌려줌. 브라우저 confirm·prompt 는 안 뜸
+  async function pwAsk(page, sel, { pw = ADMIN_CODE, cancel = false } = {}) {
     const n = page.dlg.seen.length;
-    page.dlg.plan(accept);
     await page.locator(sel).click();
-    await until(() => page.dlg.seen.length > n, `${sel} 확인 상자`, 3000);
-    return page.dlg.seen.slice(n);
+    await page.locator('#pwDlg').waitFor({ state: 'visible', timeout: 3000 });
+    const text = { title: await page.locator('#pwTitle').innerText(), body: await page.locator('#pwBody').innerText() };
+    if (cancel) { await page.locator('#pwCancel').click(); await page.locator('#pwDlg').waitFor({ state: 'hidden', timeout: 3000 }); }
+    else { await page.locator('#pwInput').fill(pw); await page.locator('#pwOk').click(); }
+    eq(page.dlg.seen.length, n, '[비밀번호 상자] 브라우저 confirm·prompt·alert 는 뜨지 않음');
+    return text;
   }
+  const pwShown = (page) => page.locator('#pwDlg').isVisible();
 
   const scenarios = {};
 
-  // ── 1. 입구/권한 ──
+  // ── 1. 비밀번호 없이 열림·권한 ──
   scenarios[1] = async () => {
     await seedVisit({ done: [1] });
-    // 체크리스트가 문서·화면에 전혀 없는지: .visit-item·구역 이름·항목 문구·완료 문구가 DOM 과 보이는 글에 없고, 앱 껍데기(#visitCard·#lockBtn)도 없음
     const sheetWords = [ZN('A'), ZN('B'), ZN('C'), TASK(1), TASK(9), TITLE, '견본 확인 항목', '완료 ('];
-    const noList = async (page, label) => {
-      const dom = await page.evaluate(() => ({ html: document.documentElement.outerHTML.replace(/<template[\s\S]*?<\/template>/g, ''), text: document.body.innerText, items: document.querySelectorAll('.visit-item').length, zones: document.querySelectorAll('.visit-zone').length, card: document.querySelectorAll('#visitCard').length, lock: document.querySelectorAll('#lockBtn').length, tpl: document.querySelector('#appTpl') ? document.querySelector('#appTpl').innerHTML : '' }));
-      eq([dom.items, dom.zones, dom.card, dom.lock], [0, 0, 0, 0], `[입구] ${label}: .visit-item·구역·#visitCard·#lockBtn 이 DOM 에 0개`);
-      eq(sheetWords.filter((w) => dom.html.includes(w) || dom.text.includes(w) || dom.tpl.includes(w)), [], `[입구] ${label}: 구역 이름·항목 문구·제목이 문서(보이는 글·HTML·템플릿)에 없음`);
-      ok(await page.locator('#loginView').isVisible() && !(await page.locator('#visitProgText').count()), `[입구] ${label}: 입구 화면만 보임(진행률 줄도 없음)`);
+    // 입구·잠그기가 없고, 비밀번호를 어디에도 기억하지 않음
+    const noGate = async (page, label) => {
+      const dom = await page.evaluate(() => ({
+        gate: document.querySelectorAll('#loginView, #code, #loginBtn, #reconnectBtn, #lockBtn, .gate').length,
+        tplGate: document.querySelector('#appTpl') ? document.querySelectorAll('#appTpl #lockBtn, #appTpl #loginView').length : 0,
+        pwVisible: !document.getElementById('pwDlg').hidden,
+        stored: JSON.stringify([Object.entries(sessionStorage), Object.entries(localStorage).filter(([k]) => k !== 'team-picker-admin')]),
+        gateKeys: [sessionStorage.getItem('visit-gate'), sessionStorage.getItem('visit-gate-note'), localStorage.getItem('visit-gate')],
+        html: document.documentElement.outerHTML,
+      }));
+      eq([dom.gate, dom.tplGate, dom.pwVisible], [0, 0, false], `[열림] ${label}: 입구(#loginView·#code·#loginBtn)·"잠그기"가 없고 비밀번호 상자도 닫혀 있음`);
+      eq(dom.gateKeys, [null, null, null], `[열림] ${label}: sessionStorage·localStorage 에 visit-gate 기억 없음`);
+      ok(!dom.stored.includes(ADMIN_CODE), `[열림] ${label}: 저장소 어디에도 비밀번호 값이 없음`);
+      ok(!/잠그기|관리자 비밀번호를 넣어야/.test(dom.html.replace(/<template[\s\S]*?<\/template>/g, '').replace(/<!--[\s\S]*?-->/g, '')), `[열림] ${label}: 화면에 "잠그기"·"비밀번호를 넣어야 열려요" 안내가 없음`);
     };
-    const visitCalls = (c0) => server.calls.slice(c0).filter((c) => /^visit_/.test(c.fn)).length;
+    // 모든 visit 요청이 p_code 없이 가는 공개 함수인지(진행 동작에 관리자 함수를 안 씀)
+    const onlyOpen = (page, label) => {
+      const bad = page.calls.all.filter((c) => !/^open_visit_/.test(c.fn) || 'p_code' in c.args);
+      eq(bad, [], `[열림] ${label}: 보낸 visit 요청이 모두 open_visit_* 이고 p_code 가 없음(${page.calls.all.length}건)`);
+    };
 
-    // 비밀번호 없이 열면 입구만 보임(읽기 요청도 안 감). 관리자 페이지가 localStorage 에 저장해 둔 비밀번호가 있어도 입구를 건너뛰지 않음
-    const ctx = await newCtx({ board: true });
-    const page = await openVisit(ctx, { enter: false });
-    const c0 = server.calls.length;
-    await page.waitForTimeout(1500); // 1초마다 도는 확인이 한 번은 돌 만큼
-    eq(await page.evaluate(() => window.__visit.gate()), 'idle', '[입구] 비밀번호 없이 열면 입구 상태(idle)');
-    await noList(page, '비밀번호 없이(관리자 페이지에 비밀번호가 저장돼 있어도)');
-    eq(visitCalls(c0), 0, '[입구] 비밀번호 입력 전에는 visit_* 요청이 한 건도 안 감');
-    // 빈 비밀번호
-    await page.locator('#loginBtn').click();
-    ok(/비밀번호를 넣어 주세요/.test(await page.locator('#loginErr').innerText()), '[입구] 비밀번호를 비우고 누르면 넣어 달라는 안내');
-    await noList(page, '빈 비밀번호');
-    // 틀린 비밀번호
-    await login(page, '틀린-비밀번호');
-    await until(async () => (await page.evaluate(() => window.__visit.gate())) === 'wrong', '틀린 비밀번호 거절');
-    ok(/맞지 않아요/.test(await page.locator('#loginErr').innerText()), `[입구] 틀린 비밀번호: "${(await page.locator('#loginErr').innerText()).trim()}"`);
-    await noList(page, '틀린 비밀번호');
-    eq([visitCalls(c0), await page.evaluate(() => sessionStorage.getItem('visit-gate')), await page.locator('#code').inputValue()], [0, null, ''], '[입구] 틀린 비밀번호: visit_* 요청 0건·기억(visit-gate) 없음·입력 칸 비워짐');
-    // 틀린 비밀번호를 기억시켜 두고 새로 고침해도 입구에 남음
-    await page.evaluate(() => sessionStorage.setItem('visit-gate', '틀린-비밀번호'));
-    await page.reload();
-    await page.locator('#code').waitFor({ timeout: 10000 });
-    await until(async () => (await page.evaluate(() => window.__visit.gate())) === 'wrong', '기억한 틀린 비밀번호 거절');
-    await noList(page, '틀린 비밀번호를 기억한 채 새로 고침');
-    eq(await page.evaluate(() => sessionStorage.getItem('visit-gate')), null, '[입구] 서버가 거절하면 기억을 지움');
-    eq(visitCalls(c0), 0, '[입구] 새로 고침 뒤에도 visit_* 요청 0건');
-    // 맞는 비밀번호: 들어가면 체크리스트가 만들어짐. 새로 고침해도 유지, 잠그면 입구로 복귀
-    await login(page);
-    await waitLoaded(page, 9);
-    ok(await page.locator('#visitCard').isVisible() && !(await page.locator('#loginView').isVisible()) && (await page.locator('li.visit-item').count()) === 9, '[입구] 맞는 비밀번호: 체크리스트 9줄이 보이고 입구는 사라짐');
-    eq([await page.evaluate(() => sessionStorage.getItem('visit-gate')), await page.evaluate(() => localStorage.getItem('visit-gate')), await page.evaluate(() => Object.keys(localStorage).some((k) => /visit/.test(k)))], [ADMIN_CODE, null, false], '[입구] 기억은 이 탭의 sessionStorage(visit-gate)에만(localStorage 에는 visit-gate 없음)');
-    await page.reload();
-    await waitLoaded(page, 9);
-    ok(!(await page.locator('#loginView').isVisible()) && (await page.locator('li.visit-item').count()) === 9, '[입구] 같은 탭에서 새로 고침하면 다시 묻지 않고 체크리스트가 유지됨');
-    // 같은 브라우저의 새 탭은 직접 넣어야 함(기억이 이 탭에만 있음)
-    const other = await openVisit(ctx, { enter: false });
-    await other.waitForTimeout(600);
-    await noList(other, '같은 브라우저의 새 탭');
-    await other.close();
-    // 잠그기: 취소하면 그대로, 확인하면 입구로
-    let seen = await press(page, '#lockBtn', false);
-    ok(seen.length === 1 && seen[0].type === 'confirm', '[잠그기] 확인 상자 한 번(취소하면 그대로)');
-    ok(await page.locator('#visitCard').isVisible() && (await page.evaluate(() => sessionStorage.getItem('visit-gate'))) === ADMIN_CODE, '[잠그기·취소] 체크리스트·기억 그대로');
-    const l0 = page.calls.list;
-    page.dlg.plan(true);
-    await Promise.all([page.waitForEvent('load'), page.locator('#lockBtn').click()]);
-    await page.locator('#code').waitFor({ timeout: 10000 });
-    await page.waitForTimeout(400);
-    await noList(page, '잠근 뒤');
-    ok(/잠갔어요/.test(await page.locator('#gateInfo').innerText()), '[잠그기] 입구에 "화면을 잠갔어요" 안내');
-    eq(await page.evaluate(() => sessionStorage.getItem('visit-gate')), null, '[잠그기] 이 탭의 기억(visit-gate)이 지워짐');
-    await page.reload();
-    await page.locator('#code').waitFor({ timeout: 10000 });
-    await noList(page, '잠근 뒤 새로 고침');
-    eq(await page.evaluate(() => window.__visit.gate()), 'idle', '[잠그기] 잠근 뒤 새로 고침해도 입구(다시 묻지 않고 들어가지 않음)');
-    ok(page.calls.list - l0 <= 1, `[잠그기] 잠근 뒤에는 목록을 더 읽지 않음(잠그기 직전 이후 ${page.calls.list - l0}건)`);
-    await page.close();
+    // 비밀번호를 한 번도 안 넣고 열면 바로 체크리스트가 보임. 관리자 페이지가 localStorage 에 저장해 둔 비밀번호가 있어도, 없어도 같음
+    for (const board of [true, false]) {
+      const label = board ? '관리자 페이지 비밀번호가 저장된 기기' : '처음 쓰는 기기';
+      const ctx = await newCtx({ board });
+      const c0 = server.calls.length;
+      const page = await openVisit(ctx, { expectItems: 9 });
+      ok(await page.locator('#visitCard').isVisible() && (await page.locator('li.visit-item').count()) === 9, `[열림] ${label}: 열자마자 체크리스트 9줄이 보임`);
+      eq(await prog(page), '1 / 9 완료 (11%)', `[열림] ${label}: 진행률도 바로 보임`);
+      await noGate(page, label);
+      eq(server.calls.slice(c0).filter((c) => c.fn === 'board_state').length, 0, `[열림] ${label}: 비밀번호 확인용 board_state 요청이 없음`);
+      onlyOpen(page, label);
+      await page.reload();
+      await waitLoaded(page, 9);
+      await noGate(page, `${label}(새로 고침 뒤)`);
+      await page.close();
+    }
+
+    // 체크·글 고치기·추가·제목이 비밀번호 없이 되고, 보낸 요청에 p_code 가 없음
+    {
+      const page = await openVisit(await newCtx(), { expectItems: 9 });
+      await expandRow(page, TASK(2));
+      await row(page, TASK(2)).locator('.visit-done').click();
+      await until(async () => (await byTask(TASK(2))).done === true, '비밀번호 없이 체크가 DB 에 저장');
+      await page.locator('#visitAddTask').fill('견본 비밀번호 없이 추가'); await page.locator('#visitAddBtn').click();
+      await until(async () => (await byTask('견본 비밀번호 없이 추가')) != null, '비밀번호 없이 추가');
+      await page.locator('#visitTitleEdit').click(); await page.locator('#visitTitleInput').fill('견본 제목 비밀번호 없이'); await page.locator('#visitTitleSave').click();
+      await until(async () => (await titleDb()) === '견본 제목 비밀번호 없이', '비밀번호 없이 제목 바꿈');
+      ok(!(await pwShown(page)), '[열림] 체크·추가·제목을 하는 동안 비밀번호 상자가 뜨지 않음');
+      const fns = new Set(page.calls.all.map((c) => c.fn));
+      eq([...fns].sort(), ['open_visit_add', 'open_visit_list', 'open_visit_title_set', 'open_visit_update'], '[열림] 부른 함수는 open_visit_list·update·add·title_set 뿐');
+      onlyOpen(page, '체크·추가·제목');
+      eq(page.dlg.seen.length, 0, '[열림] 브라우저 confirm·prompt·alert 는 한 번도 안 뜸');
+      await page.close();
+    }
+
+    // 지우기·체크 모두 해제는 비밀번호를 물음(자세한 흐름은 시나리오 6·7)
+    {
+      await seedVisit({ done: [1] });
+      const page = await openVisit(await newCtx(), { expectItems: 9 });
+      await expandAll(page);
+      await page.locator('li.visit-item [data-act=del]').first().click();
+      ok(await pwShown(page) && (await page.locator('#pwInput').getAttribute('type')) === 'password', '[비밀번호 상자] 지우기를 누르면 비밀번호 칸(type=password)이 있는 상자가 뜸');
+      eq(await page.evaluate(() => document.querySelectorAll('#pwDlg form').length + document.querySelectorAll('form:has(#pwInput)').length), 0, '[비밀번호 상자] form 이 아니라서 브라우저가 비밀번호 저장 창을 띄우지 않음');
+      await page.locator('#pwCancel').click();
+      eq(page.calls.hide, 0, '[비밀번호 상자] 취소하면 요청 없음');
+      await page.close();
+    }
 
     // 관리자 페이지: 사전 답사 칸·스크립트·스타일이 없고, 사전 답사 화면 링크만 있음
     const ctxB = await newCtx({ board: true });
@@ -209,8 +209,8 @@ export async function visitTests(only = []) {
     await np.waitForTimeout(500);
     eq(await np.locator('#visitLink').isVisible(), await np.locator('#scoreLink').isVisible(), '[관리자 페이지] 사전 답사 화면 링크는 발표용 점수판 링크와 같은 때에 보임(링크만이라 비밀번호 전에 보여도 입구가 막음)');
     await Promise.all([np.waitForURL(/visit\.html/), np.locator('#visitLink').click()]);
-    await np.locator('#code').waitFor({ timeout: 10000 });
-    await noList(np, '관리자 페이지 링크로 들어갔을 때');
+    await waitLoaded(np, 9);
+    await noGate(np, '관리자 페이지 링크로 들어갔을 때');
     await np.close();
 
     // 사전 답사 화면 자체: 검색에 안 잡히게 noindex, 정적 파일에는 항목 문구가 없음
@@ -230,7 +230,7 @@ export async function visitTests(only = []) {
       await p.close();
     }
 
-    // DB 직접: 비밀번호 인자 빠짐 → 여섯 함수 모두 거부, 그리고 데이터는 그대로(null·빈 값·틀림은 visit_db_test.sh ①)
+    // DB 직접: 관리자 함수(visit_*)는 비밀번호 인자가 빠지면 여섯 모두 거부, 그리고 데이터는 그대로(null·빈 값·틀림은 visit_db_test.sh ①). 공개 함수(open_visit_*)는 비밀번호 없이 됨(화면 시험은 시나리오 3~10)
     const before = JSON.stringify(await itemsDb()), title0 = await titleDb();
     const FNS = {
       visit_list: {}, visit_add: { p_zone: ZN('A'), p_task: '견본 거부 확인' }, visit_update: { p_id: 1, p_row: { done: true } },
@@ -239,7 +239,7 @@ export async function visitTests(only = []) {
     const call = async (fn, args) => { const r = await fetch(`${server.url}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(args) }); return { status: r.status, body: await r.json().catch(() => null) }; };
     for (const [fn, args] of Object.entries(FNS)) {
       const missing = await call(fn, args);
-      ok(missing.status >= 400, `[DB 거부] ${fn}: 비밀번호 인자 자체가 없으면 HTTP ${missing.status}`);
+      ok(missing.status >= 400, `[DB 거부] 관리자 함수 ${fn}: 비밀번호 인자 자체가 없으면 HTTP ${missing.status}`);
     }
     eq(JSON.stringify(await itemsDb()), before, '[DB 거부] 거부된 호출 뒤에도 항목·체크 표시 그대로');
     eq(await titleDb(), title0, '[DB 거부] 제목도 그대로');
@@ -439,12 +439,12 @@ export async function visitTests(only = []) {
     await page.locator('#visitAddZone').selectOption(ZN('B'));
     await page.locator('#visitAddTask').fill('  견본 추가 항목 1  ');
     let slow = 0;
-    await page.route('**/rest/v1/rpc/visit_list', async (route) => { slow++; await sleep(1800); await route.fallback(); }); // 추가 뒤의 다시 읽기를 늦춤
+    await page.route('**/rest/v1/rpc/open_visit_list', async (route) => { slow++; await sleep(1800); await route.fallback(); }); // 추가 뒤의 다시 읽기를 늦춤
     const t0 = Date.now();
     await page.locator('#visitAddBtn').click();
     await page.waitForFunction(() => /\/ 10 완료/.test(document.querySelector('#visitProgText').textContent), null, { timeout: 1500 });
     ok(Date.now() - t0 < 1700 && slow >= 1, `[추가] 분모가 즉시 +1: 다시 읽기(1.8초 지연) 답을 기다리지 않고 ${Date.now() - t0}ms 만에 "${await prog(page)}"`);
-    await page.unroute('**/rest/v1/rpc/visit_list');
+    await page.unroute('**/rest/v1/rpc/open_visit_list');
     eq((await domZones(page)).map((z) => [z.name, z.n]), [[ZN('A'), '1 / 3'], [ZN('B'), '1 / 3'], [ZN('C'), '0 / 4']], '[추가] 구역 B 가 "1 / 3"(체크 1개·항목 3개)이 됨(구역 순서는 그대로)');
     eq((await domZones(page))[1].tasks, [TASK(2), TASK(5), '견본 추가 항목 1'], '[추가] 새 항목은 구역 B 맨 아래');
     let last = (await itemsDb()).find((r) => r.task === '견본 추가 항목 1');
@@ -473,7 +473,7 @@ export async function visitTests(only = []) {
 
     // 연타: 같은 제출을 세 번 연달아 → 한 건만
     const a0 = page.calls.add;
-    await page.route('**/rest/v1/rpc/visit_add', async (route) => { await sleep(400); await route.fallback(); });
+    await page.route('**/rest/v1/rpc/open_visit_add', async (route) => { await sleep(400); await route.fallback(); });
     await page.locator('#visitAddTask').fill('견본 추가 항목 3');
     await page.evaluate(() => { const f = document.querySelector('#visitAdd'); f.requestSubmit(); f.requestSubmit(); f.requestSubmit(); });
     await page.locator('#visitAddBtn').click({ force: true, trial: true }).catch(() => {});
@@ -481,7 +481,7 @@ export async function visitTests(only = []) {
     await page.waitForTimeout(700);
     eq(page.calls.add - a0, 1, '[연타] 제출을 세 번 연달아 해도 visit_add 요청은 한 건');
     eq((await itemsDb()).filter((r) => r.task === '견본 추가 항목 3').length, 1, '[연타] DB 에도 한 행만');
-    await page.unroute('**/rest/v1/rpc/visit_add');
+    await page.unroute('**/rest/v1/rpc/open_visit_add');
     // 연타 2: 추가 단추를 빠르게 더블클릭
     const a1 = page.calls.add;
     await page.locator('#visitAddTask').fill('견본 추가 항목 4');
@@ -536,18 +536,28 @@ export async function visitTests(only = []) {
     eq(zs.find((z) => z.name === ZN('C')).n, '1 / 5', '[고치기] 구역 C 가 5개(옮긴 1번이 체크 상태)로 늘고');
     eq(zs.find((z) => z.name === ZN('A')).n, '0 / 2', '[고치기] 구역 A 는 2개로 줄어듦');
 
-    // 지우기: 취소하면 그대로
+    // 지우기: 비밀번호를 물음. 취소하면 그대로, 틀린 비밀번호면 상자에 머물며 안내만(아무것도 안 지워짐)
     const target = row(page, TASK(2));
     const h0 = page.calls.hide;
-    let seen = await press(page, `li.visit-item:has(.visit-task:text-is("${TASK(2)}")) [data-act=del]`, false);
-    ok(seen.length === 1 && seen[0].type === 'confirm' && seen[0].msg.includes(TASK(2)), `[지우기·취소] confirm 한 번, 항목 이름이 들어 있음`);
+    const delSel = `li.visit-item:has(.visit-task:text-is("${TASK(2)}")) [data-act=del]`;
+    const t1 = await pwAsk(page, delSel, { cancel: true });
+    ok(/지우기|지울까요/.test(t1.title + t1.body) && t1.body.includes(TASK(2)) && /비밀번호/.test(t1.body), `[지우기·취소] 비밀번호 상자 한 번, 항목 이름이 들어 있음`);
     await page.waitForTimeout(200);
     eq([page.calls.hide - h0, (await itemsDb()).filter((r) => r.hidden).length, await target.count(), await prog(page)], [0, 0, 1, '2 / 9 완료 (22%)'], '[지우기·취소] 요청 없음·숨김 0·화면에 그대로·진행률 그대로');
+    await page.locator(delSel).click();
+    await page.locator('#pwOk').click();
+    ok(/비밀번호를 넣어 주세요/.test(await page.locator('#pwErr').innerText()) && await pwShown(page) && page.calls.hide === h0, '[지우기·빈 비밀번호] 넣어 달라는 안내만, 요청 없음');
+    await page.locator('#pwInput').fill('틀린-비밀번호'); await page.locator('#pwOk').click();
+    await until(async () => /맞지 않아요/.test(await page.locator('#pwErr').innerText()), '틀린 비밀번호 안내');
+    eq([page.calls.hide - h0, await pwShown(page), await page.locator('#pwInput').inputValue(), (await itemsDb()).filter((r) => r.hidden).length, await target.count(), await prog(page), (await errText(page)).trim()], [1, true, '', 0, 1, '2 / 9 완료 (22%)', ''], '[지우기·틀린 비밀번호] 상자에 머물며 "맞지 않아요" 안내·입력 칸 비움·DB 숨김 0·화면 그대로·오류 줄 없음(입구로 안 쫓겨남)');
+    ok(await page.locator('#visitCard').isVisible() && !(await page.evaluate(() => window.__visit.state().errors.save)), '[지우기·틀린 비밀번호] 체크리스트는 그대로 보임');
+    await page.locator('#pwCancel').click();
+    eq([await pwShown(page), (await itemsDb()).filter((r) => r.hidden).length, page.calls.hide - h0], [false, 0, 1], '[지우기·틀린 비밀번호 뒤 취소] 상자 닫힘·아무것도 안 지워짐');
     // 확인하면 목록에서 사라지고 DB 에는 hidden=true 로 남음, 분모에서 빠짐(체크된 항목이라 분자도 줄어듦)
-    seen = await press(page, `li.visit-item:has(.visit-task:text-is("${TASK(2)}")) [data-act=del]`, true);
-    eq(seen.length, 1, '[지우기·확인] confirm 한 번');
+    await pwAsk(page, delSel);
     await until(async () => (await target.count()) === 0, '화면에서 사라짐');
     await until(async () => (await byTask(TASK(2)))?.hidden === true, 'DB hidden=true');
+    eq([page.calls.all.filter((c) => c.fn === 'visit_hide').at(-1).args.p_code, await pwShown(page)], [ADMIN_CODE, false], '[지우기·확인] 맞는 비밀번호를 p_code 로 visit_hide 에 넘기고 상자는 닫힘');
     const all = await itemsDb();
     eq([all.length, all.find((r) => r.task === TASK(2)).hidden, all.filter((r) => r.hidden).length], [9, true, 1], '[지우기·확인] DB 에는 행이 남고(9행) 그 항목만 hidden=true');
     eq([await prog(page), await countText(page)], ['1 / 8 완료 (13%)', '1 / 8'], '[지우기·확인] 분모에서 빠짐: 체크됐던 항목이라 2 / 9 → 1 / 8 (13%)');
@@ -563,23 +573,24 @@ export async function visitTests(only = []) {
     const page = await openVisit(await newCtx(), { expectItems: 9 });
     eq(await prog(page), '3 / 9 완료 (33%)', '[모두 해제] 처음 3 / 9 완료 (33%)');
     const u0 = page.calls.uncheck;
-    let seen = await press(page, '#visitUncheck', false);
-    ok(seen.length === 1 && seen[0].type === 'confirm' && /3개/.test(seen[0].msg), `[모두 해제·취소] confirm 한 번, 개수(3개)가 들어 있음`);
+    const t1 = await pwAsk(page, '#visitUncheck', { cancel: true });
+    ok(/3개/.test(t1.body) && /비밀번호/.test(t1.body), `[모두 해제·취소] 비밀번호 상자 한 번, 개수(3개)가 들어 있음`);
     await page.waitForTimeout(200);
     eq([page.calls.uncheck - u0, (await itemsDb()).filter((r) => r.done).length, await prog(page)], [0, 3, '3 / 9 완료 (33%)'], '[모두 해제·취소] 요청 없음·DB 체크 3개 그대로·화면 그대로');
-    seen = await press(page, '#visitUncheck', true);
-    eq(seen.length, 1, '[모두 해제·확인] confirm 한 번');
+    await pwAsk(page, '#visitUncheck', { pw: '틀린-비밀번호' });
+    await until(async () => /맞지 않아요/.test(await page.locator('#pwErr').innerText()), '틀린 비밀번호 안내');
+    eq([page.calls.uncheck - u0, await pwShown(page), (await itemsDb()).filter((r) => r.done).length, await prog(page), (await errText(page)).trim()], [1, true, 3, '3 / 9 완료 (33%)', ''], '[모두 해제·틀린 비밀번호] 상자에 머물며 안내만·DB 체크 3개 그대로·화면 그대로·오류 줄 없음');
+    await page.locator('#pwInput').fill(ADMIN_CODE); await page.locator('#pwOk').click(); // 같은 상자에서 다시 넣음
     // DB 커밋은 응답보다 먼저 보이므로 화면이 응답을 받아 다 그린 것(안내 문구)까지 기다림
     await until(async () => (await itemsDb()).every((r) => !r.done) && /해제했어요/.test(await page.locator('#visitMsg').innerText()), 'DB 모두 해제·화면 반영');
     eq([await prog(page), await barNow(page), await countText(page), (await domChecked(page)).length], ['0 / 9 완료 (0%)', '0', '0 / 9', 0], '[모두 해제·확인] 0 / 9 완료 (0%)·막대 0·닫힌 줄 0 / 9·체크 상자 모두 빈 칸');
     eq((await itemsDb()).filter((r) => r.has_done_at).length, 0, '[모두 해제·확인] done_at 도 모두 비움');
-    eq((await itemsDb()).length, 9, '[모두 해제·확인] 항목은 지워지지 않음(9행)');
+    eq([(await itemsDb()).length, await pwShown(page), page.calls.all.filter((c) => c.fn === 'visit_uncheck_all').at(-1).args.p_code], [9, false, ADMIN_CODE], '[모두 해제·확인] 항목은 지워지지 않음(9행)·상자 닫힘·맞는 비밀번호를 p_code 로 넘김');
     ok(/3개의 체크를 해제했어요/.test(await page.locator('#visitMsg').innerText()), '[모두 해제·확인] "3개의 체크를 해제했어요" 안내');
-    // 체크가 없을 때는 확인 상자 없이 안내만
-    const n = page.dlg.seen.length;
+    // 체크가 없을 때는 비밀번호 상자 없이 안내만
     await page.locator('#visitUncheck').click();
     await page.waitForTimeout(200);
-    eq([page.dlg.seen.length - n, /체크된 항목이 없어요/.test(await page.locator('#visitMsg').innerText())], [0, true], '[모두 해제] 체크가 하나도 없으면 확인 상자 없이 "체크된 항목이 없어요"');
+    eq([await pwShown(page), /체크된 항목이 없어요/.test(await page.locator('#visitMsg').innerText())], [false, true], '[모두 해제] 체크가 하나도 없으면 비밀번호 상자 없이 "체크된 항목이 없어요"');
   };
 
   // ── 8. 제목 ──
@@ -671,8 +682,7 @@ export async function visitTests(only = []) {
     await ownerA.pressSequentially('A 가 쓰던 글');
     const id5 = (await byTask(TASK(5))).id;
     const totalBefore = (await itemsDb()).filter((r) => !r.hidden).length;
-    B.dlg.plan(true);
-    await B.locator(`li.visit-item[data-id="${id5}"] [data-act=del]`).click();
+    await pwAsk(B, `li.visit-item[data-id="${id5}"] [data-act=del]`);
     await until(async () => (await byTask(TASK(5))).hidden, 'B 가 숨김');
     const u0 = A.calls.update.length;
     await A.evaluate(() => window.__visit.load());
@@ -688,18 +698,6 @@ export async function visitTests(only = []) {
     await ownerA.blur();
     await until(async () => (await liA.count()) === 0, '초점을 벗어나면 정리', 4000).catch(() => null);
     ok((await liA.count()) === 0 || (await liA.locator('.visit-gone-msg').count()) === 1, `[숨김 보호] 칸을 벗어난 뒤: 줄이 정리됨(${(await liA.count()) === 0 ? '정리됨' : '안내와 함께 남음'})`);
-    // 잠그면 읽기가 멈춤(입구로 돌아가 시계를 70초 감아도 visit_list 요청 0건), 다시 들어가면 바로 읽음
-    B.dlg.plan(true);
-    await Promise.all([B.waitForEvent('load'), B.locator('#lockBtn').click()]);
-    await B.locator('#code').waitFor({ timeout: 10000 });
-    await B.waitForTimeout(200);
-    const c0b = B.calls.list;
-    await B.clock.runFor(70000);
-    await B.waitForTimeout(400);
-    eq(B.calls.list - c0b, 0, '[폴링] 잠가서 입구로 돌아간 동안 시계를 70초 감아도 visit_list 요청 0건');
-    await login(B);
-    await until(async () => B.calls.list > c0b, '다시 들어가면 바로 읽음', 4000);
-    ok(true, '[폴링] 다시 들어가면 바로 읽음');
     // 열린 채로 시계를 감으면 계속 읽음
     await waitLoaded(B);
     const c1 = B.calls.list;
@@ -714,7 +712,7 @@ export async function visitTests(only = []) {
     await seedVisit();
     const page = await openVisit(await newCtx(), { expectItems: 9 });
     // visit_update 400
-    await page.route('**/rest/v1/rpc/visit_update', (route) => route.fulfill({ status: 400, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ message: '시험용 저장 실패', code: 'P0001', details: null, hint: null }) }));
+    await page.route('**/rest/v1/rpc/open_visit_update', (route) => route.fulfill({ status: 400, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ message: '시험용 저장 실패', code: 'P0001', details: null, hint: null }) }));
     await row(page, TASK(1)).locator('.visit-done').click();
     await until(async () => !(await row(page, TASK(1)).locator('.visit-done').isChecked()), '체크가 되돌아감');
     eq([await prog(page), await countText(page)], ['0 / 9 완료 (0%)', '0 / 9'], '[저장 실패] 체크가 되돌아가고 진행률도 0 / 9');
@@ -730,7 +728,7 @@ export async function visitTests(only = []) {
     await until(async () => /저장 안 됨/.test(await row(page, TASK(2)).locator('.visit-memo .visit-fs').innerText()), '"저장 안 됨" 표시');
     eq([await memo.inputValue(), (await byTask(TASK(2))).memo, /결과·메모를 저장하지 못했어요/.test(await errText(page))], ['견본 실패할 메모', '', true], '[저장 실패] 메모: 적은 글은 그대로, "저장 안 됨", DB 그대로, 오류 문구');
     // 복구되면 다음 시도로 저장(칸에 다시 들어갔다 나오면 저장)
-    await page.unroute('**/rest/v1/rpc/visit_update');
+    await page.unroute('**/rest/v1/rpc/open_visit_update');
     await memo.focus(); await memo.blur();
     await until(async () => (await byTask(TASK(2))).memo === '견본 실패할 메모', '복구 뒤 저장');
     ok(true, '[저장 실패] 복구 뒤 다시 시도하면 적어 둔 메모가 저장됨');
@@ -739,15 +737,15 @@ export async function visitTests(only = []) {
     await until(async () => (await byTask(TASK(1))).done, '복구 뒤 체크');
     eq(await prog(page), '1 / 9 완료 (11%)', '[저장 실패] 복구 뒤에는 체크가 정상으로 됨');
     // 추가 실패: 적은 글 그대로
-    await page.route('**/rest/v1/rpc/visit_add', (route) => route.fulfill({ status: 400, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ message: '시험용 추가 실패', code: 'P0001' }) }));
+    await page.route('**/rest/v1/rpc/open_visit_add', (route) => route.fulfill({ status: 400, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ message: '시험용 추가 실패', code: 'P0001' }) }));
     await page.locator('#visitAddTask').fill('견본 추가 실패 항목');
     await page.locator('#visitAddBtn').click();
     await until(async () => /추가하지 못했어요/.test(await page.locator('#visitAddMsg').innerText()), '추가 실패 안내');
     eq([await page.locator('#visitAddTask').inputValue(), (await itemsDb()).length, await page.locator('#visitAddBtn').isEnabled()], ['견본 추가 실패 항목', 9, true], '[추가 실패] 적은 글은 그대로, DB 행 수 그대로, 단추는 다시 눌림');
-    await page.unroute('**/rest/v1/rpc/visit_add');
+    await page.unroute('**/rest/v1/rpc/open_visit_add');
 
     // visit_list 실패 → 오류 표시 후 복구(목록은 그대로 보이고)
-    const lr = '**/rest/v1/rpc/visit_list';
+    const lr = '**/rest/v1/rpc/open_visit_list';
     await page.route(lr, (route) => route.fulfill({ status: 400, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ message: '시험용 읽기 실패', code: 'P0001' }) }));
     await page.evaluate(() => window.__visit.load());
     await until(async () => /새로 읽지 못했어요/.test(await errText(page)), '읽기 실패 오류');
@@ -762,7 +760,6 @@ export async function visitTests(only = []) {
     p2.on('pageerror', (e) => errors.push(e.message));
     await p2.route(lr, (route) => route.fulfill({ status: 400, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ message: '시험용 읽기 실패', code: 'P0001' }) }));
     await p2.goto(`${server.url}/visit.html`);
-    await login(p2);
     await p2.waitForFunction(() => window.__visit && window.__visit.state().errors && window.__visit.state().errors.poll, null, { timeout: 15000 });
     ok(/새로 읽지 못했어요/.test(await errText(p2)) && (await p2.evaluate(() => window.__visit.state().loaded)) === false, '[읽기 실패] 처음부터 못 읽으면 오류가 보이고 목록은 비어 있음');
     await p2.unroute(lr);
@@ -770,12 +767,12 @@ export async function visitTests(only = []) {
     await waitLoaded(p2, 9);
     eq([(await errText(p2)).trim(), (await domZones(p2)).length], ['', 3], '[읽기 실패] 복구되면 목록이 나오고 오류가 사라짐');
     // 예전 DB(함수 없음 404)
-    server.missing.add('visit_list');
+    server.missing.add('open_visit_list');
     try {
       await p2.evaluate(() => window.__visit.load());
       await until(async () => /이 DB에는 사전 답사 기능이 아직 없어요/.test(await errText(p2)), '함수 없음 안내');
-      ok(true, '[예전 DB] visit_list 가 없으면 "이 DB에는 사전 답사 기능이 아직 없어요" 안내');
-    } finally { server.missing.delete('visit_list'); }
+      ok(true, '[예전 DB] open_visit_list 가 없으면 "이 DB에는 사전 답사 기능이 아직 없어요" 안내');
+    } finally { server.missing.delete('open_visit_list'); }
   };
 
   // ── 11. 초기화와의 관계 ──
@@ -903,7 +900,7 @@ export async function visitTests(only = []) {
     const aria5 = () => more5.getAttribute('aria-expanded');
     let release; const gate = new Promise((r) => { release = r; });
     let held = 0;
-    await page.route('**/rest/v1/rpc/visit_update', async (route) => { held++; await gate; await route.fallback(); });
+    await page.route('**/rest/v1/rpc/open_visit_update', async (route) => { held++; await gate; await route.fallback(); });
     await o5.click(); await o5.pressSequentially('견본 쓰는 중');
     eq([await aria5(), await o5.isVisible()], ['true', true], '[쓰는 중] 글을 쓰는 동안 줄은 펴져 있음');
     await more5.click(); // 사람이 편 줄을 다시 눌러 접으려 함 = 입력 칸이 초점을 잃으며 저장이 시작됨
@@ -915,23 +912,23 @@ export async function visitTests(only = []) {
     await until(async () => (await aria5()) === 'false', '저장이 끝나면 눌렀던 대로 접힘', 4000);
     eq([await aria5(), await o5.isVisible()], ['false', false], '[쓰는 중] 저장이 끝난 뒤에는 눌렀던 대로 접힘(요약만 보임)');
     ok((await row(page, TASK(5)).locator('.visit-sum').innerText()).includes('담당: 견본 쓰는 중'), '[쓰는 중] 접힌 줄의 요약에 방금 저장한 담당이 보임');
-    await page.unroute('**/rest/v1/rpc/visit_update');
+    await page.unroute('**/rest/v1/rpc/open_visit_update');
     // 저장이 실패하면 저장 안 된 글이 남아 있으므로 접히지 않음
     await expandRow(page, TASK(7));
     const o7 = row(page, TASK(7)).locator('input[data-f=owner]');
-    await page.route('**/rest/v1/rpc/visit_update', (route) => route.fulfill({ status: 400, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ message: '시험용 저장 실패', code: 'P0001' }) }));
+    await page.route('**/rest/v1/rpc/open_visit_update', (route) => route.fulfill({ status: 400, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ message: '시험용 저장 실패', code: 'P0001' }) }));
     await o7.click(); await o7.pressSequentially('견본 실패할 글');
     await row(page, TASK(7)).locator('.visit-more').click();
     await until(async () => /저장 안 됨/.test(await row(page, TASK(7)).locator('.visit-owner .visit-fs').innerText()), '저장 실패 표시');
     eq([await row(page, TASK(7)).locator('.visit-more').getAttribute('aria-expanded'), await o7.isVisible(), await o7.inputValue()], ['true', true, '견본 실패할 글'], '[쓰는 중] 저장이 실패해 저장 안 된 글이 남으면 접히지 않고 글도 그대로');
-    await page.unroute('**/rest/v1/rpc/visit_update');
+    await page.unroute('**/rest/v1/rpc/open_visit_update');
     // 고치기 폼이 열린 줄도 접히지 않음
     await row(page, TASK(6)).locator('.visit-more').click();
     await row(page, TASK(6)).locator('[data-act=edit]').click();
     await row(page, TASK(6)).locator('.visit-more').click();
     eq([await row(page, TASK(6)).locator('.visit-more').getAttribute('aria-expanded'), await row(page, TASK(6)).locator('.visit-edit').isVisible()], ['true', true], '[고치기 폼] 폼이 열린 줄은 접히지 않음');
     // 모든 보이는 누르는 요소 >= 44px
-    const small = await page.evaluate(() => [...document.querySelectorAll('#lockBtn, #toBoard, #visitCard button, #visitCard .visit-zone > summary, #visitCard .visit-done, #visitCard select')].filter((e) => e.getClientRects().length > 0).map((e) => { const r = e.getBoundingClientRect(); return { t: (e.textContent || e.getAttribute('aria-label') || e.className).trim().slice(0, 20), w: r.width, h: r.height }; }).filter((x) => x.h < 43.5 || (x.t === '' ? false : x.w < 43.5)));
+    const small = await page.evaluate(() => [...document.querySelectorAll('#toBoard, #visitCard button, #visitCard .visit-zone > summary, #visitCard .visit-done, #visitCard select')].filter((e) => e.getClientRects().length > 0).map((e) => { const r = e.getBoundingClientRect(); return { t: (e.textContent || e.getAttribute('aria-label') || e.className).trim().slice(0, 20), w: r.width, h: r.height }; }).filter((x) => x.h < 43.5 || (x.t === '' ? false : x.w < 43.5)));
     eq(small, [], '[누르는 자리] 보이는 단추·구역 제목 줄·체크 상자·선택 칸이 모두 높이 ≥ 44(너비도 ≥ 44), 상세 단추 포함');
     const more = await page.locator('.visit-more:visible').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [r.width, r.height]; }));
     ok(more.length === 20 && more.every(([w, h]) => w >= 43.5 && h >= 43.5), `[누르는 자리] 상세 단추 ${more.length}개 모두 ≥ 44×44`);
@@ -945,6 +942,19 @@ export async function visitTests(only = []) {
         eq([await vis('.visit-more'), await vis('.visit-sum')], [0, 0], '[1280px] 상세 단추·요약이 안 보임');
         eq([await vis('li.visit-item .visit-owner'), await vis('li.visit-item .visit-memo'), await vis('li.visit-item [data-act=edit]'), await vis('li.visit-item [data-act=del]')], [20, 20, 20, 20], '[1280px] 접어 둔 줄도 담당·메모 입력과 고치기·지우기가 항상 보임');
       }
+    }
+    // 비밀번호 상자: 휴대폰 폭에서도 화면 안, 입력 글자 ≥ 16px, 단추 ≥ 44px
+    for (const vp of [{ width: 360, height: 640 }, { width: 1280, height: 900 }]) {
+      await page.setViewportSize(vp);
+      await page.waitForTimeout(150);
+      await expandAll(page);
+      await page.locator('li.visit-item [data-act=del]:visible').first().click();
+      await page.locator('#pwDlg').waitFor({ state: 'visible', timeout: 3000 });
+      const m = await page.evaluate(() => { const r = (id) => document.getElementById(id).getBoundingClientRect(); const b = r('pwOk'), c = r('pwCancel'), i = r('pwInput'), box = document.querySelector('.pw-box').getBoundingClientRect();
+        return { inside: box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight, hs: [b.height, c.height, i.height], font: parseFloat(getComputedStyle(document.getElementById('pwInput')).fontSize), scrollW: document.documentElement.scrollWidth <= innerWidth }; });
+      ok(m.inside && m.hs.every((h) => h >= 43.5) && m.font >= 16 && m.scrollW, `[비밀번호 상자 ${vp.width}px] 상자가 화면 안·입력·단추 높이 ≥ 44(${m.hs.map(Math.round)})·입력 글자 ${m.font}px·가로 넘침 없음`);
+      await page.keyboard.press('Escape');
+      await page.locator('#pwDlg').waitFor({ state: 'hidden', timeout: 3000 });
     }
   };
 

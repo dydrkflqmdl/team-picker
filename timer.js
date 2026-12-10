@@ -1,9 +1,8 @@
-// 스톱워치·타이머 화면(timer.html). 관리자 페이지 맨 위 단추로만 열린다. DB 는 쓰지 않고 입구 확인에만 board_state 를 부른다.
-//  - 입구: visit.js 와 같은 방식(기억 키만 timer-gate). 비밀번호를 넣기 전에는 본 화면이 <template id="appTpl"> 안에만 있고, 브금 <audio> 도 통과한 뒤에만 만든다(그 전엔 mp3 를 받지 않음).
+// 스톱워치·타이머 화면(timer.html). 관리자 페이지 맨 위 단추로 열리지만 비밀번호 없이 바로 열린다. DB 는 쓰지 않는다.
 //  - 시간은 now()(= performance.now())의 시작 시각·누적 경과 차이로만 계산한다(횟수를 세지 않음 → 탭이 뒤로 가도 안 틀림).
 //  - 브금: audio/stopwatch-bgm.mp3 를 화면에 안 보이는 <audio id="bgmAudio" loop> 로 재생. 처음엔 꺼짐, 켜기 클릭 안에서 play(). 끄기 = pause()(위치 유지). 켜고 끈 상태는 기억하지 않음.
 //  - 탭: 스톱워치·타이머 패널은 hidden 으로만 가리고 시계는 계속 돈다. <audio> 는 패널 밖에 한 번만 만들고 탭을 바꿔도 옮기지 않는다(끊김 없음).
-//  - 시험용 관측: window.__timer(gate · sw · tm · bgm · audio · tab · titleDone · now · tick).
+//  - 시험용 관측: window.__timer(sw · tm · bgm · audio · tab · titleDone · now · tick).
 
 (() => {
   if (typeof rpc !== 'function') return; // common.js 를 못 받았으면 안내는 common.js 가 띄움
@@ -16,105 +15,13 @@
   const TAB_KEY = 'timer-tab'; // localStorage: 'sw' | 'tm'
   const DONE_TITLE = '⏰ 시간 종료 · 스톱워치 · 타이머';
 
-  // ── 입구(visit.js 와 같은 방식) ─────────────────────────────────
-  const GATE_KEY = 'timer-gate';
-  const GATE_NOTE_KEY = 'timer-gate-note';
-  const sess = sessionSlot(GATE_KEY);
-  const gate = { state: 'idle', busy: false, retry: null, retryAuto: false };
   let app = null;
-  let locking = false;
-  let stopApp = () => {};
-  function gateUi(state, err, info) {
-    gate.state = state;
-    const wait = state === 'checking' || state === 'locked';
-    $('#stage').dataset.view = 'login';
-    document.body.dataset.phase = 'login';
-    $('#code').disabled = wait;
-    $('#loginBtn').disabled = wait;
-    $('#reconnectBtn').hidden = !gate.retry || state === 'locked';
-    $('#reconnectBtn').disabled = wait;
-    $('#gateInfo').textContent = info || '';
-    $('#gateInfo').hidden = !info;
-    $('#loginErr').textContent = err || '';
-    $('#loginErr').dataset.kind = err ? state : '';
-    if (!wait) $('#code').focus();
-  }
-  async function check(c, auto) {
-    if (gate.busy || app) return;
-    gate.busy = true;
-    gateUi('checking', '', auto ? '이 탭에서 확인한 비밀번호를 서버에 다시 확인하고 있어요…' : '확인하고 있어요…');
-    try {
-      const d = await rpc('board_state', { p_code: c });
-      if (!d || !Array.isArray(d.people)) throw new Error('서버 답을 제대로 받지 못했어요.');
-    } catch (e) {
-      gate.busy = false;
-      const msg = String((e && e.message) || '');
-      if (/비밀번호/.test(msg)) {
-        sess.clear();
-        gate.retry = null;
-        return gateUi('wrong', /틀렸/.test(msg) ? (auto ? '관리자 비밀번호가 바뀌었어요. 새 비밀번호를 넣어 주세요.' : '비밀번호가 맞지 않아요. 다시 넣어 주세요.') : msg);
-      }
-      gate.retry = c;
-      gate.retryAuto = auto;
-      if ((e && e.retryable) || /연결이 느려요|인터넷 연결/.test(msg)) {
-        return gateUi('offline', '서버와 연결이 안 돼 비밀번호를 확인하지 못했어요(비밀번호가 틀렸다는 뜻은 아니에요). 인터넷 연결을 확인한 뒤 ‘다시 연결’을 눌러 주세요.');
-      }
-      return gateUi('server', `서버가 확인하지 못했어요: ${msg || '알 수 없는 오류'} 잠시 뒤 ‘다시 연결’을 눌러 주세요.`);
-    }
-    gate.busy = false;
-    gate.retry = null;
-    sess.set(c);
-    $('#code').value = '';
-    $('#loginErr').textContent = '';
-    $('#gateInfo').textContent = '';
-    $('#gateInfo').hidden = true;
-    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-    app = startApp();
-  }
-  function gateSubmit() {
-    if (gate.busy || app) return;
-    const c = $('#code').value;
-    $('#code').value = '';
-    if (!c.trim()) return gateUi('idle', '관리자 비밀번호를 넣어 주세요.');
-    check(c, false);
-  }
-  $('#code').addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' || e.isComposing) return;
-    e.preventDefault();
-    if (!e.repeat) gateSubmit();
-  });
-  $('#loginBtn').addEventListener('click', gateSubmit);
-  $('#reconnectBtn').addEventListener('click', () => { if (gate.retry) check(gate.retry, gate.retryAuto); });
-  function gateInit() {
-    let note = null;
-    try { note = sessionStorage.getItem(GATE_NOTE_KEY); sessionStorage.removeItem(GATE_NOTE_KEY); } catch {}
-    const saved = sess.get();
-    if (saved) return check(saved, true);
-    if (note === 'auth') return gateUi('wrong', '관리자 비밀번호가 바뀌었어요. 새 비밀번호를 넣어 주세요.');
-    gateUi('idle', '', note === 'lock' ? '화면을 잠갔어요. 다시 열려면 관리자 비밀번호를 넣어 주세요.' : '');
-  }
-  function lockNow(reason) {
-    if (locking) return;
-    locking = true;
-    stopApp();
-    sess.clear();
-    try { sessionStorage.setItem(GATE_NOTE_KEY, reason === 'lock' ? 'lock' : 'auth'); } catch {}
-    const stop = (e) => { e.stopImmediatePropagation(); e.preventDefault(); };
-    for (const t of ['keydown', 'keyup', 'keypress', 'click', 'mousedown', 'input', 'change']) window.addEventListener(t, stop, true);
-    for (const el of [...$('#stage').children]) if (el.id !== 'loginView' && el.id !== 'error') el.remove();
-    $('#error').textContent = '';
-    app = null;
-    $('#loginView').hidden = false;
-    gateUi('locked', '', navigator.onLine === false ? '화면을 잠갔어요. 인터넷이 연결되면 새로 고쳐 주세요.' : '잠그는 중…');
-    location.reload();
-  }
 
   Object.defineProperty(window, '__timer', { // 시험용 관측(읽기 전용)
     configurable: false,
     enumerable: false,
     get() {
       return Object.freeze({
-        gate: () => gate.state,
         sw: () => (app ? app.sw() : null),
         tm: () => (app ? app.tm() : null),
         bgm: () => (app ? app.bgm() : null),
@@ -129,10 +36,6 @@
 
   // ── 본 화면 ─────────────────────────────────
   function startApp() {
-    $('#stage').append($('#appTpl').content.cloneNode(true));
-    $('#loginView').hidden = true;
-    $('#stage').dataset.view = 'app';
-    document.body.dataset.phase = 'app';
     const q = (s) => document.querySelector('#timerApp ' + s);
     const pad = (n, w = 2) => String(n).padStart(w, '0');
 
@@ -332,13 +235,6 @@
     document.addEventListener('visibilitychange', () => { if (!document.hidden && tab === 'tm' && bgDone) { bgDone = false; doneUi(); } tick(); });
     tick();
 
-    document.querySelector('#lockBtn').addEventListener('click', () => {
-      const busy = sw.acc > 0 || sw.running || tm.running || tm.acc > 0; // 돌고 있거나 값이 있으면 잠글 때 지워지므로 확인(visit.js 와 같은 방식)
-      if (busy && !confirm('스톱워치·타이머가 지워져요. 잠글까요?')) return;
-      lockNow('lock');
-    });
-    stopApp = () => { clearInterval(timerId); try { audio.pause(); } catch {} };
-
     return {
       tick,
       sw: () => ({ running: sw.running, elapsedMs: sw.elapsed(), laps: laps.map((l) => ({ ...l })) }),
@@ -349,5 +245,5 @@
     };
   }
 
-  gateInit();
+  app = startApp();
 })();

@@ -1,5 +1,5 @@
 // node run.mjs all [--full] [-j N] [묶음 이름...]
-// 브라우저 묶음 8개(node run.mjs <묶음>)와 DB 셸 시험 4개를 자식 프로세스로 동시에 돌린다.
+// 브라우저 묶음 8개(node run.mjs <묶음>)와 DB 셸 시험 5개를 자식 프로세스로 동시에 돌린다.
 //  - 묶음마다 DB 데이터 폴더(PGTEST_DATA)·DB 포트(PGTEST_PORT)·대리 서버 포트(TEST_SERVER_PORT)·임시 폴더(TMPDIR)를 따로 준다.
 //    폴더는 tests/.out/all/<묶음>/ (끝나면 지움), 로그는 tests/.out/all/<묶음>.log (gitignore). 실패한 묶음의 로그는 <묶음>.failed-<시각>.log 로도 남긴다.
 //  - 하나가 실패해도 나머지는 끝까지 돈다. 끝에 묶음별 결과·시간 표, 실패한 묶음의 로그 경로. 하나라도 실패하면 끝 코드 1.
@@ -23,6 +23,7 @@ const JOBS = {
   draw: ['node', 'draw', 3], score: ['node', 'score', 2], 'rules-db': ['sh', 'room-random/rules_test.sh'], 'shuffle-db': ['sh', 'admin_shuffle_db_test.sh'],
   admin: ['node', 'admin'], 'car-db': ['sh', 'car_db_test.sh'], visit: ['node', 'visit'], shuffle: ['node', 'shuffle'],
   reset: ['node', 'reset'], timer: ['node', 'timer'], 'visit-db': ['sh', 'visit_db_test.sh'], smoke: ['node', 'smoke'],
+  'open-db': ['sh', 'open_db_test.sh'],
 };
 
 const TASKS = Object.fromEntries(Object.entries(JOBS).flatMap(([n, [kind, target, parts = 1]]) => (parts > 1

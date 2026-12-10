@@ -45,25 +45,6 @@ body.scoreboard { margin: 0; overflow: hidden; display: flex; align-items: cente
                   font-size: calc(var(--u) * 1.5); text-align: center; }
 .stage > .error:empty { display: none; }
 
-/* 화면(입구) */
-.view { flex: 1 1 auto; min-height: 0; position: relative; z-index: 2; }
-.view.center { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--u) * 1.6); padding: calc(var(--u) * 2) calc(var(--u) * 6); text-align: center; }
-.dim { color: var(--dim); }
-.panel { display: flex; flex-direction: column; gap: calc(var(--u) * 1.2); width: calc(var(--u) * 46); padding: calc(var(--u) * 2.6); border-radius: calc(var(--u) * 1.6);
-         background: var(--panel); border: calc(var(--u) * .12) solid var(--line2); text-align: left; }
-.panel h2 { margin: 0; font-size: calc(var(--u) * 2.6); }
-.panel p { margin: 0; font-size: calc(var(--u) * 1.4); }
-.panel input { margin: 0; padding: calc(var(--u) * .9) calc(var(--u) * 1.2); border-radius: calc(var(--u) * .8); border: calc(var(--u) * .12) solid var(--line2);
-               background: rgb(0 0 0 / .3); color: var(--ink); font-size: calc(var(--u) * 2); }
-.panel .err { color: var(--bad); font-size: calc(var(--u) * 1.5); }
-.panel .err:empty { display: none; }
-.gate .panel { width: calc(var(--u) * 52); }
-.gate .panel input:disabled { opacity: .6; }
-.gate-acts { display: flex; flex-wrap: wrap; gap: calc(var(--u) * 1); }
-.gate-acts .btn { flex: 1 1 auto; }
-.panel .info { color: var(--dim); font-size: calc(var(--u) * 1.5); }
-.panel .err[data-kind="offline"], .panel .err[data-kind="server"] { color: var(--gold); } /* 통신 오류는 틀린 비밀번호(빨강)와 다른 색(노랑) */
-
 /* ── 네 팀 ───────────────────────────────────────────── */
 .teams { flex: 1 1 auto; min-height: 0; position: relative; z-index: 2; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(var(--u) * 1.4);
          padding: calc(var(--u) * 1.4) calc(var(--u) * 2) calc(var(--u) * 1.2); }
@@ -170,13 +151,6 @@ body.scoreboard { margin: 0; overflow: hidden; display: flex; align-items: cente
 .alert .btn { min-height: calc(var(--u) * 3); }
 .alert[data-kind="warn"] { border-color: var(--gold); background: #3b2d08; color: #fef3c7; } /* 저장됐는지 모르는 경우(노랑) ↔ 확실히 안 된 경우(빨강) */
 .controls.has-alert { border-top-color: var(--bad); }
-
-/* 확인 상자 */
-.dlg { position: absolute; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: rgb(0 0 0 / .62); }
-.dlg-box { width: calc(var(--u) * 54); padding: calc(var(--u) * 2.6); border-radius: calc(var(--u) * 1.8); background: #1c2148; border: calc(var(--u) * .15) solid var(--line2);
-           box-shadow: 0 calc(var(--u) * 1) calc(var(--u) * 4) rgb(0 0 0 / .6); text-align: center; }
-.dlg-box h2 { margin: 0 0 calc(var(--u) * 1.2); font-size: calc(var(--u) * 2.8); }
-.dlg-box p { margin: 0 0 calc(var(--u) * 2); font-size: calc(var(--u) * 1.7); color: var(--dim); }
 
 /* 연습 표시: 무대 가운데 큰 비스듬한 글자(옅게) + 맨 위 노란 '연습' */
 .watermark { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; pointer-events: none;

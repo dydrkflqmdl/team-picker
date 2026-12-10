@@ -37,7 +37,7 @@ body.visitpage {
 .visitpage input::placeholder { color: var(--muted); }
 .visitpage select option { background: var(--card); color: var(--text); }
 
-/* 입구(점수판과 같은 '확인' 상자) */
+/* 비밀번호 상자(지우기·체크 모두 해제를 누를 때) */
 .view.center { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; min-height: 100dvh; padding: 24px 16px; text-align: center; }
 .dim { color: var(--muted); }
 .panel { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 420px; padding: 24px 20px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); text-align: left; }
@@ -49,11 +49,14 @@ body.visitpage {
 .panel .err:empty { display: none; }
 .panel .err[data-kind="offline"], .panel .err[data-kind="server"] { color: var(--gold); } /* 통신 오류는 틀린 비밀번호(빨강)와 다른 색(노랑) */
 .panel .info { color: var(--muted); }
+.pw-dlg { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(0 0 0 / .62); }
+.pw-box { background: var(--card); max-height: 100%; overflow: auto; }
+.pw-box p { white-space: pre-line; }
 .gate-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .gate-acts .btn { flex: 1 1 auto; }
 .stage > .error:not(:empty) { position: fixed; z-index: 30; top: 8px; left: 8px; right: 8px; max-width: 520px; margin: 0 auto; padding: 10px 14px; border-radius: 10px; background: #3b0d14; color: #fecaca; text-align: center; }
 
-/* 맨 위 줄: 제목 · 진행 숫자 | 관리자 페이지 · 잠그기 */
+/* 맨 위 줄: 제목 · 진행 숫자 | 관리자 페이지 */
 .top { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; max-width: 920px; margin: 0 auto; padding: 8px 16px; }
 .top-l, .top-r { display: flex; align-items: center; gap: 4px 10px; min-width: 0; }
 .top h1 { margin: 0; font-size: 22px; font-weight: 800; white-space: nowrap; }

@@ -6,42 +6,24 @@
   <title>팀 점수판</title>
   <meta name="robots" content="noindex" />
   <meta name="color-scheme" content="dark" />
-  <!-- 진행자가 프로젝터에 띄워 레크리에이션 네 팀의 점수를 주고 빼는 화면. 관리자 비밀번호를 넣어야 열림(연습 모드 ?practice=1 도 같음).
-       비밀번호를 넣기 전에는 아래 입구(#loginView)만 있고, 점수판은 <template id="appTpl"> 안에 있다가 통과한 뒤에 만들어짐(score.js).
+  <!-- 진행자가 프로젝터에 띄워 레크리에이션 네 팀의 점수를 주고 빼는 화면. 비밀번호 없이 바로 열림(연습 모드 ?practice=1 도 같음).
+       점수판은 <template id="appTpl"> 안에 있다가 score.js 가 열자마자 #stage 에 만듦.
        style.css·common.js·score.css·score.js 를 고치면 아래 v 숫자를 올린다(style.css·common.js 는 draw.html·board.html·index.html 과 같은 숫자로) -->
   <link rel="stylesheet" href="style.css?v=6" />
-  <link rel="stylesheet" href="score.css?v=2" />
+  <link rel="stylesheet" href="score.css?v=3" />
   <script src="supabase.js?v=2.117.3" integrity="sha384-BWcjm9OdFth9TbhCxZPdm+gAOUMAzQy9nmTs12ioXdCcbVnJaPMn+fMUoQCLt60R"></script>
   <script src="common.js?v=16"></script>
 </head>
 <body class="scoreboard">
-<div class="stage" id="stage" data-testid="score-stage" data-view="login">
+<div class="stage" id="stage" data-testid="score-stage" data-view="board">
   <p class="error" id="error" role="alert" data-testid="score-page-error"></p>
-
-  <!-- 입구: 관리자 비밀번호를 넣어야 화면이 열림. 맞는지는 서버가 판단(score.js).
-       form 으로 보내지 않음(브라우저가 '비밀번호 저장' 상자를 프로젝터에 띄우지 않게). Enter 는 비밀번호 제출로만 씀 -->
-  <section class="view center gate" id="loginView" data-testid="score-login">
-    <div class="panel" id="codeForm" role="group" aria-labelledby="gateTitle" data-testid="score-login-form">
-      <h2 id="gateTitle">진행자 확인</h2>
-      <p class="dim" id="gateLead" data-testid="score-login-lead">관리자 비밀번호를 넣어야 점수판이 열려요.</p>
-      <input id="code" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="200"
-             data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"
-             placeholder="관리자 비밀번호" aria-label="관리자 비밀번호" aria-describedby="loginErr" data-testid="score-code" />
-      <div class="gate-acts">
-        <button class="btn primary" id="loginBtn" type="button" data-testid="score-login-submit">들어가기</button>
-        <button class="btn" id="reconnectBtn" type="button" data-testid="score-reconnect" hidden>다시 연결</button>
-      </div>
-      <p class="info" id="gateInfo" role="status" data-testid="score-login-info" hidden></p>
-      <p class="err" id="loginErr" role="alert" data-testid="score-login-error"></p>
-    </div>
-  </section>
 </div>
 
-<!-- 입구를 통과한 뒤에 #stage 안에 만들어지는 화면(그 전에는 문서에 없음). 네 팀 칸(#teams 안)은 score.js 가 채움 -->
+<!-- 열자마자 #stage 안에 만들어지는 화면. 네 팀 칸(#teams 안)은 score.js 가 채움 -->
 <template id="appTpl">
   <div class="watermark" id="watermark" aria-hidden="true" hidden>연습</div>
 
-  <!-- 맨 위 줄: 제목 · 연습 표시 | 화면 설정(이름·소리·전체 화면·연습·잠그기) -->
+  <!-- 맨 위 줄: 제목 · 연습 표시 | 화면 설정(이름·소리·전체 화면·연습) -->
   <header class="top">
     <div class="top-l">
       <span class="badge" id="practiceBadge" data-testid="score-practice-badge" hidden>연습</span>
@@ -55,7 +37,6 @@
       <button class="btn ghost" id="fsBtn" type="button" data-testid="score-fullscreen" title="전체 화면 (F)">⛶ 전체 화면</button>
       <a class="btn ghost" id="toPractice" href="score.html?practice=1" data-testid="score-to-practice">연습 모드로</a>
       <a class="btn ghost" id="toLive" href="score.html" data-testid="score-to-live" hidden>실제 점수로</a>
-      <button class="btn ghost" id="lockBtn" type="button" data-testid="score-lock" title="이 탭에 기억한 비밀번호를 지우고 비밀번호 입력 화면으로">🔒 잠그기</button>
     </div>
   </header>
 
@@ -94,20 +75,8 @@
     </div>
   </footer>
 
-  <!-- 확인 상자(브라우저 confirm 대신 화면 안에) -->
-  <div class="dlg" id="dlg" data-testid="score-dialog" hidden>
-    <div class="dlg-box" role="dialog" aria-modal="true" aria-labelledby="dlgTitle" aria-describedby="dlgBody">
-      <h2 id="dlgTitle" data-testid="score-dialog-title"></h2>
-      <p id="dlgBody"></p>
-      <div class="acts">
-        <button class="btn" id="dlgCancel" type="button" data-testid="score-dialog-cancel">취소</button>
-        <button class="btn primary" id="dlgOk" type="button" data-testid="score-dialog-ok"></button>
-      </div>
-    </div>
-  </div>
-
   <div class="sr-only" id="live" aria-live="polite"></div>
 </template>
-<script src="score.js?v=3"></script>
+<script src="score.js?v=4"></script>
 </body>
 </html>
