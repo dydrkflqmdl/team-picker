@@ -50,7 +50,7 @@
     .scores .col .count { font-variant-numeric: tabular-nums; }
     .scores .col h3 { align-items: baseline; }
     #scoreMsg.err { color: var(--danger); }
-    #resetMsg.err, #quickMsg.err, #teamMsg.err, #roomMsg.err { color: var(--danger); }
+    #resetMsg.err, #quickMsg.err, #addMsg.err, #pasteMsg.err, #teamMsg.err, #roomMsg.err { color: var(--danger); }
     .columns { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
     @media (max-width: 900px) { .columns { grid-template-columns: repeat(2, 1fr); } }
     @media (max-width: 480px) { .columns { grid-template-columns: 1fr; } }
@@ -196,7 +196,11 @@
     .teamwarn small { display: block; margin-top: 4px; font-weight: 400; color: var(--muted); font-size: 13px; }
     /* 늦게 온 사람 빠른 추가 */
     .quick { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line); gap: 8px; }
-    .quick input { flex: 1 1 220px; max-width: 360px; margin: 0; padding: 10px 12px; }
+    .quick input, .quick select { flex: 1 1 140px; min-width: 0; max-width: 360px; margin: 0; padding: 10px 12px; }
+    .quick select { flex: 0 1 110px; }
+    .quick.plain { margin-top: 8px; padding-top: 0; border-top: 0; }
+    details.paste { margin-top: 12px; }
+    details.paste > summary { cursor: pointer; color: var(--muted); font-size: 14px; }
     .quick button { min-height: 44px; }
     #exportMsg { flex-basis: 100%; }
     #exportMsg:empty { display: none; }
@@ -297,7 +301,7 @@
     }
     /* 휴대폰에서 입력칸의 글자가 16px 보다 작으면 아이폰 Safari 가 칸을 누를 때 화면을 확대함 — 마지막에 두어 위의 14px 규칙보다 앞서게 */
     @media (max-width: 700px) {
-      .people input, .people select, .tools input, .quick input, #rosterInput, #planInput, .copybox, #code, .sheet input, .sheet select, .sheet textarea, .veil textarea { font-size: 16px; }
+      .people input, .people select, .tools input, .quick input, .quick select, #rosterInput, #planInput, .copybox, #code, .sheet input, .sheet select, .sheet textarea, .veil textarea { font-size: 16px; }
     }
   </style>
 </head>
@@ -481,11 +485,8 @@
       <section class="team-wait" id="waitBox">
         <h3 class="subhead">팀을 아직 안 뽑은 사람 <small id="waitingCount"></small></h3>
         <div class="chips" id="waiting"></div>
-        <!-- 늦게 온 사람 빠른 추가: "이름, 부서" 한 줄 (admin_add 를 그대로 씀) -->
-        <form class="row quick admin-only" id="quickAdd">
-          <input id="quickInput" maxlength="110" autocomplete="off" enterkeyhint="done" placeholder="늦게 온 사람 추가 — 이름, 부서" aria-label="늦게 온 사람 추가 (이름, 부서)" />
-          <button class="primary" id="quickBtn" type="submit">추가</button>
-        </form>
+        <!-- 늦게 온 사람 빠른 추가: 이름·성별·부서 세 칸(칸은 아래 스크립트의 personFormHtml 로 채움, admin_add 를 그대로 씀) -->
+        <form class="row quick admin-only" id="quickAdd" data-prefix="quick"></form>
         <p class="msg admin-only" id="quickMsg" role="status"></p>
       </section>
       <div class="row tools2 admin-only">
@@ -534,14 +535,19 @@
       </div>
 
       <h3 class="subhead">명단 추가</h3>
-      <label>엑셀에서 <b>이름·직급·성별·부서</b> 4칸을 그대로 복사해 붙여넣거나, 한 줄에 <b>이름, 부서</b>로 적어요.
-        <textarea id="rosterInput" placeholder="홍길동	대리	남	영상사업부&#10;김철수, 영상사업부"></textarea>
-      </label>
+      <form class="row quick plain" id="addForm" data-prefix="add"></form>
+      <p class="msg" id="addMsg" role="status"></p>
       <p class="msg hint-line" id="deptHint"></p>
-      <div class="row">
-        <button class="primary" id="addBtn">추가</button>
-        <span class="msg" id="addMsg"></span>
-      </div>
+      <details class="paste" id="pasteBox">
+        <summary>여러 명 한꺼번에 붙여넣기</summary>
+        <label>엑셀에서 <b>이름·직급·성별·부서</b> 4칸을 그대로 복사해 붙여넣어요. 성별(남·여)이 빈 줄은 넣지 않아요.
+          <textarea id="rosterInput" placeholder="홍길동	대리	남	영상사업부&#10;김영희	사원	여	영상사업부"></textarea>
+        </label>
+        <div class="row">
+          <button class="primary" id="pasteBtn" type="button">붙여넣은 명단 추가</button>
+          <span class="msg" id="pasteMsg" role="status"></span>
+        </div>
+      </details>
 
       <!-- 명단 전체 삭제: 명단 자체를 지우는 일이라 누르면 글자를 직접 적어야 하며, 실행 전에 지금 명단을 파일로 받아 둠.
            뽑거나 고른 결과만 비우는 초기화는 아래 '초기화' 칸(백업 단계 없음) -->
@@ -1476,7 +1482,7 @@ Day 3 · 12/19(토) — 함께 만드는 내년
     const rows = [], bad = [], seen = new Set();
     const cols = new Map(); // 칸 수 → 그 칸 수라서 못 넣은 줄 수
     const dupes = new Map(); // "이름(부서)" → 나온 횟수
-    let order = 0, empty = 0, long = 0;
+    let order = 0, empty = 0, long = 0, nog = 0;
     for (const raw of String(text || '').split(/\r?\n/)) {
       if (!raw.trim()) continue;
       const cells = (raw.includes('\t') ? raw.split('\t') : splitCsvLine(raw)).map(cleanCell);
@@ -1485,9 +1491,10 @@ Day 3 · 12/19(토) — 함께 만드는 내년
       if (cells.filter((c) => HEAD_WORD.test(c)).length >= 2) continue; // 머리글 줄(이름·부서, 성명·소속 등)
       let row = null;
       if (cells.length === 4) {
-        if (GENDER.test(cells[2])) row = { name: cells[0], title: cells[1], gender: cells[2].replace('男', '남').replace('女', '여'), dept: cells[3] };
-        else order++;
-      } else if (cells.length === 2) row = { name: cells[0], dept: cells[1] };
+        if (!GENDER.test(cells[2])) order++;
+        else if (!cells[2]) nog++; // 성별이 빈 줄은 성별을 모른 채 넣지 않음
+        else row = { name: cells[0], title: cells[1], gender: /^(남|m|male|男)/i.test(cells[2]) ? '남' : '여', dept: cells[3] };
+      } else if (cells.length === 2) nog++; // 이름·부서만 있는 줄도 성별이 없어 넣지 않음
       else cols.set(cells.length, (cols.get(cells.length) || 0) + 1);
       if (row && (!row.name || !row.dept)) { empty++; row = null; }
       else if (row && (row.name.length > 50 || row.dept.length > 50 || (row.title || '').length > 30)) { long++; row = null; }
@@ -1498,9 +1505,9 @@ Day 3 · 12/19(토) — 함께 만드는 내년
       rows.push(row);
     }
     const why = [...[...cols].sort((x, y) => x[0] - y[0]).map(([n, c]) => `${n}칸인 줄 ${c}개`),
-      order ? `셋째 칸이 성별(남·여)이 아닌 4칸 줄 ${order}개` : '', empty ? `이름이나 부서가 빈 줄 ${empty}개` : '', long ? `값이 너무 긴 줄 ${long}개` : ''].filter(Boolean);
+      order ? `셋째 칸이 성별(남·여)이 아닌 4칸 줄 ${order}개` : '', nog ? `성별이 없는 줄 ${nog}개` : '', empty ? `이름이나 부서가 빈 줄 ${empty}개` : '', long ? `값이 너무 긴 줄 ${long}개` : ''].filter(Boolean);
     return { rows, bad, dupes: [...dupes].map(([who, n]) => `${who} ${n}번`),
-      why: why.length ? ` 못 넣은 이유: ${why.join(', ')}.${cols.size ? ' (이름·직급·성별·부서 4칸이나 이름·부서 2칸만 넣을 수 있어요.)' : ''}${order ? ' 엑셀 칸 순서를 이름·직급·성별·부서로 맞춰 주세요.' : ''}` : '' };
+      why: why.length ? ` 못 넣은 이유: ${why.join(', ')}.${cols.size ? ' (이름·직급·성별·부서 4칸만 넣을 수 있어요.)' : ''}${order ? ' 엑셀 칸 순서를 이름·직급·성별·부서로 맞춰 주세요.' : ''}` : '' };
   }
   // 추가하려는 사람들(rows: [{ name, dept }])을 지금 명단과 비교해 사람이 한 번 봐야 할 점을 글 줄로 돌려줌(없으면 빈 목록).
   // exceptId: 수정 중인 사람(자기 자신은 비교에서 뺌). 명단이 비어 있으면 "새 부서"는 알리지 않음(처음 넣는 명단이라 전부 새 부서)
@@ -1531,24 +1538,24 @@ Day 3 · 12/19(토) — 함께 만드는 내년
     if (clash.length) lines.push(`같은 이름이 다른 부서에 있어요: ${cut(clash, 6)}`);
     return lines;
   }
-  $('#addBtn').addEventListener('click', hold($('#addBtn'), async () => {
-    $('#addMsg').textContent = ''; // 지난번 결과("N명 추가")가 이번 실패 옆에 남아 있지 않게
+  $('#pasteBtn').addEventListener('click', hold($('#pasteBtn'), async () => {
+    $('#pasteMsg').textContent = ''; // 지난번 결과("N명 추가")가 이번 실패 옆에 남아 있지 않게
     const { rows, bad, why, dupes } = parseRoster($('#rosterInput').value);
     if (!rows.length) {
       throw new Error(bad.length
-        ? `형식이 안 맞아 한 줄도 추가하지 못했어요(${bad.length}줄). 엑셀의 이름·직급·성별·부서 4칸이나 "이름, 부서"로 적어 주세요.${why}`
-        : '추가할 줄이 없어요. "이름, 부서" 형식으로 적어 주세요.');
+        ? `형식이 안 맞아 한 줄도 추가하지 못했어요(${bad.length}줄). 엑셀의 이름·직급·성별·부서 4칸(성별은 남·여)으로 적어 주세요.${why}`
+        : '추가할 줄이 없어요. 이름·직급·성별·부서 4칸으로 붙여넣어 주세요.');
     }
     const dupText = dupes.length ? `붙여넣은 목록 안에 같은 사람이 여러 번 있어요(${dupes.join(', ')}). 첫 줄만 넣어요.` : '';
-    if (dupText) $('#addMsg').textContent = dupText; // 보내기 전에 화면에서 알림
+    if (dupText) $('#pasteMsg').textContent = dupText; // 보내기 전에 화면에서 알림
     const warn = rosterWarnings(rows);
     if (warn.length && !confirm(`명단에 추가하기 전에 확인해 주세요.\n${warn.join('\n')}${dupText ? `\n${dupText}` : ''}\n\n그대로 추가할까요?`)) {
-      $('#addMsg').textContent = '추가하지 않았어요. 입력칸은 그대로 뒀어요. 고친 뒤 다시 추가를 눌러 주세요.';
+      $('#pasteMsg').textContent = '추가하지 않았어요. 입력칸은 그대로 뒀어요. 고친 뒤 다시 추가를 눌러 주세요.';
       return;
     }
     const added = await rpc('admin_add', { p_code: code, p_rows: rows });
     const skipped = rows.length - added;
-    $('#addMsg').textContent = `${added}명 추가` + (skipped ? ` · 이미 있어서 건너뜀 ${skipped}명` : '') + (dupText ? ` · ${dupText}` : '')
+    $('#pasteMsg').textContent = `${added}명 추가` + (skipped ? ` · 이미 있어서 건너뜀 ${skipped}명` : '') + (dupText ? ` · ${dupText}` : '')
       + (bad.length ? ` · 형식이 안 맞는 ${bad.length}줄은 입력칸에 남겨 뒀어요.${why}` : '');
     $('#rosterInput').value = bad.join('\n'); // 넣은 줄은 지우고, 못 넣은 줄만 남겨 고쳐서 다시 추가할 수 있게
     await reload();
@@ -2022,33 +2029,45 @@ Day 3 · 12/19(토) — 함께 만드는 내년
   window.addEventListener('scroll', () => { if (sheet && !narrow()) closeSheet(); }, { passive: true }); // 넓은 화면: 이름에서 멀어지면 닫음
   window.addEventListener('resize', () => { if (sheet) renderSheet(); });
 
-  // ── 늦게 온 사람 빠른 추가: "이름, 부서" 한 줄 → admin_add (명단 관리의 추가와 같은 DB 함수) ──
-  // 실패 이유(같은 이름·부서가 이미 있음, 형식 오류 등)는 맨 위 #error 가 아니라 입력칸 바로 아래 #quickMsg 에 보임(팀 칸이 아래쪽에 있어도 보이게).
-  // 비밀번호 오류만은 입력 화면으로 돌아가며 위쪽 오류 문구가 알림
-  const quickMsg = (text, bad) => { $('#quickMsg').textContent = text; $('#quickMsg').classList.toggle('err', !!bad); };
-  const quickGo = hold($('#quickBtn'), async () => {
-    try { await quickAdd(); } catch (e) {
-      if (e.message.includes('비밀번호')) throw e;
-      quickMsg(e.message, true);
-    }
-  });
-  async function quickAdd() {
-    quickMsg('');
-    const raw = cleanCell($('#quickInput').value);
-    const cells = raw.includes('\t') ? raw.split('\t') : raw.includes(',') ? raw.split(',') : (raw.match(/^(\S+)\s+(.+)$/) || []).slice(1); // 쉼표가 없으면 첫 띄어쓰기 앞이 이름
-    const [name, dept] = cells.map(cleanCell);
-    if (cells.length !== 2 || !name || !dept) throw new Error('이름, 부서 순서로 적어 주세요. 예: 홍길동, 영상사업부');
+  // ── 사람 추가 폼(명단 관리 #addForm · 팀 칸 빠른 추가 #quickAdd 가 같이 씀): 이름 · 성별(꼭 고름) · 부서 → admin_add ──
+  // 칸 id: <prefix>Name · <prefix>Gender · <prefix>Dept, 단추 <prefix>Btn. 비어 있으면 무엇이 비었는지 알리고 보내지 않음.
+  // 실패 이유는 맨 위 #error 가 아니라 칸 바로 아래 #<prefix>Msg 에 보임. 비밀번호 오류만은 입력 화면으로 돌아가며 위쪽 오류 문구가 알림
+  const personFormHtml = (pre) => `
+    <input id="${pre}Name" maxlength="50" autocomplete="off" placeholder="이름" aria-label="이름" />
+    <select id="${pre}Gender" aria-label="성별"><option value="">성별</option><option value="남">남</option><option value="여">여</option></select>
+    <input id="${pre}Dept" maxlength="50" list="deptList" autocomplete="off" enterkeyhint="done" placeholder="부서" aria-label="부서" />
+    <button class="primary" id="${pre}Btn" type="submit">추가</button>`;
+  function personFormInit(pre, msgId) {
+    const form = $(`#${pre}Form`) || $('#quickAdd');
+    form.innerHTML = personFormHtml(pre);
+    const msg = (text, bad) => { $(msgId).textContent = text; $(msgId).classList.toggle('err', !!bad); };
+    const go = hold($(`#${pre}Btn`), async () => {
+      try { await addPerson(pre, msg); } catch (e) {
+        if (e.message.includes('비밀번호')) throw e;
+        msg(e.message, true);
+      }
+    });
+    form.addEventListener('submit', (e) => { e.preventDefault(); go(); });
+  }
+  async function addPerson(pre, msg) {
+    msg('');
+    const name = cleanCell($(`#${pre}Name`).value).trim(), gender = $(`#${pre}Gender`).value, dept = cleanCell($(`#${pre}Dept`).value).trim();
+    if (!name) throw new Error('이름을 적어 주세요.');
+    if (gender !== '남' && gender !== '여') throw new Error('성별을 골라 주세요.');
+    if (!dept) throw new Error('부서를 적거나 골라 주세요.');
     if (name.length > 50 || dept.length > 50) throw new Error('이름이나 부서가 너무 길어요.');
     if (people.some((p) => squash(p.name) === squash(name) && squash(p.dept) === squash(dept))) throw new Error(`${dept}의 ${name} 님은 이미 명단에 있어요.`);
     // 오타로 없는 부서가 새로 생기거나 같은 이름이 다른 부서에 또 생기지 않게 한 번 확인(명단 추가·수정과 같은 판정)
     const warn = rosterWarnings([{ name, dept }]);
     if (warn.length && !confirm(`추가하기 전에 확인해 주세요.\n${warn.join('\n')}\n\n그대로 추가할까요?`)) return;
-    const added = await rpc('admin_add', { p_code: code, p_rows: [{ name, dept }] });
-    $('#quickInput').value = '';
+    const added = await rpc('admin_add', { p_code: code, p_rows: [{ name, dept, gender }] });
+    $(`#${pre}Name`).value = ''; $(`#${pre}Gender`).value = ''; $(`#${pre}Dept`).value = '';
     await resync();
-    quickMsg(added ? `${name} 님(${dept})을 추가했어요. 직급·성별은 이름을 눌러 수정에서 넣을 수 있어요.` : `${name} 님은 이미 있어서 추가하지 않았어요.`);
+    msg(added ? `${name} 님(${dept})을 추가했어요. 직급은 이름을 눌러 수정에서 넣을 수 있어요.` : `${name} 님은 이미 있어서 추가하지 않았어요.`);
+    $(`#${pre}Name`).focus();
   }
-  $('#quickAdd').addEventListener('submit', (e) => { e.preventDefault(); quickGo(); });
+  personFormInit('add', '#addMsg');
+  personFormInit('quick', '#quickMsg');
 
   // ── 아침 메뉴·점심 인원 복사: 칸마다 따로 쓰는 안내줄(msg)·직접 복사 상자(box)·타이머가 있어 서로 섞이지 않음 ──
   const copyTimers = new Map();
