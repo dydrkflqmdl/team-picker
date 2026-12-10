@@ -200,17 +200,21 @@ export async function visitTests(only = []) {
     eq([await bp.locator('#visitCard').count(), await bp.locator('script[src*="visit"]').count(), await bp.locator('link[href*="visit"]:not(#visitLink)').count(), await bp.evaluate(() => typeof window.VisitProgress)], [0, 0, 0, 'undefined'], '[관리자 페이지] #visitCard·visit 스크립트·visit 스타일 링크·VisitProgress 가 없음');
     const vl = bp.locator('#visitLink');
     eq([await vl.count(), await vl.getAttribute('href'), await vl.evaluate((e) => e.tagName), await vl.evaluate((e) => e.classList.contains('admin-only'))], [1, 'visit.html', 'A', true], '[관리자 페이지] #visitLink 는 visit.html 을 가리키는 admin-only 링크 하나');
+    await bp.locator('#bar').waitFor({ state: 'visible', timeout: 10000 });
     ok(await vl.isVisible(), '[관리자 페이지] 비밀번호를 넣어 둔 관리자에게는 사전 답사 화면 링크가 보임');
+    await Promise.all([bp.waitForURL(/visit\.html/), vl.click()]);
+    await waitLoaded(bp, 9);
+    await noGate(bp, '관리자 페이지 링크를 눌러 들어갔을 때');
     await bp.close();
     const ctxN = await newCtx({});
     const np = await ctxN.newPage();
     await np.goto(`${server.url}/board.html`);
     await np.locator('#code').waitFor({ timeout: 10000 });
     await np.waitForTimeout(500);
-    eq(await np.locator('#visitLink').isVisible(), await np.locator('#scoreLink').isVisible(), '[관리자 페이지] 사전 답사 화면 링크는 발표용 점수판 링크와 같은 때에 보임(링크만이라 비밀번호 전에 보여도 입구가 막음)');
-    await Promise.all([np.waitForURL(/visit\.html/), np.locator('#visitLink').click()]);
+    eq([await np.locator('#visitLink').isVisible(), await np.locator('#scoreLink').isVisible()], [false, false], '[관리자 페이지] 비밀번호 화면에서는 사전 답사 링크도 발표용 점수판 링크도 안 보임');
+    await np.goto(`${server.url}/visit.html`);
     await waitLoaded(np, 9);
-    await noGate(np, '관리자 페이지 링크로 들어갔을 때');
+    await noGate(np, '비밀번호 없이 주소로 열었을 때');
     await np.close();
 
     // 사전 답사 화면 자체: 검색에 안 잡히게 noindex, 정적 파일에는 항목 문구가 없음

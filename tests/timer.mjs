@@ -157,17 +157,21 @@ export async function timerTests(only = []) {
     eq([await bp.locator('#timerApp').count(), await bp.locator('script[src*="timer"]').count(), await bp.locator('link[href*="timer"]').count(), await bp.evaluate(() => typeof window.__timer)], [0, 0, 0, 'undefined'], '[관리자 페이지] #timerApp·timer 스크립트·timer 스타일 링크·__timer 가 없음');
     const tl = bp.locator('#timerLink');
     eq([await tl.count(), await tl.getAttribute('href'), await tl.evaluate((e) => e.tagName), await tl.evaluate((e) => e.classList.contains('admin-only')), await bp.locator('#visitLink + #timerLink').count()], [1, 'timer.html', 'A', true, 1], '[관리자 페이지] #timerLink 는 timer.html 을 가리키는 admin-only 링크 하나이고 #visitLink 바로 뒤');
+    await bp.locator('#bar').waitFor({ state: 'visible', timeout: 10000 });
     ok(await tl.isVisible(), '[관리자 페이지] 비밀번호를 넣어 둔 관리자에게는 스톱워치·타이머 링크가 보임');
+    await Promise.all([bp.waitForURL(/timer\.html/), tl.click()]);
+    await bp.locator('#timerApp').waitFor({ timeout: 10000 });
+    eq([await bp.locator('#loginView').count(), await bp.locator('#lockBtn').count()], [0, 0], '[관리자 페이지] 링크를 눌러 들어가면 입구 없이 바로 본 화면');
     await bp.close();
     const np = await (await newCtx({})).newPage();
     watch(np);
     await np.goto(`${server.url}/board.html`);
     await np.locator('#code').waitFor({ timeout: 10000 });
     await np.waitForTimeout(500);
-    eq([await np.locator('#timerLink').isVisible(), await np.locator('#visitLink').isVisible()], [true, true], '[관리자 페이지] 비밀번호 없이 열어도 스톱워치 링크와 사전 답사 링크가 둘 다 보임');
-    await Promise.all([np.waitForURL(/timer\.html/), np.locator('#timerLink').click()]);
+    eq([await np.locator('#timerLink').isVisible(), await np.locator('#visitLink').isVisible()], [false, false], '[관리자 페이지] 비밀번호 화면에서는 스톱워치 링크와 사전 답사 링크가 둘 다 안 보임');
+    await np.goto(`${server.url}/timer.html`);
     await np.locator('#timerApp').waitFor({ timeout: 10000 });
-    eq([await np.locator('#loginView').count(), await np.locator('#lockBtn').count()], [0, 0], '[관리자 페이지] 비밀번호 없이 링크로 들어가면 입구 없이 바로 본 화면');
+    eq([await np.locator('#loginView').count(), await np.locator('#lockBtn').count()], [0, 0], '[관리자 페이지] 비밀번호 없이 주소로 열어도 입구 없이 바로 본 화면');
     await np.close();
     // 프로젝터 보기(?tv=1)에서는 두 링크가 둘 다 숨겨짐
     const tvp = await (await newCtx({ board: true })).newPage();

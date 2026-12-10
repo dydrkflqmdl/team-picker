@@ -16,6 +16,8 @@
        칸 제목: 모든 칸이 같은 접고 펴는 칸(details.card) — 제목 줄 = 제목(.sum-t) + 회색 핵심 숫자(small.sum-n, "N/M명 …" 꼴) + 오른쪽 끝 꺾쇠.
        단추는 제목 줄에 두지 않고 칸 안에 둠(제목 줄 안의 단추는 누를 때 칸이 접히거나 화면 읽기 프로그램이 헷갈릴 수 있음) */
     .head { display: flex; justify-content: space-between; align-items: center; gap: 6px 16px; flex-wrap: wrap; margin-bottom: 18px; }
+    .head-links { display: contents; } /* 링크 4개를 한 번에 숨기려는 감싸개(레이아웃에는 안 끼어듦) */
+    .head-links[hidden] { display: none; }
     .head-main { display: flex; align-items: baseline; gap: 2px 14px; flex-wrap: wrap; }
     .head h1 { margin: 0; }
     .stats { color: var(--muted); }
@@ -311,10 +313,13 @@
     <div class="head-main">
       <h1><span class="admin-only">관리자 페이지</span><span class="tv-only">팀 현황</span></h1>
       <span class="stats" id="stats"></span>
-      <a class="btn admin-only" id="drawLink" href="draw.html">발표용 뽑기 화면(팀·방)</a><!-- 프로젝터로 함께 뽑는 화면(draw.html). 같은 링크가 팀 칸·객실표 칸에도 있음 -->
-      <a class="btn admin-only" id="scoreLink" href="score.html">발표용 점수판</a><!-- 프로젝터에 띄워 두고 팀 점수를 주는 화면(score.html). 같은 링크가 팀 점수 칸 안에도 있음 -->
-      <a class="btn admin-only" id="visitLink" href="visit.html">사전 답사 화면</a><!-- 12/8 현장 답사 체크리스트(visit.html, 비밀번호 없이 열림). 프로젝터 보기에서는 숨김 -->
-      <a class="btn admin-only" id="timerLink" href="timer.html">스톱워치 · 타이머</a><!-- 프로젝터에 띄우는 스톱워치·타이머·브금 화면(timer.html, 비밀번호 없이 열림). 프로젝터 보기에서는 숨김 -->
+      <!-- 이 링크 4개는 비밀번호를 넣어 관리자 화면이 열린 뒤에만 보임(처음엔 hidden, #bar 와 같은 자리에서 바꿈) -->
+      <span class="head-links" id="headLinks" hidden>
+        <a class="btn admin-only" id="drawLink" href="draw.html">발표용 뽑기 화면(팀·방)</a><!-- 프로젝터로 함께 뽑는 화면(draw.html). 같은 링크가 팀 칸·객실표 칸에도 있음 -->
+        <a class="btn admin-only" id="scoreLink" href="score.html">발표용 점수판</a><!-- 프로젝터에 띄워 두고 팀 점수를 주는 화면(score.html). 같은 링크가 팀 점수 칸 안에도 있음 -->
+        <a class="btn admin-only" id="visitLink" href="visit.html">사전 답사 화면</a><!-- 12/8 현장 답사 체크리스트(visit.html, 비밀번호 없이 열림). 프로젝터 보기에서는 숨김 -->
+        <a class="btn admin-only" id="timerLink" href="timer.html">스톱워치 · 타이머</a><!-- 프로젝터에 띄우는 스톱워치·타이머·브금 화면(timer.html, 비밀번호 없이 열림). 프로젝터 보기에서는 숨김 -->
+      </span>
     </div>
     <!-- 마지막 갱신 · 프로젝터 보기 · 이 기기에서 비밀번호 지우기(로그인한 뒤에만 보임) + 그 아래 프로젝터 보기 경고 -->
     <div class="head-side">
@@ -1426,6 +1431,7 @@ Day 3 · 12/19(토) — 함께 만드는 내년
       $('#codeCard').hidden = true;
       $('#boardView').hidden = false;
       $('#bar').hidden = false;
+      $('#headLinks').hidden = false;
       $('#code').value = '';
       const snap = JSON.stringify(data);
       if (!force && snap === drawn) return;
@@ -1443,6 +1449,7 @@ Day 3 · 12/19(토) — 함께 만드는 내년
         store.set(CODE_KEY, null);
         $('#boardView').hidden = true;
         $('#bar').hidden = true;
+        $('#headLinks').hidden = true;
         lastOk = 0;
         closeSheet(true);
         $('#codeCard').hidden = false;
