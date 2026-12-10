@@ -219,7 +219,6 @@ body.draw { margin: 0; overflow: hidden; display: flex; align-items: center; jus
 @keyframes fillin { 0% { opacity: 0; transform: scale(.4); } 40% { opacity: 1; transform: scale(1.06); background: rgb(251 191 36 / .5); } 100% { opacity: 1; transform: none; background: rgb(251 191 36 / 0); } }
 .finale-board.fit .grp, .finale-board.fit .grp * { animation: none !important; } /* 글자 크기를 재는 순간에만 */
 #finaleView .note { flex: none; }
-.note.warn { padding: calc(var(--u) * .5) calc(var(--u) * 1.2); font-size: calc(var(--u) * 1.2); border-color: #f59e0b88; color: var(--ink); } /* 방 규칙 경고: 작은 안내 */
 .finale-title.plain { animation: none; } /* 방 결과판: 뽑는 연출 없이 그냥 보임 */
 
 /* 팀·방 색 (팀 색은 style.css 의 .team-* 를 그대로 씀) */

@@ -693,7 +693,7 @@ car=$(anon "select pick_car('시험1팀', '김가람')")
 eq "login() 결과가 차량 뽑기 뒤에도 같음" "$team/ugeoji/$room/ski/spicy" "$(anon "select (j->>'team') || '/' || (j->>'menu') || '/' || (j->>'room') || '/' || (j->>'activity') || '/' || (j->>'lunch') from login('시험1팀', '김가람') j")"
 eq "team_members()" "김가람" "$(anon "select string_agg(e->>'name', ',') from json_array_elements(team_members('시험1팀', '김가람')) e")"
 eq "board() 명단 전원" "12" "$(anon "select json_array_length(board('$CODE'))")"
-eq "board_state() 열쇠 그대로" "people,schedule" "$(anon "select string_agg(k, ',' order by k) from json_object_keys(board_state('$CODE')) k")"
+eq "board_state() 열쇠 그대로(팀 제외 형식 오류 표시 포함)" "people,schedule,team_exclude_error" "$(anon "select string_agg(k, ',' order by k) from json_object_keys(board_state('$CODE')) k")"
 anon "select admin_set('$CODE', 'schedule', '시험 일정')" >/dev/null
 eq "admin_set()·schedule()" "시험 일정" "$(anon "select schedule('시험1팀', '김가람')")"
 anon "select admin_reset_all('$CODE')" >/dev/null

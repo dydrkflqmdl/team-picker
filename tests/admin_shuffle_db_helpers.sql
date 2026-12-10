@@ -38,11 +38,15 @@ language sql as $$
 $$;
 
 -- 팀 규칙 검사(pick 의 기준): 그룹(전체·임원 여부·부서마다·성별마다)마다 팀 인원이 (그룹 인원 ÷ 4)의 내림~올림 사이인지.
--- 'size:어긋난 칸 수,exec:…,dept:…,gender:…,none:팀 없는 사람 수'
+-- 팀 뽑기에서 빠진 사람(config 'team_exclude')은 팀이 없으면 명단에 없는 것처럼 센다(pick 의 계획과 같음).
+-- 'size:어긋난 칸 수,exec:…,dept:…,gender:…,none:팀 없는 사람 수(빠진 사람 제외)'
 create or replace function t.team_check() returns text
 language sql as $$
-  with u as (
-    select p.team, k.cat, k.gkey from public.people p,
+  with pp as (
+    select * from public.people
+    where team is not null or id <> all (coalesce(public.team_exclude_ids(), '{}'))),
+  u as (
+    select p.team, k.cat, k.gkey from pp p,
       lateral (values ('size', 'all'), ('exec', p.is_exec::text), ('dept', p.dept), ('gender', p.gender)) k(cat, gkey)
     where k.gkey is not null),
   g as (select cat, gkey, count(*)::int as n from u group by 1, 2),
@@ -53,7 +57,7 @@ language sql as $$
     count(*) filter (where cat = 'exec' and (k < n / 4 or k > (n + 3) / 4)),
     count(*) filter (where cat = 'dept' and (k < n / 4 or k > (n + 3) / 4)),
     count(*) filter (where cat = 'gender' and (k < n / 4 or k > (n + 3) / 4)),
-    (select count(*) from public.people where team is null))
+    (select count(*) from pp where team is null))
   from c;
 $$;
 
@@ -86,7 +90,8 @@ begin
     end if;
   end if;
   select coalesce(array_agg(p.id order by p.id), '{}') into ids from public.people p
-  where case p_what when 'team' then p.team is null when 'room' then p.room is null else p.car is null end;
+  where case p_what when 'team' then p.team is null and p.id <> all (coalesce(public.team_exclude_ids(), '{}'))  -- 빠진 사람은 줄에 안 세움(draw.js 와 같음)
+                    when 'room' then p.room is null else p.car is null end;
   for i in reverse coalesce(cardinality(ids), 0)..2 loop
     j := 1 + floor(random() * i)::int;
     tmp := ids[i]; ids[i] := ids[j]; ids[j] := tmp;
@@ -154,15 +159,22 @@ end $$;
 
 -- 팀 통계용: admin_shuffle('team', 'all') 를 runs 번(판마다 커밋) 해서 t.team_check() 결과를 센다
 --   → '인원 완벽(팀 없는 사람 없음) 판 수/인원·임원·성별 완벽 판 수/부서까지 완벽 판 수/전체'
+-- p_ref = true 면 자동 섞기 대신 t.ref_shuffle(비우고 무작위 순서로 한 명씩 pick — 참가자·발표 화면 경로).
+-- 팀 뽑기에서 빠진 사람이 팀을 받은 판은 ',XTEAM' 을 붙여 어느 '완벽'에도 들지 않게 한다.
 create table if not exists t.team_res (chk text);
-create or replace procedure t.team_runs(p_code text, runs int)
+create or replace procedure t.team_runs(p_code text, runs int, p_ref boolean default false)
 language plpgsql as $$
 declare r int;
 begin
   truncate t.team_res;
   for r in 1..runs loop
-    perform public.admin_shuffle(p_code, 'team', 'all');
-    insert into t.team_res values (t.team_check());
+    if p_ref then
+      perform t.ref_shuffle(p_code, 'team', 'all');
+    else
+      perform public.admin_shuffle(p_code, 'team', 'all');
+    end if;
+    insert into t.team_res values (t.team_check() || case when exists (
+      select 1 from public.people where team is not null and id = any (coalesce(public.team_exclude_ids(), '{}'))) then ',XTEAM' else '' end);
     commit;
   end loop;
   truncate public.people_log;

@@ -1,7 +1,7 @@
 // 발표용 뽑기 화면(draw.html). 진행자가 노트북을 프로젝터에 띄워 레크리에이션 팀 뽑기를 함께 보고, 방 배정은 결과만 보여 준다.
 //
 // 방 배정은 뽑는 연출이 없다: 방이 이미 정해져 있으면 바로 결과판, 아니면 단추 한 번에 admin_shuffle('room','fill') 로 전원을 한꺼번에 정한 뒤 결과판.
-//   규칙(남녀·인원·임원·디자인팀·스키)은 DB 가 정하고, 이 화면은 결과와 DB 가 준 경고(warnings)만 보여 준다.
+//   규칙(남녀 따로·인원 고르게·나머지 무작위)은 DB 가 정하고, 이 화면은 결과만 보여 준다.
 // 팀 배정 규칙도 DB 함수가 정한다: 팀은 pick(). 이 화면은 배정을 계산하지 않는다.
 //   두 함수는 '부른 사람 한 명'의 결과만 저장하고(나머지는 계획만 세웠다 버림), 이미 정해진 사람에게는 그 결과를 그대로 돌려준다.
 //   그래서 진행자가 한 사람씩 대신 부르는 것은 참가자들이 자기 휴대폰으로 하나씩 누르는 것과 똑같이 규칙을 지킨다.
@@ -181,14 +181,14 @@ const DRAW_CONFIG = {
     const shuffle = (arr) => { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; };
     const restart = (el, cls) => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }; // 같은 애니메이션을 다시 틀기
     // 방은 성별이 있는 사람만 정할 수 있다(DB 가 건너뜀). 성별이 없어도 진행자가 이미 방을 넣었으면 결과에는 나옴
-    const eligible = (p, kind) => kind === 'team' || !!p.gender || !!p.room;
+    // 팀은 DB 가 team_excluded 로 표시한 사람(준비팀 등)을 뽑지 않는다. 그래도 이미 팀이 있으면(예전 결과·진행자가 직접 넣음) 그 팀에 보임. 방은 제외와 상관없음
+    const eligible = (p, kind) => (kind === 'team' ? !p.team_excluded || !!p.team : !!p.gender || !!p.room);
 
     // ── 상태 ──────────────────────────────────────────────
     const S = {
       view: '',            // 보이는 화면: loading · menu · intro · play · finale (입구는 startApp 전 — window.__draw.view 'login')
       phase: 'loading',    // 진행 단계(window.__draw.phase): loading · menu · intro · ready · spinning · named · reveal · saving · landing · bulk · assigning(방 정하는 중) · error · finale
       kind: null,          // 'team' | 'room'(방은 결과판만)
-      warn: [],            // 방 결과판에 보일 규칙 경고(DB 가 준 한국어 문장 배열)
       unit: UNITS.includes(params.get('unit')) ? params.get('unit') : UNITS.includes(C.unit) ? C.unit : 'all', // 'all' | 'group' | 'person'
       people: [],          // board_state 의 명단(연습 모드는 견본 명단의 복사본)
       shown: new Set(),    // 화면 결과판에 나온 사람 id
@@ -229,7 +229,7 @@ const DRAW_CONFIG = {
 
     // ── DB 호출(실제) ──────────────────────────────────────
     // code: 입구에서 서버가 맞다고 한 관리자 비밀번호(startApp 인자). 연습 모드는 쓰지 않음
-    const calls = { board_state: 0, pick: 0, pick_room: 0, admin_reset: 0, admin_clear: 0, admin_shuffle: 0, room_rule_report: 0 }; // 시험용: 보낸 요청 수
+    const calls = { board_state: 0, pick: 0, pick_room: 0, admin_reset: 0, admin_clear: 0, admin_shuffle: 0 }; // 시험용: 보낸 요청 수
     const live = {
       async state() {
         calls.board_state++;
@@ -250,29 +250,15 @@ const DRAW_CONFIG = {
         if (kind === 'team') { calls.admin_reset++; await rpc('admin_reset', { p_code: code, p_id: null }); }
         else { calls.admin_clear++; await rpc('admin_clear', { p_code: code, p_what: 'room' }); }
       },
-      // 방 없는 사람 전원을 한 번에 정함(이미 정해진 방은 그대로). 돌려주는 값: 규칙 경고 배열
+      // 방 없는 사람 전원을 한 번에 정함(이미 정해진 방은 그대로)
       async assignRooms() {
         calls.admin_shuffle++;
         try {
-          const j = await rpc('admin_shuffle', { p_code: code, p_what: 'room', p_mode: 'fill' }, { retry: 2 }); // 채우기만 하므로 다시 보내도 같음
-          return Array.isArray(j && j.warnings) ? j.warnings : []; // 예전 판 DB 는 warnings 가 없음
+          await rpc('admin_shuffle', { p_code: code, p_what: 'room', p_mode: 'fill' }, { retry: 2 }); // 채우기만 하므로 다시 보내도 같음
         } catch (e) {
           if (e.code !== 'PGRST202') throw e;
-          // DB 가 예전 판이라 admin_shuffle 이 없음: 방 없는 사람을 무작위 순서로 한 명씩 pick_room (참가자 화면과 같은 DB 규칙). 경고는 알 수 없음
+          // DB 가 예전 판이라 admin_shuffle 이 없음: 방 없는 사람을 무작위 순서로 한 명씩 pick_room (참가자 화면과 같은 DB 규칙)
           for (const p of shuffle(S.people.filter((x) => x.gender && !x.room))) await live.pick('room', p);
-          return [];
-        }
-      },
-      // 지금 방 결과가 규칙을 어디까지 지켰는지(경고 문장 배열). room_rule_report 가 없는 예전 DB(PGRST202)는 안내 없이 지나가고,
-      // 그 밖의 읽기 실패(통신·서버 오류)는 '규칙 확인을 못 했다'는 안내 한 줄을 돌려줌(조용히 '경고 없음'으로 보이지 않게)
-      async warnings() {
-        calls.room_rule_report++;
-        try {
-          const j = await rpc('room_rule_report', { p_code: code });
-          return Array.isArray(j && j.warnings) ? j.warnings : [];
-        } catch (e) {
-          if (isAuthErr(e)) throw e;
-          return e && e.code === 'PGRST202' ? [] : ['규칙을 지켰는지 확인하지 못했어요(방 결과는 그대로예요). 처음 화면으로 갔다가 방 배정을 다시 열면 다시 확인해요.'];
         }
       },
     };
@@ -280,19 +266,17 @@ const DRAW_CONFIG = {
     // ── 연습 모드 ─────────────────────────────────────────
     // 입구를 통과한 뒤에는 DB 를 전혀 부르지 않는다(읽기도 쓰기도. 입구 확인 때 받은 실제 명단도 버림). 누가 봐도 견본인 명단을 이 화면 메모리에만 두고, 새로고침하면 처음으로 돌아간다.
     // ⚠️ 아래 배정은 리허설용 흉내일 뿐 실제 규칙이 아니다. 팀은 '지금 인원이 가장 적은 팀 중 아무 데나',
-    //    방은 같은 모양(남녀 따로·인원 고르게·남자 임원 1호실·여자 디자인팀 여자 1호실·남자 나머지는 스키/스키 아님 묶음)으로 한 번에 채운다(정확한 최적화는 아님).
+    //    방은 같은 모양(남녀 따로·인원 고르게·나머지 무작위)으로 한 번에 채운다.
     //    (실제 규칙은 DB 함수 pick·admin_shuffle 에만 있다. 이 화면은 실제로는 규칙을 계산하지 않는다).
     function makePracticePeople() {
       const men = ['토끼', '판다', '여우', '수달', '고래', '사자', '하마', '펭귄', '기린', '오리', '두더지', '너구리', '코알라', '미어캣', '알파카', '부엉이', '햄스터', '거북이', '다람쥐', '고슴도치'];
       const women = ['사과', '포도', '자두', '레몬', '키위', '망고', '딸기', '앵두', '복숭아'];
       const depts = ['연습부 가', '연습부 나', '연습부 다', '연습부 라', '연습부 마', '연습부 바'];
       let id = 0;
-      const mk = (name, gender, i, o = {}) => ({ id: ++id, dept: depts[i % depts.length], name: `견본 ${name}`, title: '견본', gender, is_exec: false, activity: null, team: null, room: null, ...o });
-      // 남 20 = 임원 4(견본 직급)·스키 10·휴식 6, 여 9 = 디자인팀(견본 부서) 4·나머지 5
-      return [...men.map((n, i) => mk(n, '남', i, i < 4 ? { title: '견본 임원', is_exec: true } : { activity: i < 14 ? 'ski' : 'rest' })),
-        ...women.map((n, i) => mk(n, '여', i + 2, i < 4 ? { dept: '연습 디자인부' } : {})), mk('감자', null, 3)]; // 감자: 성별 없음(방을 못 정함)
+      const mk = (name, gender, i, o = {}) => ({ id: ++id, dept: depts[i % depts.length], name: `견본 ${name}`, title: '견본', gender, is_exec: false, activity: null, team: null, room: null, team_excluded: false, ...o });
+      return [...men.map((n, i) => mk(n, '남', i, i >= 17 ? { team_excluded: true } : {})), // 뒤의 견본 3명은 팀 뽑기 제외(실제 준비팀처럼). 방은 그대로 받음
+        ...women.map((n, i) => mk(n, '여', i + 2)), mk('감자', null, 3)]; // 감자: 성별 없음(방을 못 정함)
     }
-    const PRACTICE_DESIGN = '연습 디자인부';
     const practice = {
       people: makePracticePeople(),
       async state() { await sleep(120); return practice.people.map((p) => ({ ...p })); },
@@ -301,6 +285,7 @@ const DRAW_CONFIG = {
         const me = practice.people.find((x) => x.id === p.id);
         if (!me) throw new Error('명단에 없는 부서·이름이에요.');
         if (me[kind]) return me[kind];
+        if (kind === 'team' && me.team_excluded) throw new Error('팀 뽑기에서 빠진 사람이에요.');
         const count = (k) => practice.people.filter((x) => x[kind] === k).length;
         const min = Math.min(...TEAM_KEYS.map(count));
         const best = TEAM_KEYS.filter((k) => count(k) === min);
@@ -308,27 +293,22 @@ const DRAW_CONFIG = {
         return me[kind];
       },
       async clear(kind) { await sleep(150); for (const p of practice.people) p[kind] = null; },
-      // 방: 성별마다 먼저 모을 사람(남 임원·여 디자인팀)을 줄 앞에, 그다음 스키 → 스키 아님 순으로 세워 방 크기대로 잘라 넣음(섞인 방은 경계에서 많아야 1개).
-      // 방 크기는 고르게(남는 사람은 앞 방부터 1명씩), 1호실 말고 방 번호는 무작위
+      // 방: 성별마다 방 크기를 고르게(남는 사람은 앞 방부터 1명씩) 잡고, 방 없는 사람을 무작위로 채움
       async assignRooms() {
         await sleep(300);
         for (const g of ['남', '여']) {
           const keys = ROOM_KEYS.filter((k) => roomGender(k) === g);
           const all = practice.people.filter((p) => p.gender === g);
-          const todo = shuffle(all.filter((p) => !p.room));
-          const first = (p) => (g === '남' ? p.is_exec : p.dept === PRACTICE_DESIGN);
-          const line = [...todo.filter(first), ...todo.filter((p) => !first(p) && p.activity === 'ski'), ...todo.filter((p) => !first(p) && p.activity !== 'ski')];
+          const line = shuffle(all.filter((p) => !p.room));
           let at = 0;
-          [keys[0], ...shuffle(keys.slice(1))].forEach((k, i) => {
+          shuffle(keys).forEach((k, i) => {
             const size = Math.floor(all.length / keys.length) + (i < all.length % keys.length ? 1 : 0);
             const room = line.slice(at, at + Math.max(0, size - all.filter((p) => p.room === k).length));
             room.forEach((p) => { p.room = k; });
             at += room.length;
           });
         }
-        return [];
       },
-      async warnings() { return []; },
     };
     const api = PRACTICE ? practice : live;
     const isAuthErr = (e) => !PRACTICE && /비밀번호/.test(String(e && e.message));
@@ -1106,12 +1086,8 @@ const DRAW_CONFIG = {
       }
       renderIntro();
     }
-    // 방 결과판. warn: 방금 정하면서 받은 경고(없으면 room_rule_report 로 읽음)
-    async function roomResult(warn) {
-      if (!warn) {
-        try { warn = await api.warnings(); } catch (e) { return lockNow('auth'); } // warnings() 는 비밀번호 거절만 던짐
-      }
-      S.warn = warn;
+    // 방 결과판
+    function roomResult() {
       return finale({ fresh: S.people, quiet: true });
     }
     // 방 정하기: 방 없는 사람 전원을 DB 가 한 번에 정함(이미 정해진 방은 그대로) → 바로 결과판. 연출 없음
@@ -1121,9 +1097,8 @@ const DRAW_CONFIG = {
       setPhase('assigning');
       $('#loadingMsg').textContent = '방을 정하고 있어요…';
       show('loading');
-      let warn;
       try {
-        warn = await api.assignRooms();
+        await api.assignRooms();
         await loadPeople();
       } catch (e) {
         unlock();
@@ -1133,7 +1108,7 @@ const DRAW_CONFIG = {
         return renderIntro();
       }
       unlock();
-      return roomResult(warn);
+      return roomResult();
     }
     function renderIntro() {
       const k = S.kind;
@@ -1147,9 +1122,10 @@ const DRAW_CONFIG = {
       $('#introSummary').innerHTML = !el.length ? (room ? '방을 정할 사람이 없어요. 관리자 페이지에서 명단을 확인해 주세요.' : '뽑을 사람이 없어요. 관리자 페이지에서 명단을 확인해 주세요.')
         : done.length ? `${whole} 가운데 이미 <b>${done.length}명</b>${room ? '의 방이 정해져 있어요' : '이 뽑았어요'}.${left.length ? ` 남은 사람은 <b>${left.length}명</b>이에요.` : room ? '' : ' 모두 뽑았어요.'}`
           : `${whole} · ${room ? '아직 아무도 방이 없어요.' : '아직 아무도 안 뽑았어요.'}`;
+      const outTeam = k === 'team' ? S.people.filter((p) => !eligible(p, k)) : []; // 팀 뽑기에서 빠진 사람(이름은 안 보임)
       const ng = $('#introNoGender');
-      ng.hidden = !noGender.length;
-      ng.innerHTML = noGender.length
+      ng.hidden = !noGender.length && !outTeam.length;
+      ng.innerHTML = outTeam.length ? `팀 뽑기에서 빠진 사람 <b>${outTeam.length}명</b>(준비팀 등)은 팀 없이 방·차량만 해요.` : noGender.length
         ? `성별이 없어 ${k === 'room' ? '방을 정할' : '뽑을'} 수 없는 <b>${noGender.length}명</b>은 이번에 건너뛰어요: ${noGender.map((p) => esc(who(p))).join(', ')}<br>관리자 페이지 명단에서 성별을 넣으면 같이 뽑을 수 있고, 객실표에서 방을 직접 넣어도 돼요.`
         : '';
       const acts = [];
@@ -1319,9 +1295,6 @@ const DRAW_CONFIG = {
       if (stale) notes.push('최신 결과를 받지 못해 이 화면에서 본 결과로 보여 줘요.');
       $('#finaleNote').hidden = !notes.length;
       $('#finaleNote').innerHTML = notes.join('<br>');
-      const warn = room ? S.warn : []; // DB 가 알려 준 방 규칙 경고(진행자가 규칙을 다 못 지킨 것을 알 수 있게). 문장에 사람 이름은 없음
-      $('#finaleWarn').hidden = !warn.length;
-      $('#finaleWarn').innerHTML = warn.length ? `<b>진행자 확인</b> ${warn.map(esc).join(' ')}` : ''; // 결과판 자리를 덜 차지하게 한 덩어리로
       const acts = [];
       if (left.length) acts.push(`<button class="btn primary" type="button" data-act="continue" data-testid="draw-continue">${room ? `남은 ${left.length}명 방 정하기` : `남은 ${left.length}명 이어서 뽑기`}</button>`);
       if (room) acts.push(`<button class="btn danger" type="button" data-act="redo" data-testid="draw-redo">모두 비우고 다시 정하기</button>`);
@@ -1595,7 +1568,6 @@ const DRAW_CONFIG = {
           error: S.error || null,
           sound: sound.on,
           reduced: reduced(),
-          warnings: Object.freeze(k === 'room' ? [...S.warn] : []), // 방 결과판에 보이는 규칙 경고
           calls: Object.freeze({ ...calls }),
         });
       }
