@@ -3,7 +3,7 @@
 워크숍 사이트(정적 HTML + Supabase). 자세한 시험 안내는 `tests/README.md`.
 
 ## 시험
-- 작업 중에는 고친 부분의 묶음만 돌린다: `cd tests && node run.mjs <묶음> [시나리오 번호...]`(smoke·draw·score·reset·admin·shuffle·visit) 또는 DB 셸 시험 하나(`bash tests/…_test.sh`).
+- 작업 중에는 고친 부분의 묶음만 돌린다: `cd tests && node run.mjs <묶음> [시나리오 번호...]`(smoke·draw·score·reset·admin·shuffle·visit·timer) 또는 DB 셸 시험 하나(`bash tests/…_test.sh`).
 - 전체는 PR 직전에 한 번: `cd tests && node run.mjs all --full`(묶음을 동시에, 로그는 `tests/.out/all/`).
 - 시험은 로컬 postgres·대리 서버에서만 돈다. 브라우저 context 에는 늘 `guardNetwork` 를 건다.
 - 사이트 파일(`*.js`·`*.css`)을 고치면 그 파일을 부르는 모든 HTML 의 `?v=N` 을 하나 올린다.
