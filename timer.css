@@ -1,5 +1,5 @@
 /* 스톱워치·타이머 화면(timer.html) 전용 모양. visit.css·점수판과 같은 어두운 남색 바탕·보라 강조·같은 단추 모양(변수는 body.timerpage 범위에서만).
-   1920x1080 프로젝터용: 가로 1100px 이상이면 두 칸 나란히, 좁으면 위아래. 숫자는 clamp()/vw 로 크게.
+   1920x1080 프로젝터용: 탭 두 개(스톱워치·타이머) 중 한 패널만 크게. 브금 독(단추+안내 한 줄)은 머리 줄 오른쪽(제목과 링크 사이)에 두고 좁은 화면에서는 머리 아래 줄로. 숫자는 cqw/vh 로 크게.
    timer.css 를 고치면 timer.html 의 timer.css?v= 숫자를 올린다 */
 body.timerpage {
   --bg: #0b0f26; --card: #1c2148; --text: #f8fafc; --muted: #aab4d4; --line: rgb(255 255 255 / .16);
@@ -14,7 +14,7 @@ body.timerpage {
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--line);
        background: var(--panel); color: var(--text); font-size: 16px; font-weight: 600; line-height: 1.3; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .btn:hover { background: rgb(255 255 255 / .13); }
-.btn:focus-visible, .timerpage a:focus-visible, .timerpage input:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.btn:focus-visible, .tab:focus-visible, .timerpage a:focus-visible, .timerpage input:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 .btn.primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
 .btn.primary:hover { filter: brightness(1.08); background: var(--accent); }
 .btn.ghost { background: none; border-color: transparent; color: var(--muted); font-weight: 500; padding: 8px 12px; }
@@ -46,10 +46,17 @@ body.timerpage {
 .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; max-width: 1840px; margin: 0 auto; padding: 8px 16px; }
 .top h1 { margin: 0; font-size: 22px; font-weight: 800; }
 .top-r { display: flex; align-items: center; gap: 4px 10px; }
-.body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 1840px; margin: 0 auto; padding: 8px 16px calc(24px + env(safe-area-inset-bottom, 0px)); }
-.card { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); }
-.card h2 { margin: 0; font-size: 20px; color: var(--muted); }
+.tabs { display: flex; gap: 8px; max-width: 1840px; margin: 0 auto; padding: 0 16px; }
+.timerpage .tab { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 6px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--muted);
+       font-size: 18px; font-weight: 700; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.tab:hover { color: var(--text); background: rgb(255 255 255 / .13); }
+.tab[aria-selected="true"] { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+.tab-badge { display: inline-block; margin-left: 10px; padding: 1px 10px; border-radius: 999px; background: var(--danger); color: #2a0509; font-size: .75em; font-weight: 800; white-space: nowrap; }
+.body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 1840px; margin: 0 auto; padding: 12px 16px calc(24px + env(safe-area-inset-bottom, 0px)); }
+.card { container-type: inline-size; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); }
 .big { --fs: clamp(48px, 15vw, 128px); margin: 0; max-width: 100%; font-size: var(--fs); font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.big { --fs: clamp(48px, 21cqw, 380px); } /* 패널 가로의 대부분(cqw 를 모르는 브라우저는 위 줄 값) */
+#tmDisplay { --fs: clamp(56px, 29cqw, 520px); }
 .big.long { font-size: calc(var(--fs) * .8); } /* 스톱워치 100분 이상(글자 9개) */
 .row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
 .row .btn { min-width: 88px; }
@@ -69,21 +76,27 @@ body.timerpage {
 @keyframes tmblink { 50% { opacity: .25; } }
 @media (prefers-reduced-motion: reduce) { .big[data-state="done"] { animation: none; } }
 
-/* 브금 칸: 유튜브 재생기를 숨기지 않고 200x200 이상으로 둠. 안내 문구는 재생기 옆(칸 높이는 재생기가 정함) */
-.bgm { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px 24px; }
-.bgm-ctl { flex: 1 1 240px; max-width: 420px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.bgm .msg { margin: 0; font-size: 14px; line-height: 1.4; color: var(--gold); text-align: center; }
-.bgm .msg:empty { display: none; }
-.bgm-box { width: 240px; height: 200px; overflow: hidden; border-radius: 10px; background: #000; }
-.bgm-box iframe { width: 240px; height: 200px; border: 0; display: block; }
+/* 브금 독: 재생기 없이 단추+안내 한 줄. 머리 줄 안(패널 밖)에 한 번만 있어 탭을 바꿔도 같은 자리이고 패널·숫자와 겹치지 않음 */
+.bgm-dock { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 4px 12px; }
+.bgm-dock .msg { margin: 0; font-size: 13px; line-height: 1.3; color: var(--gold); text-align: right; }
+.bgm-dock .btn { flex: none; white-space: nowrap; }
+.bgm-dock .msg:empty { display: none; }
+@media (max-width: 1099.98px) { .bgm-dock { order: 3; flex: 1 1 100%; justify-content: flex-start; } .bgm-dock .msg { order: 2; text-align: left; } }
 
-/* 넓은 화면(프로젝터·노트북): 머리 + 두 칸 + 브금 칸이 페이지 스크롤 없이 한 화면. 숫자는 가로(vw)·세로(vh) 중 작은 쪽에 맞춰 줄임 */
+/* 넓은 화면(프로젝터·노트북): 한 번에 한 패널이 화면을 채움. 숫자는 가로(cqw)·세로(vh) 중 작은 쪽에 맞춤 */
 @media (min-width: 1100px) {
   body.timerpage[data-phase="app"] .stage { display: flex; flex-direction: column; }
-  .top, .body { width: 100%; box-sizing: border-box; }
-  .body { flex: 1 1 auto; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(auto, 1fr) auto; padding-bottom: 12px; }
-  .big { --fs: clamp(64px, min(9vw, 20vh), 190px); }
-  .card { gap: 8px; }
-  .laps { flex: 1 1 0; min-height: 0; max-height: none; } /* 칸 높이는 다른 내용이 정하고 랩 목록은 남는 자리에서 안 스크롤 */
-  .bgm { grid-column: 1 / -1; padding: 8px 16px; }
+  .top, .tabs, .body { width: 100%; box-sizing: border-box; }
+  .timerpage .tab { min-height: 64px; font-size: 24px; }
+  .body { flex: 1 1 auto; grid-template-rows: minmax(auto, 1fr); padding: 12px 16px 16px; }
+  #swDisplay { --fs: clamp(64px, min(22cqw, calc((100vh - 400px) / 1.05)), 380px); }
+  #tmDisplay { --fs: clamp(64px, min(29cqw, calc((100vh - 470px) / 1.05)), 520px); }
+  .card { gap: 16px; }
+  .card .btn { min-height: 72px; min-width: 160px; padding: 10px 28px; font-size: 28px; }
+  .card .row.presets .btn { min-width: 0; padding: 10px 24px; }
+  .tm-in label { gap: 10px; font-size: 28px; }
+  .tm-in input { width: 112px; min-height: 72px; font-size: 32px; }
+  .laps { flex: 1 1 0; min-height: 0; max-height: none; font-size: 24px; } /* 칸 높이는 다른 내용이 정하고 랩 목록은 남는 자리에서 안 스크롤 */
 }
+
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
