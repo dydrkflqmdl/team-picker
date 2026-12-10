@@ -5,8 +5,9 @@
 //   모든 context 에 addInitScript 로 HTMLMediaElement.prototype.play/pause/load 를 가짜로 바꾼다(원본 호출 없음). 호출은 window.__audioCalls({fn, src, t})에 쌓고,
 //   window.__audioMode('ok'|'notallowed'|'error'|'pending')가 play() 의 결과를 정하며, window.__audioPend(resolve·reject)·__audioPlaying()·__audioFail() 로 이벤트를 흉내 낸다.
 //   mp3·유튜브 요청은 context 의 request 이벤트로 세어(ctx.net) 켜기 전·가짜 재생 중에는 0건인지 본다.
+// 예외: 시나리오 17 만 가짜 audio 없이 실제 <audio> 를 두고 mp3 요청을 route 로 404 응답한다(서버에 파일이 있든 없든 같음, 소리가 날 데이터가 없음).
 // 시나리오: 1 입구·권한 / 2 스톱워치 / 3 타이머 / 4 브금 켜기·끄기 / 5 화면 크기(탭마다) / 6 두 탭(브라우저 탭) 안 간섭 / 7 브금 실패 / 8 잠그기 / 9 100분 이상
-//   10 탭 구조·접근성 / 11 탭을 바꿔도 시간이 감 / 12 오디오가 탭을 바꿔도 이어짐 / 13 다른 탭에서 타이머 종료 / 14 탭 기억 / 15 프로젝터 크기·상태 / 16 유튜브 흔적 없음
+//   10 탭 구조·접근성 / 11 탭을 바꿔도 시간이 감 / 12 오디오가 탭을 바꿔도 이어짐 / 13 다른 탭에서 타이머 종료 / 14 탭 기억 / 15 프로젝터 크기·상태 / 16 유튜브 흔적 없음 / 17 음원 파일이 실제로 없을 때(404)
 import { ADMIN_CODE, connect } from './db.mjs';
 import { startServer } from './server.mjs';
 import { guardedContext, openTestBrowser, passCounter, rememberAdmin, sleep, tid } from './helpers.mjs';
@@ -71,7 +72,7 @@ export async function timerTests(only = []) {
   async function newCtx(opts = {}) {
     // board: true 면 관리자 페이지에 비밀번호를 저장해 둔 기기처럼(timer.html 은 이것을 읽지 않아야 함)
     // ctx.net: 이 context 가 보낸 mp3 요청·유튜브 쪽 요청(guard 가 막기 전에 request 이벤트로 셈)
-    const { board = false, init = null, ...rest } = opts;
+    const { board = false, init = null, realAudio = false, ...rest } = opts; // realAudio: 가짜 audio 를 안 깔고 실제 HTMLMediaElement(시나리오 17 만; 파일 요청은 route 로 404)
     const { ctx, guard } = await guardedContext(env.browser, server.url, rest);
     guards.push(guard);
     ctx.net = { mp3: [], yt: [] };
@@ -82,7 +83,7 @@ export async function timerTests(only = []) {
       if (YT_HOST.test(u.hostname) || /youtube|googlevideo|ytimg/i.test(u.hostname)) ctx.net.yt.push(u.href);
     });
     await ctx.addInitScript(FAKE_AC);
-    await ctx.addInitScript(FAKE_AUDIO);
+    if (!realAudio) await ctx.addInitScript(FAKE_AUDIO);
     if (init) await ctx.addInitScript(init);
     if (board) await rememberAdmin(ctx);
     ctxs.push(ctx);
@@ -1033,6 +1034,41 @@ export async function timerTests(only = []) {
     eq([ctx.net.yt, guards[guards.length - 1].blocked], [[], []], '[유튜브 없음] youtube·googlevideo·ytimg 요청 0건(guard 가 막은 외부 요청도 0건)');
   };
 
+  // ── 17. 음원 파일이 실제로 없을 때(404) ──
+  scenarios[17] = async () => {
+    const ctx = await newCtx({ realAudio: true });
+    await ctx.route('**/audio/stopwatch-bgm.mp3', (r) => r.fulfill({ status: 404, contentType: 'text/plain', body: 'not found' })); // 외부로 안 나감
+    const page = await openTimer(ctx);
+    eq(ctx.net.mp3.length, 0, '[음원 없음] 켜기 전에는 mp3 요청 0건');
+    const btn = tid(page, 'timer-bgm-toggle');
+    await btn.click();
+    await until(async () => /브금 파일을 불러오지 못했어요/.test(await txt(page, 'timer-bgm-msg')), '파일 없음 안내');
+    eq([await btn.getAttribute('aria-pressed'), (await btn.innerText()).includes('🔇')], ['false', true], '[음원 없음] 안내가 뜨고 단추는 꺼짐(🔇·aria-pressed=false) 그대로');
+    ok((await page.evaluate(() => window.__timer.bgm())).error === true, '[음원 없음] __timer.bgm().error 가 true');
+    const n1 = ctx.net.mp3.length;
+    ok(n1 >= 1, `[음원 없음] 켜기에서 mp3 요청이 나감(${n1}건, 404)`);
+    // 스톱워치·타이머는 정상
+    await tid(page, 'timer-sw-toggle').click();
+    await page.waitForTimeout(300);
+    await tid(page, 'timer-sw-toggle').click();
+    const sw = await swNow(page);
+    ok(!sw.running && sw.elapsedMs > 100, `[음원 없음] 스톱워치가 시작·멈춤 됨(${Math.round(sw.elapsedMs)}ms)`);
+    await showTab(page, 'tm');
+    await setTm(page, 0, 5);
+    await tid(page, 'timer-tm-toggle').click();
+    await page.waitForTimeout(1200);
+    const tm = await tmNow(page);
+    ok(tm.running && tm.remainingMs < 5000, `[음원 없음] 타이머가 시작돼 줄어듦(${(await txt(page, 'timer-tm-display')).trim()})`);
+    await tid(page, 'timer-tm-reset').click();
+    // 다시 누르면 재시도
+    await btn.click();
+    await until(() => ctx.net.mp3.length > n1, '재시도 요청');
+    await until(async () => /불러오지 못했어요/.test(await txt(page, 'timer-bgm-msg')), '재시도 뒤에도 안내');
+    eq([await btn.getAttribute('aria-pressed'), (await page.evaluate(() => window.__timer.bgm())).error], ['false', true], '[음원 없음] 다시 눌러 재시도 요청이 나가고(요청 증가) 끝내 없으면 꺼짐·안내 유지');
+    await showTab(page, 'sw');
+    eq(await page.evaluate(() => window.__timer.tab()), 'sw', '[음원 없음] 탭 전환이 정상');
+  };
+
   const nums = Object.keys(scenarios).map(Number);
   const picked = only.length ? only.map(Number).filter((n) => nums.includes(n)) : nums;
   const failed = [];
@@ -1047,7 +1083,7 @@ export async function timerTests(only = []) {
     const blocked = guards.flatMap((g) => g.blocked);
     const proxied = guards.reduce((s, g) => s + g.proxied.length, 0);
     try { eq(blocked, [], `허용되지 않은 외부 요청 0건(가드 ${guards.length}개, 로컬 대리 서버로 돌린 supabase 요청 ${proxied}건, 운영 주소로는 연결 안 함)`); } catch (e) { failed.push('가드'); console.log('  실패: ' + e.message); }
-    try { eq(nets.flatMap((y) => y.yt), [], `유튜브 쪽 요청 0건(mp3 요청 ${nets.reduce((s, y) => s + y.mp3.length, 0)}건: 가짜 audio 라 실제로 받지 않음)`); } catch (e) { failed.push('유튜브'); console.log('  실패: ' + e.message); }
+    try { eq(nets.flatMap((y) => y.yt), [], `유튜브 쪽 요청 0건(mp3 요청 ${nets.reduce((s, y) => s + y.mp3.length, 0)}건: 가짜 audio 라 받지 않고, 시나리오 17 은 404 로 막음)`); } catch (e) { failed.push('유튜브'); console.log('  실패: ' + e.message); }
     try { eq(errors, [], '페이지 오류 없음'); } catch (e) { failed.push('페이지 오류'); console.log('  실패: ' + e.message); }
     try { eq(consoles.filter((t) => t.includes(ADMIN_CODE)), [], '콘솔에 관리자 비밀번호가 안 나옴'); } catch (e) { failed.push('콘솔'); console.log('  실패: ' + e.message); }
     return { ok: failed.length === 0, pass: counter.pass, failed };
