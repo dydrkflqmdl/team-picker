@@ -1,8 +1,8 @@
-// 관리자 페이지(board.html) 초기화 칸 시험: 전체 초기화 · 항목별 초기화 일곱 개(팀·방·아침 메뉴·점심·자유시간·탑승 차량 + 팀 점수) · 확인 한 번(백업 단계 없음) · 마감 문구 · 참가자 화면 · 중간 실패 뒤 이어서.
+// 관리자 페이지(board.html) 초기화 칸 시험: 전체 초기화 · 항목별 초기화 여덟 개(팀·방·아침 메뉴·점심·자유시간·탑승 차량·쏠라티 운전 + 팀 점수) · 확인 한 번(백업 단계 없음) · 마감 문구 · 참가자 화면 · 중간 실패 뒤 이어서.
 // 사용: node run.mjs reset   (DB 올리기 → 시험 → DB 끄기). 운영 DB 에는 닿지 않음(helpers.mjs 의 guardNetwork).
 // 견본 이름은 seed.mjs 의 지어낸 이름('견본○'), 관리자 비밀번호는 시험용 값.
 import { connect } from './db.mjs';
-import { configRows as settings, diff, fillWithCars, filled, peopleRows as rows, roster } from './seed.mjs';
+import { configRows as settings, diff, fillWithCars, filled, peopleRows as rows, roster, setCarRule, setDriveOpen } from './seed.mjs';
 import { startServer } from './server.mjs';
 import { dialogs, guardedContext, openTestBrowser, participantLogin, passCounter, rememberAdmin } from './helpers.mjs';
 
@@ -69,7 +69,7 @@ export async function resetTests() {
     {
       const { page } = await openBoard();
       const names = await page.locator('#resetCard .reset-items button').allInnerTexts();
-      eq(names, ['팀 초기화', '방 초기화', '아침 메뉴 초기화', '점심 초기화', '자유시간 초기화', '탑승 차량 초기화', '점수 초기화'], '항목별 초기화 일곱 개가 초기화 칸 한곳에 "○○ 초기화" 이름으로 있음(맨 끝이 점수 초기화)');
+      eq(names, ['팀 초기화', '방 초기화', '아침 메뉴 초기화', '점심 초기화', '자유시간 초기화', '탑승 차량 초기화', '쏠라티 운전 초기화', '점수 초기화'], '항목별 초기화 여덟 개(탑승 차량 옆에 쏠라티 운전)가 초기화 칸 한곳에 "○○ 초기화" 이름으로 있음(맨 끝이 점수 초기화)');
       eq((await page.locator('#resetEvery').innerText()).trim(), '전체 초기화', '전체 초기화 단추');
       eq(await page.locator('#resetAll, #roomClear, #actClear, #carClear').count(), 0, '예전 단추(전체 다시 뽑기·객실 모두 비우기·고른 것 모두 지우기·차량 모두 비우기)는 없음');
       eq(await page.locator('#removeAll').count(), 1, '명단 전체 삭제 단추는 그대로 있음');
@@ -323,6 +323,81 @@ export async function resetTests() {
         eq(await scoresOf(db), SCORES, '[예전 DB] 점수는 건드리지 않음(비울 함수가 없음)');
         await page.close();
       } finally { server.missing.delete('score_state'); }
+    }
+
+    // ── 7. 쏠라티 운전 초기화(차량 id 는 임의 car2): 저장된 갈 때·올 때 운전자만 지우고 후보·고정 설정과 사람들의 차량은 그대로 · 탑승 차량·전체 초기화 문구에 포함 · 예전 DB ──
+    {
+      const POOL = { people: [1, 3, 7], car: 'car2' }, FIXED = { 5: 'car2' }, SAVED = { pool: [1, 3], go: 1, back: 3 };
+      const drive = async () => (await db.query("select value from public.config where key = 'car_drive'")).rows[0]?.value ?? null;
+      const calls = (c0) => fnCalls(c0).map((c) => c.fn + (c.args.p_what ? `(${c.args.p_what})` : ''));
+      const prep = async () => { // 룰렛이 열린 때(2020년)로 하고, 후보 1·3 이 car2 에 탄 채 갈 때 1·올 때 3 이 저장된 상태
+        await fill(db);
+        await setDriveOpen(db, '2020-01-01 00:00:00+09');
+        await setCarRule(db, 'car_drive_pool', POOL); await setCarRule(db, 'car_fixed', FIXED); await setCarRule(db, 'car_drive', SAVED);
+      };
+      const roul = (page) => page.locator('#carView .car-roul').innerText().then((t) => t.replace(/\s+/g, ' ').trim());
+      const waitRoul = (page, text) => page.waitForFunction((t) => { const e = document.querySelector('#carView .car-roul'); return !!e && e.textContent.replace(/\s+/g, ' ').includes(t); }, text, { timeout: 12000 });
+      try {
+        // (가) 쏠라티 운전 초기화: 취소 → 그대로, 확인 → 결과만 지움
+        await prep();
+        {
+          const snap = await rows(db), conf = await settings(db);
+          eq(conf.car_drive_pool, JSON.stringify(POOL), '준비: 후보 설정이 DB 에 있음');
+          const { page, d } = await openBoard(BEFORE);
+          await page.locator('#carCard > summary').click();
+          await waitRoul(page, '갈 때 견본가(시험영업부) · 올 때 견본다(시험생산부)');
+          const c0 = server.calls.length;
+          let seen = await press(page, d, '#resetDrive', false);
+          eq(seen.map((x) => x.type), ['confirm'], '[쏠라티 운전·취소] 확인 상자는 confirm 한 번');
+          const m = seen[0].msg;
+          ok(m.startsWith('쏠라티 운전 초기화: 쏠라티 운전 결과 2건의 기록을 지울까요?'), `[쏠라티 운전] 확인 문구 첫 줄에 저장된 운전자 수(갈 때·올 때 2건): ${m.split('\n')[0]}`);
+          ok(m.includes('저장된 갈 때·올 때 운전자만 지우고 차량 고정·운전 후보 설정은 그대로라 룰렛을 다시 돌릴 수 있어요.') && m.includes('다른 항목과 명단·일정표·차량 목록(운전자 지정 포함)은 그대로 남아요.') && !m.includes('직접 넣어야') && !m.includes('마감'), '[쏠라티 운전] 확인 문구: 결과만 지우고 후보 설정은 그대로(마감 문장 없음)');
+          eq([await drive(), fnCalls(c0).length], [JSON.stringify(SAVED), 0], '[쏠라티 운전·취소] DB 그대로·쓰기 요청 없음');
+          const c1 = server.calls.length;
+          seen = await press(page, d, '#resetDrive', true);
+          eq(seen.length, 1, '[쏠라티 운전·확인] 확인 상자 한 번만');
+          eq(calls(c1), ['admin_clear(car_drive)'], '[쏠라티 운전·확인] 부른 함수는 admin_clear(car_drive) 한 번뿐');
+          eq([await drive(), diff(snap, await rows(db)), await settings(db)], [null, [], conf], '[쏠라티 운전·확인] 저장된 결과만 지워짐 · 사람들(차량 포함)·차량 목록·후보·고정 설정은 그대로');
+          ok((await page.locator('#resetMsg').innerText()).startsWith('쏠라티 운전 초기화를 마쳤어요(쏠라티 운전 비움)'), '[쏠라티 운전·확인] 끝 문구');
+          await waitRoul(page, '갈 때 아직 안 정했어요 · 올 때 아직 안 정했어요');
+          ok(await page.locator('#carView .car-roul').innerText().then((t) => t.includes('견본가(시험영업부)') && t.includes('견본다(시험생산부)')), '[쏠라티 운전·확인] 탑승 차량 칸에 후보는 그대로, 갈 때·올 때는 "아직 안 정했어요"로 바뀜');
+          seen = await press(page, d, '#resetDrive', true);
+          ok(seen[0].msg.startsWith('쏠라티 운전 초기화: 쏠라티 운전 결과 0건의') && /쏠라티 운전 초기화를 마쳤어요/.test(await page.locator('#resetMsg').innerText()), '[쏠라티 운전·이미 비움] 0건이어도 오류 없이 끝');
+          await page.close();
+        }
+        // (나) 탑승 차량 초기화·전체 초기화: 문구에 쏠라티 운전 포함, DB 가 결과만 지우고 설정은 남김
+        for (const [btn, title, expect] of [['#resetCar', '탑승 차량 초기화', ['admin_clear_cars']], ['#resetEvery', '전체 초기화', ['admin_reset_all', 'admin_clear(room)', 'admin_clear(lunch)', 'admin_clear(activity)', 'admin_clear_cars', 'admin_clear(score)']]]) {
+          await prep();
+          const conf = await settings(db);
+          const { page, d } = await openBoard(BEFORE);
+          let seen = await press(page, d, btn, false);
+          ok(seen[0].msg.includes('저장된 쏠라티 운전(갈 때·올 때 운전자) 결과도 함께 지워지고, 차량 고정·운전 후보 설정은 지우지 않아요.'), `[${title}] 확인 문구에 쏠라티 운전 결과도 지워진다는 말과 설정은 안 지운다는 말`);
+          eq(await drive(), JSON.stringify(SAVED), `[${title}·취소] 취소하면 결과 그대로`);
+          const c1 = server.calls.length;
+          await press(page, d, btn, true);
+          eq(calls(c1), expect, `[${title}·확인] 부른 함수(쏠라티 운전을 따로 부르지 않음 — DB 함수가 함께 지움)`);
+          eq([await drive(), await settings(db)], [null, conf], `[${title}·확인] 저장된 쏠라티 운전 결과는 지워지고 후보·고정 설정·차량 목록은 그대로`);
+          await page.close();
+        }
+        // (다) 예전 DB(admin_clear 가 car_drive 를 몰라 '바꿀 수 없는 항목'으로 거절): 알아볼 수 있는 안내, 아무것도 안 바뀜
+        await prep();
+        {
+          const { page, d } = await openBoard(BEFORE);
+          await page.route('**/rest/v1/rpc/admin_clear', async (route) => {
+            const body = route.request().postDataJSON();
+            if (body && body.p_what === 'car_drive') return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ message: '바꿀 수 없는 항목이에요.', code: 'P0001', details: null, hint: null }) });
+            return route.fallback();
+          });
+          await press(page, d, '#resetDrive', true);
+          const m = await page.locator('#resetMsg').innerText();
+          ok(/쏠라티 운전 초기화를 하지 못했어요/.test(m) && m.includes('DB가 아직 새 버전이 아니라 쏠라티 운전을 비우지 못했어요') && m.includes('supabase.sql을 다시 적용'), `[쏠라티 운전·예전 DB] 새 버전이 아니라는 안내: ${m}`);
+          eq(await drive(), JSON.stringify(SAVED), '[쏠라티 운전·예전 DB] 아무것도 안 바뀜');
+          await page.close();
+        }
+      } finally {
+        for (const k of ['car_drive_pool', 'car_fixed', 'car_drive']) await setCarRule(db, k, null);
+        await setDriveOpen(db);
+      }
     }
 
     eq(errors, [], '페이지 오류 없음');

@@ -6,7 +6,7 @@
 //   dev          db-up + seed(+옵션) + server 를 한 번에 띄워 두고 Ctrl-C 로 전부 정리
 //   draw [번호...]  발표용 뽑기 화면(draw.html) 통합 시험(DB 올리기 → 시나리오 → 끄기)
 //   score [번호...] 발표용 점수판(score.html) 통합 시험(DB 올리기 → 시나리오 → 끄기)
-//   smoke        DB 올리기 → 명단 → 서버 → 브라우저 시험 → 정리(DB 끄기)까지 한 번에
+//   smoke [번호...] DB 올리기 → 명단 → 서버 → 브라우저 시험(+참가자 운전 룰렛 시나리오 1~9) → 정리(DB 끄기)까지 한 번에. 번호를 주면 그 운전 룰렛 시나리오만
 //   reset        관리자 페이지 초기화 칸 통합 시험(DB 올리기 → 시나리오 → 끄기)
 //   visit [번호...] 사전 답사 화면(visit.html·visit.js: 비밀번호 없이 열림, 지우기·모두 해제만 비밀번호 상자) 화면+DB 시험(DB 올리기 → 시나리오 → 끄기)
 //   timer [번호...] 스톱워치·타이머 화면(timer.html·timer.js: 비밀번호 없이 열림, DB 안 씀 → [스톱워치][타이머] 탭·mp3 브금(가짜 audio, 파일 없음 시나리오만 404)) 화면 시험(DB 올리기 → 시나리오 → 끄기)
@@ -58,7 +58,7 @@ switch (cmd) {
     let ok = false;
     try {
       console.log('[1/2] 로컬 DB 올리기'); const warn = await dbUp(); if (warn) console.log('  안내: ' + warn.split('\n').join('\n  '));
-      console.log('[2/2] 연기 시험'); await smoke(); ok = true;
+      console.log('[2/2] 연기 시험'); await smoke(rest.filter((x) => /^\d+$/.test(x))); ok = true;
     } catch (e) { console.error('실패:', e.stack || e); }
     finally { dbStop(); console.log('postgres 끔.'); }
     console.log(ok ? '통과' : '실패');

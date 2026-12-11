@@ -731,6 +731,201 @@ SHUF room all >/dev/null; SHUF car all >/dev/null
 eq "빠진 3명도 방·차량 있음" "3/3" "$(sql "select count(*) filter (where room is not null) || '/' || count(*) filter (where car is not null) from people where name in ($XN)")"
 exc_off
 
+# ── 팀 직접 지정(admin_set_team · config 'team_fixed') ─────────────────────
+# 사람마다 자동 뽑기(기본) / 팀 뽑기 제외 / ○팀 직접 지정. 직접 지정한 사람은 섞기·초기화 뒤에도 그 팀에 남고, 자동 뽑기는 그 사람을 고정 인원으로 센다.
+SETT() {  # $1 = 이름, $2 = mode, $3 = 팀(없으면 null), $4 = 비밀번호(없으면 시험용) → 오류 문구 또는 빈 줄
+  local t="null" i; [ -n "${3:-}" ] && t="'$3'"
+  i=$(sql "select id from people where name = '$1'")
+  anon "select admin_set_team('${4:-$CODE}', $i, '$2', $t)"
+}
+fx_off() { sql "delete from config where key in ('team_fixed', 'team_exclude')" >/dev/null; }
+fx_raw() { sql "insert into config (key, value) values ('team_fixed', \$v\$$1\$v\$) on conflict (key) do update set value = excluded.value" >/dev/null; }
+fx_names() { sql "select coalesce(string_agg(name || ':' || coalesce(team, '-'), ',' order by name), '') from people where id = any (team_fixed_ids())"; }
+bmode() {  # 사람 하나의 board() 표시 'team/team_fixed/team_excluded'
+  anon "select concat_ws('/', coalesce(e->>'team', '-'), e->>'team_fixed', e->>'team_excluded') from json_array_elements(board('$CODE')) e where e->>'name' = '$1'"
+}
+szchk() { sql "select t.team_check()" | cut -d, -f1; }
+nonechk() { sql "select t.team_check()" | cut -d, -f5; }
+
+title "팀 직접 지정: 설정 없음 · 권한 · 틀린 값 · 틀린 비밀번호"
+sql "select t.seed29(true)" >/dev/null
+fx_off
+eq "설정 없음: board 의 모든 사람 team_fixed=false(boolean)·board_state team_fixed_error=false" "30|false" "$(anon "select (select count(*) from json_array_elements(board('$CODE')) e where json_typeof(e->'team_fixed') = 'boolean' and not (e->>'team_fixed')::boolean) || '|' || (board_state('$CODE')->>'team_fixed_error')")"
+eq "board_state 열쇠: people·schedule·team_exclude_error·team_fixed_error·car_fixed_error·car_drive_pool_error" "car_drive_pool_error,car_fixed_error,people,schedule,team_exclude_error,team_fixed_error" "$(anon "select string_agg(k, ',' order by k) from json_object_keys(board_state('$CODE')) k")"
+has "anon 은 team_fixed_map() 을 못 부름" "permission denied for function team_fixed_map" "$(anon "select team_fixed_map()")"
+has "anon 은 team_fixed_ids() 를 못 부름" "permission denied for function team_fixed_ids" "$(anon "select team_fixed_ids()")"
+eq "admin_set_team 은 security definer + search_path=public" "true|{search_path=public}" "$(sql "select prosecdef || '|' || proconfig::text from pg_proc where proname = 'admin_set_team'")"
+has "비밀번호 틀리면 거절" "관리자 비밀번호가 틀렸어요." "$(SETT M03 fixed red wrong-pw)"
+has "비밀번호 없음(null)도 거절" "관리자 비밀번호가 틀렸어요." "$(anon "select admin_set_team(null, $(sql "select id from people where name = 'M03'"), 'fixed', 'red')")"
+eq "거절됐으니 아무것도 안 바뀜(설정 없음·팀 없음)" "0|0" "$(sql "select (select count(*) from config where key in ('team_fixed', 'team_exclude')) || '|' || (select count(*) from people where team is not null)")"
+bad='보낸 내용이 올바르지 않아요'
+has "mode 가 틀리면 거절" "$bad" "$(SETT M03 weird red)"
+has "mode 가 null 이면 거절" "$bad" "$(anon "select admin_set_team('$CODE', $(sql "select id from people where name = 'M03'"), null, 'red')")"
+has "fixed 인데 팀이 없으면 거절" "$bad" "$(SETT M03 fixed)"
+has "fixed 인데 팀이 ''이면 거절" "$bad" "$(SETT M03 fixed '')"
+has "fixed 인데 없는 팀(purple)이면 거절" "$bad" "$(SETT M03 fixed purple)"
+has "fixed 인데 대문자(Red)면 거절" "$bad" "$(SETT M03 fixed Red)"
+has "id 가 null 이면 거절" "$bad" "$(anon "select admin_set_team('$CODE', null, 'auto', null)")"
+has "명단에 없는 id 는 거절" "명단에서 그 사람을 찾을 수 없어요" "$(anon "select admin_set_team('$CODE', 999999, 'fixed', 'red')")"
+eq "거절된 뒤에도 설정·팀 그대로 비어 있음" "0|0" "$(sql "select (select count(*) from config where key in ('team_fixed', 'team_exclude')) || '|' || (select count(*) from people where team is not null)")"
+
+title "팀 직접 지정: 지정 · board 표시 · 같은 값 다시 불러도 그대로"
+sql "select t.seed29(true)" >/dev/null; fx_off
+eq "M03 을 red 로: 오류 없음" "" "$(SETT M03 fixed red)"
+eq "board: team=red · 직접 지정 true · 제외 false" "red/true/false" "$(bmode M03)"
+eq "config 'team_fixed' 는 {id: red} JSON" "{\"$(sql "select id from people where name = 'M03'")\": \"red\"}" "$(sql "select value from config where key = 'team_fixed'")"
+eq "board_state 오류 표시 없음" "false|false" "$(anon "select (board_state('$CODE')->>'team_exclude_error') || '|' || (board_state('$CODE')->>'team_fixed_error')")"
+pa=$(sql "select picked_at from people where name = 'M03'")
+eq "picked_at 이 채워짐(팀 뽑은 시각처럼)" "true" "$(sql "select (picked_at is not null)::text from people where name = 'M03'")"
+eq "같은 값(red)으로 다시 불러도 picked_at 그대로" "$pa" "$(SETT M03 fixed red >/dev/null; sql "select picked_at from people where name = 'M03'")"
+eq "다른 사람은 자동(-/false/false)" "-/false/false" "$(bmode M05)"
+eq "open_draw_people 은 M03 의 team 을 red 로 줌(제외 아님)" "red|false" "$(sql "select (e->>'team') || '|' || (e->>'team_excluded') from json_array_elements(open_draw_people()->'people') e where e->>'name' = 'M03'")"
+eq "open_team_people 에 M03:red 가 나옴" "red" "$(sql "select e->>'team' from json_array_elements(open_team_people()->'people') e where e->>'name' = 'M03'")"
+eq "team_members(M03) 에 M03 이 있음" "M03" "$(anon "select string_agg(e->>'name', ',') from json_array_elements(team_members('D1', 'M03')) e")"
+eq "pick(M03) 은 red 를 그대로 돌려줌" "red" "$(pickn M03)"
+eq "자동으로 이미 뽑은 사람(M05→blue 로 직접 지정): 팀이 blue 로 바뀜" "blue/true/false" "$(sql "update people set team = 'green', picked_at = now() where name = 'M05'" >/dev/null; SETT M05 fixed blue >/dev/null; bmode M05)"
+eq "M03 을 yellow 로 바꾸면 team=yellow(직접 지정 유지)" "yellow/true/false" "$(SETT M03 fixed yellow >/dev/null; bmode M03)"
+eq "설정 JSON 에 두 사람만" "M03:yellow,M05:blue" "$(fx_names)"
+
+title "팀 직접 지정: 제외 · 자동으로 바꾸기(서로 바뀔 때 한 쪽에서만 빠짐)"
+sql "select t.seed29(true)" >/dev/null; fx_off
+SETT M03 fixed red >/dev/null
+eq "직접 지정(M03) → 제외: 팀 비움·제외 true·직접 지정 false" "-/false/true" "$(SETT M03 exclude >/dev/null; bmode M03)"
+eq "team_fixed 설정에서 빠짐({}), team_exclude 에 들어감" "{}|[$(sql "select id from people where name = 'M03'")]" "$(sql "select (select value from config where key = 'team_fixed') || '|' || (select value from config where key = 'team_exclude')")"
+has "제외된 M03 의 pick 은 거절" "ERROR:  팀 뽑기에서 빠진 사람이에요." "$(pickn M03)"
+eq "제외 → 직접 지정(blue): 제외 풀리고 team=blue" "blue/true/false" "$(SETT M03 fixed blue >/dev/null; bmode M03)"
+eq "team_exclude 는 []" "[]" "$(sql "select value from config where key = 'team_exclude'")"
+eq "직접 지정 → 자동: 팀 비워지고 둘 다 false" "-/false/false" "$(SETT M03 auto >/dev/null; bmode M03)"
+eq "설정에서 완전히 빠짐" "{}|[]" "$(sql "select (select value from config where key = 'team_fixed') || '|' || (select value from config where key = 'team_exclude')")"
+eq "자동으로 풀린 M03 은 pick 으로 팀을 받음(오류 없음)" "true" "$(pickn M03 >/dev/null; sql "select (team is not null)::text from people where name = 'M03'")"
+tm=$(sql "select team from people where name = 'M03'")
+eq "원래 자동인 사람(뽑은 팀 있음)에게 auto 를 불러도 팀 그대로" "$tm" "$(SETT M03 auto >/dev/null; sql "select team from people where name = 'M03'")"
+eq "자동 → 제외: 뽑았던 팀을 비움" "-/false/true" "$(SETT M03 exclude >/dev/null; bmode M03)"
+eq "제외 → 자동: 팀은 그대로 비어 있음(제외였으니)" "-/false/false" "$(SETT M03 auto >/dev/null; bmode M03)"
+eq "제외를 다시 불러도(이미 제외) 그대로·설정 중복 없음" "[$(sql "select id from people where name = 'M03'")]" "$(SETT M03 exclude >/dev/null; SETT M03 exclude >/dev/null; sql "select value from config where key = 'team_exclude'")"
+fx_off
+sql "select t.seed29(true)" >/dev/null
+echo "  (예전 설정 3명을 이 기능으로 읽고 바꾸기)"
+exc_set M03 F04 M14
+eq "예전 team_exclude 3명이 그대로 '제외'로 보임" "F04,M03,M14" "$(anon "select string_agg(e->>'name', ',' order by e->>'name') from json_array_elements(board('$CODE')) e where (e->>'team_excluded')::boolean and not (e->>'team_fixed')::boolean")"
+eq "F04 를 자동으로: 2명만 남음(config 형식 유지)" "M03,M14|false" "$(SETT F04 auto >/dev/null; anon "select string_agg(e->>'name', ',' order by e->>'name') from json_array_elements(board('$CODE')) e where (e->>'team_excluded')::boolean")|$(anon "select board_state('$CODE')->>'team_exclude_error'")"
+eq "M05 를 제외로 더하면 3명(id 순 정렬된 JSON)" "M03,M05,M14" "$(SETT M05 exclude >/dev/null; anon "select string_agg(e->>'name', ',' order by e->>'name') from json_array_elements(board('$CODE')) e where (e->>'team_excluded')::boolean")"
+eq "예전 설정 형식 '[ 3 , 7 ]' 도 읽고 고쳐 씀" "true" "$(exc_raw "[ $(sql "select id from people where name = 'M01'") , 999999 ]"; SETT M02 exclude >/dev/null; sql "select (value ~ '^\[\d+,\d+,999999\]$')::text from config where key = 'team_exclude'")"
+eq "제외한 사람이 이미 팀을 가졌으면(예전 결과) 제외로 바꿀 때 팀을 비움" "-/false/true" "$(fx_off; sql "update people set team = 'red', picked_at = now() where name = 'M07'" >/dev/null; SETT M07 exclude >/dev/null; bmode M07)"
+
+title "팀 직접 지정: 형식이 틀린 설정은 덮어쓰지 않고 거절 · 표시"
+sql "select t.seed29(true)" >/dev/null; fx_off
+for v in '' '{}' ' { } '; do
+  fx_raw "$v"; eq "빈 설정('$v'): team_fixed_error false·직접 지정 0명" "false|0" "$(anon "select (board_state('$CODE')->>'team_fixed_error') || '|' || (select count(*) from json_array_elements(board('$CODE')) e where (e->>'team_fixed')::boolean)")"
+done
+for v in '{' 'abc' '[1]' '{"1":"purple"}' '{"a":"red"}' '{"1":"red",}' '{"1":1}'; do
+  fx_raw "$v"; eq "틀린 형식('$v'): team_fixed_error true·직접 지정 0명" "true|0" "$(anon "select (board_state('$CODE')->>'team_fixed_error') || '|' || (select count(*) from json_array_elements(board('$CODE')) e where (e->>'team_fixed')::boolean)")"
+done
+fx_raw '{"1":"purple"'
+has "형식이 틀려 있으면 admin_set_team 이 거절(고치라고 안내)" "형식이 틀려요" "$(SETT M03 fixed red)"
+eq "거절하며 설정을 덮어쓰지 않음" '{"1":"purple"' "$(sql "select value from config where key = 'team_fixed'")"
+fx_off
+exc_raw '[1,'
+has "team_exclude 형식이 틀려 있어도 거절" "형식이 틀려요" "$(SETT M03 fixed red)"
+exc_off
+
+title "팀 직접 지정: 안 뽑은 사람만·전부 새로 섞기 · 초기화 · 한 사람 초기화 뒤에도 남음(제외 3명도 함께)"
+sql "select t.seed29(true)" >/dev/null; fx_off
+exc_set F04 M14
+SETT M03 fixed red >/dev/null; SETT M05 fixed blue >/dev/null; SETT F01 fixed red >/dev/null
+FX0="F01:red,M03:red,M05:blue"
+eq "직접 지정 3명 설정(red·blue·red)" "$FX0" "$(fx_names)"
+eq "안 뽑은 사람만: 비운 0 / 정한 25(30 − 직접 지정 3 − 제외 2) / 건너뜀 없음" "0/25/" "$(SHUF team fill)"
+eq "직접 지정 3명 팀 그대로" "$FX0" "$(fx_names)"
+eq "제외 2명은 팀 없음" "F04:-,M14:-" "$(xteams)"
+eq "직접 지정자를 고정 인원으로 세서 28명이 7·7·7·7 로 고름" "7,7,7,7|size:0/none:0" "$(team_sizes)|$(szchk)/$(nonechk)"
+eq "전부 새로: 비운 25(직접 지정 3명은 안 셈) / 정한 25" "25/25/" "$(SHUF team all)"
+eq "전부 새로 뒤 직접 지정 3명 팀 그대로" "$FX0" "$(fx_names)"
+eq "전부 새로 뒤 28명 7·7·7·7·고름·제외 2명 팀 없음" "7,7,7,7|size:0/none:0|F04:-,M14:-" "$(team_sizes)|$(szchk)/$(nonechk)|$(xteams)"
+eq "board: 직접 지정 3명은 team_fixed true·team 있음" "F01:red,M03:red,M05:blue" "$(anon "select string_agg((e->>'name') || ':' || (e->>'team'), ',' order by e->>'name') from json_array_elements(board('$CODE')) e where (e->>'team_fixed')::boolean")"
+eq "admin_reset(null): 직접 지정자만 팀 남고 나머지는 비워짐" "$FX0|3" "$(anon "select admin_reset('$CODE', null)" >/dev/null; echo "$(fx_names)|$(sql "select count(*) from people where team is not null")")"
+eq "picked_at 도 직접 지정자만 남음" "3" "$(sql "select count(*) from people where picked_at is not null")"
+eq "한 사람 초기화 admin_reset(M03): 팀 그대로" "red" "$(anon "select admin_reset('$CODE', $(sql "select id from people where name = 'M03'"))" >/dev/null; sql "select team from people where name = 'M03'")"
+eq "그 사이 자동 사람의 한 사람 초기화는 먹힘(M01 팀 넣고 지우기)" "-" "$(pickn M01 >/dev/null; anon "select admin_reset('$CODE', $(sql "select id from people where name = 'M01'"))" >/dev/null; sql "select coalesce(team, '-') from people where name = 'M01'")"
+SHUF team all >/dev/null
+mn=$(sql "select count(*) from people where menu is not null")
+anon "select admin_reset_all('$CODE')" >/dev/null
+eq "admin_reset_all: 직접 지정 3명 팀 그대로, 나머지 팀 없음" "$FX0|3" "$(fx_names)|$(sql "select count(*) from people where team is not null")"
+eq "admin_reset_all: 조식은 직접 지정자 포함 전원 비워짐(이전 ${mn}명)" "0" "$(sql "select count(*) from people where menu is not null")"
+eq "admin_reset_all: 직접 지정자 picked_at 남음" "3" "$(sql "select count(*) from people where picked_at is not null")"
+SHUF team all >/dev/null
+for w in room activity lunch menu score; do anon "select admin_clear('$CODE', '$w')" >/dev/null; done
+anon "select admin_clear_cars('$CODE')" >/dev/null
+eq "admin_clear(room·activity·lunch·menu·score)·차량 비우기 뒤에도 직접 지정자 팀 그대로" "$FX0" "$(fx_names)"
+eq "초기화 뒤에도 config 'team_fixed'·'team_exclude' 그대로" "3|2" "$(sql "select (select count(*) from jsonb_object_keys((select value::jsonb from config where key = 'team_fixed'))) || '|' || (select count(*) from json_array_elements((select value::json from config where key = 'team_exclude')))")"
+eq "다시 섞은 뒤에도 28명 7·7·7·7" "7,7,7,7|size:0/none:0" "$(SHUF team all >/dev/null; echo "$(team_sizes)|$(szchk)/$(nonechk)")"
+eq "직접 지정자 pick 은 자기 팀 그대로(M05 blue)" "blue" "$(pickn M05)"
+has "제외자 pick 은 거절" "ERROR:  팀 뽑기에서 빠진 사람이에요." "$(pickn F04)"
+eq "admin_remove 한 직접 지정자(F01)는 사라지고 나머지 둘 그대로" "M03:red,M05:blue" "$(anon "select admin_remove('$CODE', $(sql "select id from people where name = 'F01'"))" >/dev/null; fx_names)"
+
+title "팀 직접 지정: 풀면(자동) 다시 섞기·초기화 대상이 됨"
+sql "select t.seed29(true)" >/dev/null; fx_off
+SETT M03 fixed red >/dev/null; SETT M05 fixed red >/dev/null
+SHUF team all >/dev/null
+eq "자동으로 되돌리면 팀이 비워지고 안 뽑은 사람이 됨" "-/false/false" "$(SETT M03 auto >/dev/null; bmode M03)"
+eq "안 뽑은 사람만: M03 이 다시 뽑힘(비운 0 / 정한 1)" "0/1/" "$(SHUF team fill)"
+eq "M05 는 직접 지정 그대로 red" "red" "$(sql "select team from people where name = 'M05'")"
+eq "풀린 M03 은 admin_reset 으로 지워짐" "-" "$(anon "select admin_reset('$CODE', $(sql "select id from people where name = 'M03'"))" >/dev/null; sql "select coalesce(team, '-') from people where name = 'M03'")"
+eq "admin_reset_all 뒤 M05 만 팀 있음" "M05:red|1" "$(anon "select admin_reset_all('$CODE')" >/dev/null; echo "$(fx_names)|$(sql "select count(*) from people where team is not null")")"
+SETT M05 auto >/dev/null
+eq "M05 도 풀고 전부 새로: 30명 전원 새로 정해짐(7·8 고름)" "30|size:0/none:0" "$(SHUF team all >/dev/null; echo "$(sql "select count(*) from people where team is not null")|$(szchk)/$(nonechk)")"
+
+title "팀 직접 지정: 한 팀에 몰아도 나머지가 고르게 나뉨 — 섞기와 한 명씩 pick, 여러 번"
+RUNS_FX=40; [ "$FULL" = 1 ] && RUNS_FX=150
+for path in shuffle pick; do
+  bad_n=0; fixed_moved=0; skew=0
+  for n in $(seq 1 $RUNS_FX); do
+    sql "select t.seed29(true)" >/dev/null; fx_off
+    exc_set F04
+    SETT M01 fixed red >/dev/null; SETT M02 fixed red >/dev/null; SETT F01 fixed red >/dev/null; SETT M06 fixed blue >/dev/null
+    if [ $path = shuffle ]; then
+      SHUF team all >/dev/null
+    else
+      sql "select count(pick(dept, name)) from (select dept, name from people where team is null and id <> all (team_exclude_ids()) order by random()) s" >/dev/null
+    fi
+    [ "$(szchk)/$(nonechk)" = "size:0/none:0" ] || bad_n=$((bad_n + 1))
+    [ "$(fx_names)" = "F01:red,M01:red,M02:red,M06:blue" ] || fixed_moved=$((fixed_moved + 1))
+    [ "$(sql "select count(*) from people where team = 'red'")" -le 8 ] || skew=$((skew + 1))
+  done
+  eq "[$path] ${RUNS_FX}판 모두 29명 팀 인원이 7·8 로 고름(직접 지정 4명을 센 뒤)" "0" "$bad_n"
+  eq "[$path] ${RUNS_FX}판 모두 직접 지정 4명 팀 그대로" "0" "$fixed_moved"
+  eq "[$path] ${RUNS_FX}판 모두 red 가 8명 이하" "0" "$skew"
+done
+sql "select t.seed29(true)" >/dev/null; fx_off
+
+title "팀 직접 지정: 같은 난수에서 자동 섞기 = 직접 지정자를 빼고 한 명씩 pick(전부 새로·안 뽑은 사람만)"
+FX_PRE="select t.seed29(true); $(exc_sql F04); insert into config (key, value) select 'team_fixed', jsonb_build_object((select id::text from people where name = 'M03'), 'red', (select id::text from people where name = 'M05'), 'blue')::text on conflict (key) do update set value = excluded.value; update people set team = 'red', picked_at = now() where name = 'M03'; update people set team = 'blue', picked_at = now() where name = 'M05'"
+cmp_seeded "팀 · 직접 지정 2명 · 제외 1명 · 안 뽑은 사람만(3명 먼저 뽑음)" team fill "$FX_PRE; select pick(dept, name) from people where name in ('M01','F02','M11')"
+cmp_seeded "팀 · 직접 지정 2명 · 제외 1명 · 전부 새로" team all "$FX_PRE"
+
+title "팀 직접 지정: 차례를 기다리는 사이 직접 지정된 사람은 기다린 pick 이 그 팀을 돌려줌 · admin_set_team 도 팀 차례를 기다림"
+sql "select t.seed29(true)" >/dev/null; fx_off
+lock_hold 1 || exit 1
+pickn M05 >"$OUT/fxlate.out" 2>&1 &
+lock_wait 1 1 || exit 1
+SETT M05 fixed green >"$OUT/fxset.out" 2>&1 &
+sleep 0.5
+eq "팀 차례(잠금 1)를 쥔 동안 admin_set_team 은 기다림(아직 팀 없음)" "-" "$(sql "select coalesce(team, '-') from people where name = 'M05'")"
+lock_release 1
+wait
+eq "차례가 돌아오면 둘 다 끝나 M05 가 green 으로 정해짐(직접 지정 true)" "green/true/false" "$(bmode M05)"
+fx_off
+
+title "팀 직접 지정: supabase.sql 을 다시 Run 해도 설정·팀이 그대로"
+sql "select t.seed29(true)" >/dev/null; fx_off
+exc_set F04; SETT M03 fixed red >/dev/null; SHUF team fill >/dev/null
+b4="$(sql "select t.col('team')")|$(sql "select value from config where key = 'team_fixed'")|$(sql "select value from config where key = 'team_exclude'")"
+if run_file "$SQL_FILE" "$OUT/run3.log"; then ok "supabase.sql 다시 Run 오류 없음"; else ng "supabase.sql 다시 Run" "$(tail -5 "$OUT/run3.log")"; fi
+eq "다시 Run 뒤 팀·team_fixed·team_exclude 그대로" "$b4" "$(sql "select t.col('team')")|$(sql "select value from config where key = 'team_fixed'")|$(sql "select value from config where key = 'team_exclude'")"
+eq "다시 Run 뒤 admin_set_team 이 하나뿐(인자 text,bigint,text,text)" "p_code text, p_id bigint, p_mode text, p_team text" "$(sql "select string_agg(pg_get_function_arguments(oid), ' / ') from pg_proc where proname = 'admin_set_team'")"
+fx_off
+sql "select t.seed29(true)" >/dev/null
+
 # ── 시험용 choices_closed() 되돌리기 ───────────────────────
 title "정리"
 awk '/^create or replace function public.choices_closed\(\)/,/^\$\$;/' "$SQL_FILE" >"$OUT/choices_closed.sql"

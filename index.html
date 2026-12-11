@@ -7,7 +7,7 @@
   <meta name="robots" content="noindex" />
   <meta name="color-scheme" content="light dark" /><!-- 삼성 인터넷 등의 강제 다크 모드가 이 화면의 어두운 색을 한 번 더 바꾸지 않게 -->
   <link rel="stylesheet" href="style.css?v=6" /><!-- style.css 를 고치면 v 숫자를 올린다 -->
-  <link rel="stylesheet" href="car.css?v=6" /><!-- 탑승 차량 뽑기. car.css·car.js 를 고치면 v 숫자를 올린다 -->
+  <link rel="stylesheet" href="car.css?v=8" /><!-- 탑승 차량 뽑기. car.css·car.js 를 고치면 v 숫자를 올린다 -->
   <!-- Supabase 연결 파일은 저장소에 같이 둔 것(2.117.3 버전). 받은 파일이 바뀌지 않았는지 integrity 로 확인. 올릴 때는 v 숫자와 integrity 를 같이 바꾼다 -->
   <script src="supabase.js?v=2.117.3" integrity="sha384-BWcjm9OdFth9TbhCxZPdm+gAOUMAzQy9nmTs12ioXdCcbVnJaPMn+fMUoQCLt60R"></script>
   <!-- common.js 를 고치면 v 숫자를 올린다(휴대폰에 남아 있는 예전 common.js 를 새 화면이 쓰지 않게) -->
@@ -322,6 +322,10 @@
     <h1 tabindex="-1">탑승 차량 뽑기</h1>
     <p class="sub" id="carSub"></p>
   </header>
+  <header id="headDrive" class="with-who" hidden>
+    <h1 tabindex="-1">운전 정하기</h1>
+    <p class="sub" id="driveSub"></p>
+  </header>
   <header id="headAct" class="with-who" hidden>
     <h1 tabindex="-1">18일 자유시간</h1>
     <p class="sub" id="actSub">12월 18일 금요일 · 저녁 식사 뒤 20:00</p>
@@ -363,6 +367,7 @@
     <p class="hint home-lead" id="homeLead">하고 싶은 것부터 아무 순서로 눌러 주세요.</p>
     <button class="mbtn" id="goPlan"><span class="mb-main"><span class="mb-title">📅 17~19일 일정 한눈에 보기</span><span class="mb-state">12/17(목) ~ 19일(토) 시간표</span></span><span class="mb-check" aria-hidden="true"></span></button>
     <button class="mbtn" id="goCar"><span class="mb-main"><span class="mb-title">🚗 타고 갈 차량 뽑기</span><span class="sr-only" id="srCar"></span><span class="mb-state" id="stCar"></span><span id="pvCar"></span></span><span class="mb-check" aria-hidden="true"></span></button>
+    <button class="mbtn" id="goDrive" hidden><span class="mb-main"><span class="mb-title">🎡 운전 정하기</span><span class="sr-only" id="srDrive"></span><span class="mb-state" id="stDrive"></span><span id="pvDrive"></span></span><span class="mb-check" aria-hidden="true"></span></button><!-- 룰렛 차량에 탄 운전 후보에게만(car.js 의 driveHome). 남은 것·막대에는 안 셈 -->
     <button class="mbtn" id="goRoom"><span class="mb-main"><span class="mb-title">🛏️ 17~19일 지낼 방 뽑기</span><span class="sr-only" id="srRoom"></span><span class="mb-state" id="stRoom"></span><span id="pvRoom"></span></span><span class="mb-check" aria-hidden="true"></span></button>
     <button class="mbtn" id="goTeam"><span class="mb-main"><span class="mb-title">🎲 17일 내 팀 뽑기</span><span class="sr-only" id="srTeam"></span><span class="mb-state" id="stTeam"></span><span id="pvTeam"></span></span><span class="mb-check" aria-hidden="true"></span></button>
     <button class="mbtn" id="goMenu"><span class="mb-main"><span class="mb-title">🍳 18일 아침 메뉴 고르기</span><span class="sr-only" id="srMenu"></span><span class="mb-state" id="stMenu"></span><span id="pvMenu"></span></span><span class="mb-check" aria-hidden="true"></span></button>
@@ -509,6 +514,25 @@
     </section>
   </section>
 
+  <!-- 운전 룰렛: 메인의 "🎡 ○○ 운전 정하기" 단추(룰렛 차량에 탄 운전 후보만). 기능은 car.js(paintDrive·driveSpin), 룰렛 모양은 car.css(.dw). 결과는 DB 가 정하고 화면은 그 자리에 멈추게만 함 -->
+  <section id="driveCard" hidden>
+    <div class="me">
+      <button class="link back">메인으로 돌아가기</button>
+    </div>
+    <div class="card">
+      <div class="dw-box" id="driveWheelBox" hidden>
+        <span class="dw-pointer" aria-hidden="true"></span>
+        <div class="dw" id="driveWheel" aria-hidden="true"></div>
+        <span class="dw-hub" aria-hidden="true"></span>
+      </div>
+      <p class="car-result" id="driveText" aria-live="polite"></p>
+      <ul class="drive-result" id="driveResult" aria-live="polite" hidden></ul>
+      <button class="link car-retry" id="driveRetry" hidden>다시 받기</button>
+      <button class="primary block" id="driveBtn" hidden>🎡 갈 때 운전 돌리기</button>
+      <button class="block back" id="driveHomeBtn">메인으로 돌아가기</button><!-- 맨 아래에 늘 있음: 다 정해졌으면 보라색(.primary), 아직이면 흰색(car.js 의 paintDrive) -->
+    </div>
+  </section>
+
   <!-- 18일 자유시간: 메인의 단추. 스키를 고를 때는 "저녁 술 금지" 약속을 받고, 마감 전까지 바꿀 수 있음(마감 뒤에는 단추가 잠김) -->
   <section id="actCard" hidden>
     <div class="me">
@@ -546,7 +570,7 @@
   </section>
 </main>
 
-<script src="car.js?v=10"></script><!-- 탑승 차량 뽑기(아래 스크립트가 쓰는 Car). 이 파일은 아래 스크립트보다 먼저 -->
+<script src="car.js?v=12"></script><!-- 탑승 차량 뽑기(아래 스크립트가 쓰는 Car). 이 파일은 아래 스크립트보다 먼저 -->
 <script>if (!window.Car) { window.Car = { home() { const b = document.querySelector('#goCar'); if (b) b.hidden = true; }, load() {}, ensure() {}, reset() {}, paint() {} }; }</script><!-- car.js 를 못 받았으면 차량 단추만 숨기고(막대·남은 것에서도 빠짐) 나머지는 그대로 -->
 <script>
   const ME_KEY = 'team-picker-me';
@@ -577,9 +601,9 @@
     }
   }
 
-  // 화면 바꾸기: 'login'(로그인) → 'home'(메인). 메인의 단추가 'plan'(일정표) · 'car'(탑승 차량, car.js) · 'lunch'(18일 점심) · 'room'(방 뽑기) · 'team'(팀 뽑기) · 'menu'(아침 메뉴) · 'act'(자유시간)
-  const HEADS = { login: 'headLogin', home: 'headHome', plan: 'headPlan', lunch: 'headLunch', menu: 'headMenu', team: 'headPick', room: 'headRoom', act: 'headAct', car: 'headCar' };
-  const CARDS = { login: 'loginCard', home: 'homeCard', plan: 'planCard', lunch: 'lunchCard', menu: 'menuCard', team: 'meCard', room: 'roomCard', act: 'actCard', car: 'carCard' };
+  // 화면 바꾸기: 'login'(로그인) → 'home'(메인). 메인의 단추가 'plan'(일정표) · 'car'(탑승 차량, car.js) · 'drive'(운전 룰렛, car.js) · 'lunch'(18일 점심) · 'room'(방 뽑기) · 'team'(팀 뽑기) · 'menu'(아침 메뉴) · 'act'(자유시간)
+  const HEADS = { login: 'headLogin', home: 'headHome', plan: 'headPlan', lunch: 'headLunch', menu: 'headMenu', team: 'headPick', room: 'headRoom', act: 'headAct', car: 'headCar', drive: 'headDrive' };
+  const CARDS = { login: 'loginCard', home: 'homeCard', plan: 'planCard', lunch: 'lunchCard', menu: 'menuCard', team: 'meCard', room: 'roomCard', act: 'actCard', car: 'carCard', drive: 'driveCard' };
   let shown = null; // 지금 보이는 화면
   function screen(name) {
     for (const k in CARDS) {
@@ -1291,7 +1315,7 @@
       if (shown === 'home' || shown === 'plan') loadPlan();
       if (shown === 'team' || (shown === 'home' && !HIDDEN_TASKS.has('Team'))) loadCrew(); // 숨긴 동안 메인에서는 받지 않음. 그사이 팀·방에 들어온 사람도 보이게(메인의 이름표 포함). 팀·방이 없으면 부르지 않음
       if (shown === 'room' || (shown === 'home' && !HIDDEN_TASKS.has('Room'))) loadRoom();
-      if (shown === 'car' || (shown === 'home' && !HIDDEN_TASKS.has('Car'))) Car.load(); // 같은 차에 새로 탄 사람이 보이게
+      if (shown === 'car' || shown === 'drive' || (shown === 'home' && !HIDDEN_TASKS.has('Car'))) Car.load(); // 같은 차에 새로 탄 사람이 보이게
     } finally {
       refreshing = false;
     }
@@ -1302,7 +1326,7 @@
   addEventListener('online', refresh);
   // 메인·일정표·방 뽑기·자유시간·점심·탑승 차량 화면을 보고 있는 동안 30초마다. 진행자가 "다시 뽑기"로 내 팀·조식·방을 지웠거나 자유시간을 바꾼 것이 저절로 보임
   // (조식 고르기 화면은 고르는 중이라 제외 — 다른 앱에 다녀올 때만 확인. 팀 뽑기 화면은 팀을 뽑은 뒤에만: 뽑는 중(busy)에는 refresh 가 건너뜀)
-  setInterval(() => { if (shown === 'home' || shown === 'plan' || shown === 'room' || shown === 'act' || shown === 'lunch' || shown === 'car' || (shown === 'team' && me && me.team)) refresh(); }, 30000);
+  setInterval(() => { if (shown === 'home' || shown === 'plan' || shown === 'room' || shown === 'act' || shown === 'lunch' || shown === 'car' || shown === 'drive' || (shown === 'team' && me && me.team)) refresh(); }, 30000);
 
   $('#loginForm').addEventListener('submit', guard(async (e) => {
     e.preventDefault();

@@ -4,6 +4,8 @@
 //   Car.home(left, missed)  메인 단추·남은 것·마감돼서 못 한 것 목록을 채움(paintHome 이 부름). 차량 정보를 아직 모르면 'loading'·'failed'(알면 '')   Car.ensure()  아직 못 받았으면 받음
 //   Car.load()      car_state 를 새로 받음                            Car.reset()   로그아웃·로그인 화면에서 비움
 //   Car.paint()     차량 화면을 지금 상태로 다시 그림(마감 시각을 넘길 때 index.html 의 syncClosed 가 부름)
+// 운전 룰렛: car_state 의 drive(룰렛 차량에 탄 사람에게만 값, 아니면 null)를 같은 받기로 함께 받음. 후보에게만 메인에 단추(#goDrive)가 생기고 룰렛 화면(#driveCard)으로 감.
+//   무작위는 DB(car_drive_spin)가 정하고, 화면은 돌아온 결과(drive.go·drive.back)에 바늘이 멈추게 돌리기만 함. 룰렛 차량에 탄 모든 사람의 차량 화면·메인 줄에는 정해진 운전자 꼬리표가 붙음
 // 마감: 점심·조식·자유시간과 같은 마감(index.html 의 choicesClosed() — common.js 의 CHOICE_DEADLINE + 서버가 마감이라고 답한 적)을 그대로 씀.
 //   마감 뒤에는 아직 안 뽑은 사람만 막힘(서버 pick_car 가 거절). 이미 뽑은 사람·운전자는 그대로 보고 '그림 보기'도 됨
 (function () {
@@ -17,7 +19,7 @@
   const DRV_X = 52, DRV_W = 52, WHEEL_DX = 24, WHEEL_R = 7; // 운전석: 이름 가운데(왼쪽에서), 이름이 쓸 폭(핸들 오른쪽), 핸들 자리(가운데에서 왼쪽으로)·크기
 
   // car_state 의 cars[] = {id, name, label, seats(지금 정원 — 자동이면 명단으로 계산된 값), auto, count(탄 손님 수), driver: {dept,name,title}|null}
-  let data = null;   // { key, cars, car: id|null(운전자면 운전하는 차량), members: 그 차량 손님 [{dept,name,title}]|null }
+  let data = null;   // { key, cars, car: id|null(운전자면 운전하는 차량), members: 그 차량 손님 [{dept,name,title}]|null, drive: 운전 룰렛 정보|null }
   let err = '';      // 못 받은 이유(받아 둔 것이 없을 때만 보여 줌)
   let gen = 0;       // 가장 나중에 보낸 받기만 인정(늦게 온 옛 답이 새 결과를 덮지 않게)
 
@@ -37,6 +39,23 @@
   const obj = (w) => { const c = (w || '').charCodeAt(w.length - 1) - 0xac00; return c >= 0 && c < 11172 && c % 28 ? '을' : '를'; };
   // 보이는 이름: "1호차 · 가온님 차량"(문구가 없으면 이름만)
   const fullName = (c) => (c.label ? `${c.name} · ${c.label}` : c.name);
+  // 운전 룰렛 정보(예전 DB 는 키가 없을 수 있음 → 없거나 모양이 다르면 null)
+  const driveOf = (st) => { const d = st && st.drive; return d && typeof d === 'object' && Array.isArray(d.people) ? d : null; };
+  const sameP = (a, b) => !!a && !!b && a.dept === b.dept && a.name === b.name;
+  // 사람 p 의 운전 꼬리표 글: 갈 때 / 올 때 / 둘 다. 정해지지 않았으면 ''(후보 표시는 만들지 않음). short 는 좌석 그림용 짧은 글
+  const whenOf = (st, p, short) => {
+    const d = driveOf(st);
+    if (!d) return '';
+    const g = sameP(d.go, p), b = sameP(d.back, p);
+    return g && b ? (short ? '갈·올' : '갈 때·올 때 운전') : g ? (short ? '갈 때' : '갈 때 운전') : b ? (short ? '올 때' : '올 때 운전') : '';
+  };
+  // "12/17(목) 0시": 서버가 준 시각(open_at)을 한국 시간으로
+  const kst = (iso) => {
+    const t = Date.parse(iso);
+    if (!Number.isFinite(t)) return '';
+    const k = new Date(t + 9 * 3600000);
+    return `${k.getUTCMonth() + 1}/${k.getUTCDate()}(${'일월화수목금토'[k.getUTCDay()]}) ${k.getUTCHours()}시${k.getUTCMinutes() ? ` ${k.getUTCMinutes()}분` : ''}`;
+  };
   // 마감됐는지(index.html 의 choicesClosed 를 그대로 씀. 없으면 마감 아님으로)
   const isClosed = () => typeof choicesClosed === 'function' && choicesClosed();
 
@@ -133,19 +152,21 @@
       }
       const p = taken(i);
       const mine = p && isMe(p);
-      g += `<g><title>${esc(p ? p.name : '빈자리')}</title>`
+      const wh = p ? whenOf(st, p, true) : '';  // 갈 때·올 때 운전자면 이름 아래 작은 글
+      g += `<g><title>${esc(p ? p.name + (wh ? `, ${whenOf(st, p)}` : '') : '빈자리')}</title>`
         + `<rect class="cs-seat${mine ? ' me' : p ? '' : ' empty'}" x="${s.x}" y="${s.y}" width="${SEAT_W}" height="${SEAT_H}" rx="12"/>`
         + `<rect class="cs-head" x="${cx - 16}" y="${s.y + 5}" width="32" height="7" rx="3.5"/>`;
       if (p) {
         const f = fit(p.name, SEAT_W, 8, mine ? 900 : 700);
-        g += `<text class="cs-name${mine ? ' me' : ''}" x="${cx}" y="${s.y + 36}" dy=".35em" style="font-size:${f.fs}px">${esc(f.text)}</text>`;
+        g += `<text class="cs-name${mine ? ' me' : ''}" x="${cx}" y="${s.y + (wh ? 29 : 36)}" dy=".35em" style="font-size:${f.fs}px">${esc(f.text)}</text>`;
+        if (wh) g += `<text class="cs-when" x="${cx}" y="${s.y + 46}" dy=".35em">${wh}</text>`;
         if (mine) g += meTag(s);
       } else {
         g += `<text class="cs-empty-text" x="${cx}" y="${s.y + 36}" dy=".35em">빈자리</text>`;
       }
       g += '</g>';
     });
-    const names = people.map((p) => p.name).join(', ');
+    const names = people.map((p) => p.name + (whenOf(st, p) ? ` ${whenOf(st, p)}` : '')).join(', ');
     const label = `${fullName(car)}. 운전석${drv ? `(운전 ${drv.name}${drvMe ? ', 나' : ''})` : ''}, 탄 사람 ${people.length}명${names ? `(${names})` : ''}, 빈자리 ${Math.max(0, seats - people.length)}개`;
     const wheelY = [46, H - 92];
     const svg = `<svg class="car-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">`
@@ -168,8 +189,16 @@
     const list = crewOf(st);
     const sorted = [...list.filter((p) => p.drive), ...list.filter((p) => !p.drive && isMe(p)), ...list.filter((p) => !p.drive && !isMe(p))];
     return sorted.map((p, i) => `<span class="mb-chip${isMe(p) ? ' is-me' : ''}">${esc(p.name)}`
-      + (p.drive ? ' <span class="mb-drv">운전</span>' : '') + (isMe(p) ? ' <span class="mb-me">나</span>' : '') + '</span>'
+      + (p.drive ? ' <span class="mb-drv">운전</span>' : '') + (whenOf(st, p) ? ` <span class="mb-when">${whenOf(st, p)}</span>` : '') + (isMe(p) ? ' <span class="mb-me">나</span>' : '') + '</span>'
       + (i < sorted.length - 1 ? '<span class="sr-only">, </span>' : '')).join('');
+  }
+
+  // 차량 문구 줄 아래 "🎡 갈 때 ○○○ · 올 때 ○○○"(정해진 것만. 아무것도 없으면 '')
+  function driveLine(st) {
+    const d = driveOf(st);
+    if (!d || !(d.go || d.back)) return '';
+    const g = d.go && d.go.name, b = d.back && d.back.name;
+    return `<span class="car-drive">🎡 ${g && g === b ? `갈 때·올 때 <b>${esc(g)}</b>` : [g && `갈 때 <b>${esc(g)}</b>`, b && `올 때 <b>${esc(b)}</b>`].filter(Boolean).join(' · ')}</span>`;
   }
 
   // ── 메인 단추 ──
@@ -181,8 +210,9 @@
   function home(left, missed = []) {
     const btn = $('#goCar');
     btn.hidden = typeof HIDDEN_TASKS !== 'undefined' && HIDDEN_TASKS.has('Car');
-    if (btn.hidden) return;
     const st = state();
+    driveHome(btn.hidden ? null : st);
+    if (btn.hidden) return;
     const closed = isClosed();
     const done = !!(st && st.car);
     const lapsed = !!(st && !st.car) && closed; // 못 뽑은 채 마감
@@ -254,10 +284,10 @@
     }
     const car = carOf(st), people = membersOf(st), crew = crewOf(st);
     fill($('#carReveal'), diagram(st));
-    $('#carText').innerHTML = `<b>${esc(car.name)}</b>${driving(st) ? `${obj(car.name)} 운전해요!` : '에 타요!'}${car.label ? `<span class="car-result-label">${esc(car.label)}</span>` : ''}`;
+    $('#carText').innerHTML = `<b>${esc(car.name)}</b>${driving(st) ? `${obj(car.name)} 운전해요!` : '에 타요!'}${car.label ? `<span class="car-result-label">${esc(car.label)}</span>` : ''}${driveLine(st)}`;
     $('#carCount').textContent = `지금까지 ${crew.length}명${car.driver ? `(운전 1 · 손님 ${people.length})` : ''}`;
     fill($('#carList'), crew.length
-      ? crew.map((p) => `<li${p.drive ? ' class="drv"' : ''}><b>${esc(p.name)}</b>${p.drive ? '<span class="drv-tag">운전</span>' : ''}${isMe(p) ? '<span class="me-tag">나</span>' : ''}<small>${p.title ? esc(p.title) + ' · ' : ''}${esc(p.dept)}</small></li>`).join('')
+      ? crew.map((p) => `<li${p.drive ? ' class="drv"' : ''}><b>${esc(p.name)}</b>${p.drive ? '<span class="drv-tag">운전</span>' : ''}${whenOf(st, p) ? `<span class="when-tag">${whenOf(st, p)}</span>` : ''}${isMe(p) ? '<span class="me-tag">나</span>' : ''}<small>${p.title ? esc(p.title) + ' · ' : ''}${esc(p.dept)}</small></li>`).join('')
       : '');
     $('#carNote').hidden = people.length >= car.seats;
     if (landed && !reduced()) $('#carText').animate([{ opacity: 0 }, { opacity: 0, offset: 0.7 }, { opacity: 1 }], { duration: 1000 });
@@ -281,7 +311,7 @@
       if (g !== gen || person() !== k) return; // 더 나중에 보낸 받기나 다른 사람의 것이 있음
       if (!got) throw new Error('명단 정보를 확인해 주세요.'); // 명단에 없는 사람(진행자가 지움). 로그인 상태 확인은 기존 30초 확인(resync)이 함
       if (!Array.isArray(got.cars)) throw new Error('차량 정보를 받지 못했어요.');
-      data = { key: k, cars: got.cars, car: got.car || null, members: Array.isArray(got.members) ? got.members : null };
+      data = { key: k, cars: got.cars, car: got.car || null, members: Array.isArray(got.members) ? got.members : null, drive: driveOf(got) };
       err = '';
     } catch (e) {
       if (g !== gen || person() !== k) return;
@@ -289,9 +319,10 @@
     }
     paintHome();
     if (shown === 'car' && !busy) paintScreen();
+    if (shown === 'drive' && !busy) { paintDrive(); autoSingle(); }
   }
   function ensure() { if (!state() && me) load(); }
-  function reset() { data = null; err = ''; gen++; }
+  function reset() { data = null; err = ''; gen++; wheelKey = ''; keepWheel = false; }
 
   // 뽑기: pick_car 로 차량을 받고, 이어서 car_state 로 같은 차 사람까지 받아 둠(둘 다 같은 요청을 다시 보내도 결과가 같음)
   async function pickAndState() {
@@ -323,9 +354,9 @@
       if (me !== mine) return;
       const k = person();
       if (st && Array.isArray(st.cars) && st.car) {
-        data = { key: k, cars: st.cars, car: st.car, members: Array.isArray(st.members) ? st.members : null };
+        data = { key: k, cars: st.cars, car: st.car, members: Array.isArray(st.members) ? st.members : null, drive: driveOf(st) };
       } else if (state() && state().cars.some((c) => c.id === id)) {
-        data = { key: k, cars: state().cars, car: id, members: null }; // 같은 차 사람은 곧 다시 받음
+        data = { key: k, cars: state().cars, car: id, members: null, drive: null }; // 같은 차 사람·운전 룰렛 정보는 곧 다시 받음
       } else {
         data = null;
         err = '차량은 정해졌어요. 차량 정보를 다시 받아 주세요.';
@@ -353,10 +384,182 @@
     }
   }
 
+  // ── 운전 룰렛(쏠라티 등 룰렛 차량에 탄 운전 후보만) ──
+  // 연출 시간(ms). 시험에서는 window.__TEST_TIMING__ 이 있을 때만 줄임(tests/helpers.mjs 의 fastTiming)
+  const T = { waitMs: 900, spinMs: 4200, holdMs: 1500 };
+  try { if (typeof window.__TEST_TIMING__ === 'function') Object.assign(T, window.__TEST_TIMING__(T)); } catch { /* 그대로 */ }
+  const WHEEL_COLORS = ['#4f6fd8', '#d9644a', '#2f9e78', '#8b5cf6', '#d99a1a', '#52617a'];
+  let wheelKey = '';      // 지금 그려진 룰렛의 칸(사람 id) — 같으면 다시 그리지 않음(돌아가는 중·멈춘 자리 유지)
+  let wheelRot = 0;       // 지금 룰렛의 회전 각도(도, 계속 늘어남)
+  let keepWheel = false;  // 이 화면에서 돌려서 끝난 뒤에는 둘 다 정해져도 멈춘 룰렛을 그대로 보여 줌
+  let autoTried = false;  // 후보가 한 명이면 화면에 들어와 처음 열렸을 때 한 번 저절로 저장함
+
+  const carName = (st, d) => { const c = st.cars.find((x) => x.id === d.car); return c ? c.name : d.car; };
+  // 룰렛에 올릴 사람: 올 때 차례(3명 이상)에는 갈 때 운전자를 뺀 나머지
+  const wheelPeople = (d) => (d.step === 'back' && d.go ? d.people.filter((p) => p.id !== d.go.id) : d.people);
+
+  // 메인의 "🎡 ○○ 운전 정하기" 단추: 룰렛 차량에 탄 후보에게만. 열리기 전에는 보이되 시각 안내, 끝나면 결과
+  function driveHome(st) {
+    const b = $('#goDrive');
+    if (!b) return; // index.html 이 예전 것이면 단추가 없음
+    const d = st && st.car ? driveOf(st) : null;
+    b.hidden = !(d && d.candidate);
+    if (b.hidden) return;
+    const done = d.step === 'done', todo = d.step === 'go' || d.step === 'back';
+    b.classList.toggle('is-done', done);
+    b.classList.toggle('is-todo', todo);
+    fill(b.querySelector('.mb-title'), `🎡 ${esc(carName(st, d))} 운전 정하기`);
+    fill($('#srDrive'), done ? '끝났어요.' : '');
+    const who = (p) => (p ? `<b>${esc(p.name)}</b>` : '');
+    let html;
+    if (!d.opened) html = `🔒 ${esc(kst(d.open_at))}부터 돌릴 수 있어요`;
+    else if (done) html = d.people.length === 1 ? `갈 때·올 때 ${who(d.go)}` : `갈 때 ${who(d.go)}<span class="sr-only"> · </span><span aria-hidden="true">·</span> 올 때 ${who(d.back)}`;
+    else if (d.people.length === 1) html = '👉 운전자를 확인해요<span class="mb-go">눌러요</span>';
+    else if (d.step === 'back') html = `갈 때 ${who(d.go)}<span class="sr-only"> · </span><span aria-hidden="true">·</span> 👉 올 때를 정해요<span class="mb-go">눌러요</span>`;
+    else html = '👉 갈 때 운전자를 정해요<span class="mb-go">눌러요</span>';
+    fill($('#stDrive'), html);
+    fill($('#pvDrive'), done ? '<span class="mb-edit">결과 보기</span>' : '');
+  }
+
+  // 룰렛 그리기: 칸마다 색, 이름은 가운데에서 바깥쪽으로(다섯 글자 이름까지 들어감). 바늘은 위쪽 가운데에 고정, 룰렛이 돎
+  function renderWheel(list) {
+    const key = list.map((p) => p.id).join(',');
+    if (key === wheelKey) return;
+    wheelKey = key; wheelRot = 0;
+    const w = $('#driveWheel'), seg = 360 / list.length;
+    const color = (i) => WHEEL_COLORS[i === list.length - 1 && i % WHEEL_COLORS.length === 0 && i > 0 ? 3 : i % WHEEL_COLORS.length]; // 마지막 칸이 첫 칸과 같은 색이 되지 않게
+    w.style.transition = 'none';
+    w.style.transform = 'rotate(0deg)';
+    w.dataset.rot = '0';
+    w.style.background = `conic-gradient(${list.map((p, i) => `${color(i)} ${i * seg}deg ${(i + 1) * seg}deg`).join(',')})`;
+    w.innerHTML = list.map((p, i) => `<span class="dw-lab${(i + 0.5) * seg > 180 ? ' flip' : ''}" data-id="${esc(p.id)}" style="--a:${(i + 0.5) * seg}deg"><span>${esc(p.name)}</span></span>`).join('');
+    w.getBoundingClientRect(); // 위의 즉시 이동이 먼저 끝나게
+    w.style.transition = '';
+  }
+  // 룰렛 칸 중 id 가 가운데 바늘 아래에 멈추게 돌림(움직임 줄이기면 바로). 결과는 이미 DB 가 정함 — 여기서는 보여 주기만
+  async function turnTo(id) {
+    const labs = [...$('#driveWheel').children], i = labs.findIndex((l) => l.dataset.id === String(id));
+    if (i < 0) return;
+    const seg = 360 / labs.length, jitter = (Math.random() - 0.5) * seg * 0.6; // 칸 안에서 조금 비껴 서게(결과와 상관없는 모양)
+    const delta = ((((-(i + 0.5) * seg - jitter - wheelRot) % 360) + 360) % 360);
+    const w = $('#driveWheel');
+    wheelRot += (reduced() ? 0 : 360 * 5) + delta;
+    w.dataset.rot = String(wheelRot); // 시험이 바늘 자리를 확인하는 용도
+    w.style.transform = `rotate(${wheelRot}deg)`;
+    if (!reduced()) await sleep(T.spinMs);
+    labs[i].classList.add('win');
+  }
+
+  function paintDrive() {
+    const st = state(), d = st && driveOf(st);
+    const ready = !!(d && d.candidate);
+    const n = ready ? d.people.length : 0;
+    const spinning = $('#driveWheelBox').dataset.state === 'spin';
+    $('#driveRetry').hidden = !!st || !err;
+    $('#driveSub').textContent = ready ? `${carName(st, d)} 운전 후보 ${n}명 중에서 정해요` : '';
+    const done = ready && d.step === 'done';
+    const open = ready && d.opened && !done;
+    // 룰렛: 후보가 둘 이상이고, 아직 정하는 중이거나 방금 돌려서 멈춘 모습을 보여 주는 동안
+    const wheel = ready && n > 1 && (!done || keepWheel);
+    $('#driveWheelBox').hidden = !wheel;
+    if (wheel && !done && !spinning) renderWheel(wheelPeople(d));
+    const rows = [];
+    if (ready && d.go) rows.push(n === 1 ? ['갈 때·올 때 운전', d.go] : ['갈 때 운전', d.go]);
+    if (ready && d.back && n > 1) rows.push(['올 때 운전', d.back, n === 2 ? '남은 한 명이 올 때 운전해요' : '']);
+    else if (ready && d.step === 'back') rows.push(['올 때 운전', null]);
+    fill($('#driveResult'), rows.map(([lab, p, note]) => `<li><span class="drive-lab">${lab}</span>${p ? `<b>${esc(p.name)}</b><small>${esc(p.dept)}</small>` : '<small>아직 안 정했어요</small>'}${note ? `<small class="drive-note">${note}</small>` : ''}</li>`).join(''));
+    $('#driveResult').hidden = !rows.length;
+    const btn = $('#driveBtn');
+    btn.hidden = !ready || done;
+    btn.disabled = ready && !d.opened;
+    btn.textContent = n === 1 ? '🎡 운전자 확인하기' : d && d.step === 'back' ? '🎡 올 때 운전 돌리기' : '🎡 갈 때 운전 돌리기';
+    $('#driveHomeBtn').classList.toggle('primary', done || !ready);
+    if (spinning) return; // 돌리는 중의 문구는 driveSpin 이 정함
+    let text;
+    if (!st) text = err || '운전 정보를 불러오는 중…';
+    else if (!ready) text = '운전 룰렛을 쓸 수 없어요. 메인으로 돌아가 주세요.';
+    else if (!d.opened) text = `<span class="car-ask">🔒 ${esc(kst(d.open_at))}부터<span class="sr-only"> </span> 돌릴 수 있어요<span class="sr-only">. </span></span><span class="car-tags"><span class="car-tag">그때까지는 돌리기가 막혀 있어요</span><span class="sr-only">.</span></span>`;
+    else if (done) text = n === 1 ? '후보가 한 명이라 룰렛 없이 정해졌어요.' : '🎉 운전자가 정해졌어요!';
+    else if (n === 1) text = '후보가 한 명이라 룰렛 없이 정해져요.';
+    else text = `<span class="car-ask">${d.step === 'back' ? '이제 올 때 운전자를 정해요' : '갈 때 운전자를 룰렛으로 정해요'}<span class="sr-only">. </span></span><span class="car-tags"><span class="car-tag">${d.step === 'back' ? '남은 후보 중에서' : '한 번만 돌릴 수 있어요'}</span><span class="sr-only">.</span></span>`;
+    fill($('#driveText'), text);
+  }
+
+  function showDrive() {
+    who();
+    keepWheel = false; autoTried = false; wheelKey = '';
+    $('#driveWheelBox').dataset.state = '';
+    $('#driveWheelBox').style.setProperty('--spin', `${T.spinMs}ms`);
+    paintDrive();
+    screen('drive');
+    load();
+  }
+  // 후보가 한 명이면 룰렛 없이 갈 때·올 때 모두 그 사람으로 저장해야 하니, 열린 화면에서 한 번 저절로 부름(실패하면 단추로 다시)
+  function autoSingle() {
+    const st = state(), d = st && driveOf(st);
+    if (autoTried || busy || !d || !d.candidate || !d.opened || d.people.length !== 1 || d.step === 'done') return;
+    autoTried = true;
+    driveSpin().catch((e) => showError(e.message));
+  }
+
+  // 돌리기: car_drive_spin 으로 DB 가 정한 결과를 받아 룰렛을 그 자리에 멈춤. 이미 정해져 있었으면(다른 후보가 먼저 돌림) 돌리지 않고 같은 결과를 보여 줌
+  async function driveSpin() {
+    if (busy || !me) return;
+    const st0 = state(), d0 = st0 && driveOf(st0);
+    if (!d0 || !d0.candidate || !d0.opened || d0.step === 'done') return;
+    const mine = me, n = d0.people.length, step = n > 1 && d0.step === 'back' ? 'back' : 'go';
+    const controls = () => all('#driveCard .back, #topbar .logout');
+    const box = $('#driveWheelBox');
+    $('#driveBtn').disabled = true;
+    controls().forEach((el) => { el.disabled = true; });
+    busy = true;
+    box.dataset.state = 'spin';
+    fill($('#driveText'), n === 1 ? '운전자를 확인하는 중…' : '룰렛을 돌리는 중…');
+    let fail = null;
+    try {
+      const [r] = await Promise.all([call('car_drive_spin', { p_dept: me.dept, p_name: me.name, p_step: step }), n > 1 && !reduced() ? sleep(T.waitMs) : null]);
+      if (me !== mine) return;
+      const nd = driveOf(r); // r = {step, already, drive}
+      const hit = nd && (step === 'back' ? nd.back : nd.go);
+      if (!nd || !hit) throw new Error('결과를 받지 못했어요. 다시 눌러 주세요.');
+      gen++; // 이미 보낸 예전 받기는 결과가 없던 때의 것일 수 있어 버림
+      if (state()) data = { ...data, drive: nd };
+      if (n > 1 && !r.already) {
+        await turnTo(hit.id);
+        keepWheel = true;
+        fill($('#driveText'), `${step === 'back' ? '올' : '갈'} 때 운전은 <b>${esc(hit.name)}</b>님!`);
+        if (!reduced()) await sleep(T.holdMs);
+      }
+    } catch (e) {
+      fail = e;
+    } finally {
+      busy = false;
+      box.dataset.state = '';
+      $('#driveBtn').disabled = false;
+      controls().forEach((el) => { el.disabled = false; });
+    }
+    if (me !== mine) return;
+    if (!fail) { paintHome(); paintDrive(); return; }
+    showError(fail.message);
+    paintDrive();
+    await load(); // 다른 후보가 먼저 정했거나 열리는 시각이 바뀐 경우 등 지금 상태를 다시 받음
+    if (me !== mine) return;
+    const d1 = state() && driveOf(state());
+    if (d1 && d1.step === 'done') showError('');
+    else if (/명단에 없는/.test(fail.message)) {
+      await resync(true).catch(() => {}); // 명단에서 빠졌으면 로그인 화면에서 이유를 알려 줌
+    }
+  }
+
   // ── 연결: 단추·뽑기·다시 받기 ──
   $('#goCar').addEventListener('click', guard(() => { enter(); show(); }));
   $('#carBtn').addEventListener('click', guard(pick));
   $('#carRetry').addEventListener('click', () => { err = ''; paintScreen(); load(); });
+  if ($('#goDrive')) { // index.html 이 예전 것이면 룰렛 화면이 없음
+    $('#goDrive').addEventListener('click', guard(() => { enter(); showDrive(); }));
+    $('#driveBtn').addEventListener('click', guard(driveSpin));
+    $('#driveRetry').addEventListener('click', () => { err = ''; paintDrive(); load(); });
+  }
 
   window.Car = { home, load, ensure, reset, paint: () => paintScreen() };
 })();
