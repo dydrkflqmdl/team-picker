@@ -1330,6 +1330,27 @@ language sql stable set search_path = public as $$
   from (select coalesce(car_pool_cfg(), '{}'::jsonb) as pl) s
 $$;
 
+-- 운전 룰렛 잠금용 셈: {차량을 가진 후보 수, 셈에 든 후보 수}. 셈에 드는 후보 = config 'car_drive_pool' 의 people 가운데 명단에 있고 차량 목록의 운전자가 아닌 사람.
+-- '차량을 가졌다' = people.car 가 null 이 아님(어느 차량이든. 룰렛 차량 pool.car 만이 아님). 규칙이 없거나 틀리면 null. 차량 목록을 못 읽으면 운전자는 없는 것으로 본다.
+create or replace function public.car_pool_progress() returns int[]
+language plpgsql stable set search_path = public as $$
+declare
+  pl  jsonb := coalesce(car_pool_cfg(), '{}'::jsonb);
+  drv bigint[] := '{}';
+begin
+  if not (pl ? 'car') then
+    return null;
+  end if;
+  begin
+    select coalesce(array_agg(c.driver) filter (where c.driver is not null), '{}') into drv from car_list() c;
+  exception when others then
+    drv := '{}';
+  end;
+  return (select array[count(*) filter (where p.car is not null)::int, count(*)::int]
+          from people p
+          where p.id in (select x::bigint from jsonb_array_elements_text(pl->'people') x) and p.id <> all (drv));
+end $$;
+
 -- ── 운전 룰렛(운전 후보 중 pool.car 에 탄 사람들끼리 갈 때·올 때 운전자를 뽑음) ──────
 -- 룰렛이 열리는 때: 2026-12-17(목) 00:00 한국 시간부터. 이 시각은 이 함수에만 적는다(바꿀 때 이 파일을 다시 Run).
 create or replace function public.car_drive_open_at() returns timestamptz
@@ -1399,8 +1420,10 @@ end $$;
 -- 화면용 룰렛 정보(참가자 car_state 의 'drive'·진행자 board_cars 의 'drive'): 설정이 없거나 틀리면 null. 아니면
 -- {"car": 룰렛 차량 id, "candidate": 내가 룰렛 후보인지(p_me 가 null 이면 false), "people": [{id, dept, name}] (후보 = pool.car 에 탄 운전 후보, 부서·이름 순),
 --  "open_at": 열리는 시각(timestamptz), "opened": 지금 열렸는지,
+--  "picked": 차량을 가진 후보 수(int), "total": 셈에 든 후보 전체 수(int) — 후보 전원이 어느 차량이든 차량을 가져야 돌릴 수 있다(car_pool_progress 설명),
 --  "go": {id, dept, name} 또는 null(갈 때 운전자), "back": 같은 모양(올 때 운전자),
---  "step": 'none'(후보 없음) | 'closed'(아직 안 열림) | 'go'(갈 때 운전자를 정할 차례) | 'back'(올 때 차례) | 'done'(둘 다 정해짐)}
+--  "step": 'none'(후보 없음) | 'closed'(아직 안 열림) | 'wait'(열렸지만 후보 전원이 아직 차량을 안 뽑음) | 'go'(갈 때 운전자를 정할 차례) | 'back'(올 때 차례) | 'done'(둘 다 정해짐)}
+-- step 순서: none > closed(시각이 먼저) > wait > go·back·done. 저장된 결과(go 나 back 이 있음)가 있으면 wait 로 되돌리지 않고 그 결과대로 go·back·done 을 보인다.
 create or replace function public.car_drive_info(p_me bigint) returns jsonb
 language plpgsql stable set search_path = public as $$
 declare
@@ -1408,6 +1431,7 @@ declare
   sv     jsonb;
   g      bigint;
   b      bigint;
+  pr     int[] := car_pool_progress();
   opened boolean := now() >= car_drive_open_at();
 begin
   if pool is null then
@@ -1423,9 +1447,12 @@ begin
                from people p where p.id = any (pool)),
     'open_at', car_drive_open_at(),
     'opened', opened,
+    'picked', pr[1],
+    'total', pr[2],
     'go', (select jsonb_build_object('id', p.id, 'dept', p.dept, 'name', p.name) from people p where p.id = g),
     'back', (select jsonb_build_object('id', p.id, 'dept', p.dept, 'name', p.name) from people p where p.id = b),
     'step', case when cardinality(pool) = 0 then 'none' when not opened then 'closed'
+                 when g is null and b is null and pr[1] < pr[2] then 'wait'
                  when g is null then 'go' when b is null then 'back' else 'done' end);
 end $$;
 
@@ -1789,6 +1816,8 @@ end $$;
 
 -- 운전 룰렛 저장: 후보(config 'car_drive_pool' 의 people 중 지금 pool.car 에 탄 사람)가 자기 이름으로 부른다. p_step = 'go'(갈 때) | 'back'(올 때).
 -- 참가자 화면에는 비밀번호가 없어서 확인은 모두 여기서 한다: 1) 명단에 있는 사람 2) 열린 때(car_drive_open_at() 이후) 3) 지금 룰렛 차량(pool.car)에 탄 운전 후보.
+-- 4) 후보 전원이 차량을 뽑은 뒤: 셈에 든 후보(car_pool_progress — 명단에 있고 운전자가 아닌 후보) 모두가 어느 차량이든 차량을 가져야 한다.
+--    저장된 결과가 이미 있으면 이 잠금과 상관없이 그 결과를 돌려준다(already).
 -- 무작위는 DB 가 고르고 화면은 그 결과(drive.go·drive.back)로 룰렛을 연출한다.
 --   후보 1명: 룰렛 없이 갈 때·올 때 모두 그 사람으로 저장한다(어느 단계로 불러도 둘 다 저장).
 --   후보 2명 이상: 'go' 가 갈 때 운전자를 후보 중에서 뽑아 저장한다. 'back' 은 갈 때 운전자를 뺀 나머지에서 뽑는다(같은 사람이 둘 다 되지 않음).
@@ -1798,7 +1827,8 @@ end $$;
 -- 돌려주는 값: {"step": p_step, "already": 이미 정해져 있던 결과를 돌려준 것인지, "drive": car_drive_info 와 같은 모양(go·back 에 결과)}
 -- 오류 문구: '보낸 내용이 올바르지 않아요. 새로고침한 뒤 다시 해 주세요.'(단계가 go·back 이 아님) · '명단에 없는 부서·이름이에요.' ·
 --   '운전 룰렛은 12월 17일(목) 0시부터 열려요.'(열리기 전. 날짜·시각은 car_drive_open_at() 에서 만듦) ·
---   '운전 룰렛 설정이 없거나 틀려요. 진행자에게 말해 주세요.' · '운전 룰렛은 해당 차량에 탄 운전 후보만 돌릴 수 있어요.' · '먼저 갈 때 운전자를 정해 주세요.'
+--   '운전 룰렛 설정이 없거나 틀려요. 진행자에게 말해 주세요.' · '운전 룰렛은 해당 차량에 탄 운전 후보만 돌릴 수 있어요.' ·
+--   '운전 후보 N명 중 M명이 차량을 뽑았어요. 모두 뽑으면 돌릴 수 있어요.'(저장된 결과가 없고 전원이 안 뽑음) · '먼저 갈 때 운전자를 정해 주세요.'
 -- 저장된 결과는 차량 배정이 바뀌어 후보 구성이 달라지는 순간 지워진다(car_drive_sync — pick_car·admin_set_car·admin_set_cars·admin_shuffle('car')·admin_remove·admin_clear_cars·admin_reset_all). 손으로 지우려면 admin_clear('car_drive').
 create or replace function public.car_drive_spin(p_dept text, p_name text, p_step text) returns json
 language plpgsql security definer set search_path = public as $$
@@ -1809,6 +1839,7 @@ declare
   g      bigint;
   b      bigint;
   n      int;
+  pr     int[];
   at_    timestamp;
   fresh  boolean := false;
 begin
@@ -1842,6 +1873,10 @@ begin
   sv := car_drive_saved();
   g := (sv->>'go')::bigint;
   b := (sv->>'back')::bigint;
+  pr := car_pool_progress();
+  if g is null and b is null and pr[1] < pr[2] then
+    raise exception '운전 후보 %명 중 %명이 차량을 뽑았어요. 모두 뽑으면 돌릴 수 있어요.', pr[2], pr[1];
+  end if;
 
   if p_step = 'back' and g is null and n > 1 then
     raise exception '먼저 갈 때 운전자를 정해 주세요.';
@@ -1868,7 +1903,7 @@ end $$;
 
 -- 차량 뽑기 실행 권한(이 묶음의 함수만). 안쪽 함수(car_check·car_list·car_caps·car_caps_of·car_draw)는 아무도 직접 못 부른다.
 revoke all on function public.car_check(jsonb), public.car_list(), public.car_caps(), public.car_caps_of(jsonb), public.car_draw(bigint),
-  public.car_cfg_ids(), public.car_fixed_map(), public.car_pool_cfg(), public.car_pool_ids(),
+  public.car_cfg_ids(), public.car_fixed_map(), public.car_pool_cfg(), public.car_pool_ids(), public.car_pool_progress(),
   public.car_drive_open_at(), public.car_drive_saved(), public.car_drive_sync(), public.car_drive_info(bigint) from public, anon, authenticated;
 revoke all on function
   public.pick_car(text, text), public.car_state(text, text), public.car_drive_spin(text, text, text),

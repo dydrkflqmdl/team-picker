@@ -5,7 +5,7 @@
 //   Car.load()      car_state 를 새로 받음                            Car.reset()   로그아웃·로그인 화면에서 비움
 //   Car.paint()     차량 화면을 지금 상태로 다시 그림
 // 운전 룰렛: car_state 의 drive(룰렛 차량에 탄 사람에게만 값, 아니면 null)를 같은 받기로 함께 받음. 후보에게만 메인에 단추(#goDrive)가 생기고 룰렛 화면(#driveCard)으로 감.
-//   무작위는 DB(car_drive_spin)가 정하고, 화면은 돌아온 결과(drive.go·drive.back)에 바늘이 멈추게 돌리기만 함. 룰렛 차량에 탄 모든 사람의 차량 화면·메인 줄에는 정해진 운전자 꼬리표가 붙음
+//   무작위는 DB(car_drive_spin)가 정하고, 화면은 돌아온 결과(drive.go·drive.back)의 칸에 바늘이 멈추게 돌리기만 함. 후보 전원이 차량을 뽑기 전(drive.step 'wait', picked/total)에는 룰렛은 보이되 돌리기만 막음. 룰렛 차량에 탄 모든 사람의 차량 화면·메인 줄에는 정해진 운전자 꼬리표가 붙음
 // 마감 없음: 점심·조식·자유시간과 달리 차량 뽑기는 마감이 없어 진행자가 정할 때까지 각자 뽑을 수 있음(서버 pick_car 도 마감으로 거절하지 않음)
 (function () {
   // 차량 색(차량 목록 순서대로 돌려 씀)
@@ -364,17 +364,21 @@
 
   // ── 운전 룰렛(쏠라티 등 룰렛 차량에 탄 운전 후보만) ──
   // 연출 시간(ms). 시험에서는 window.__TEST_TIMING__ 이 있을 때만 줄임(tests/helpers.mjs 의 fastTiming)
-  const T = { waitMs: 900, spinMs: 4200, holdMs: 1500 };
+  // spinMs = 가속이 끝난 뒤 느려지는 시간 기준(실제로는 4.4~5.6초, 가속 0.3초까지 4.7~5.9초), waitMs = 응답을 기다리며 떠는 최소 시간, reducedSpinMs = 동작 줄이기에서 돌아가는 시간(시험에서도 줄이지 않음)
+  const T = { waitMs: 500, spinMs: 5000, holdMs: 1500, reducedSpinMs: 1500 };
   try { if (typeof window.__TEST_TIMING__ === 'function') Object.assign(T, window.__TEST_TIMING__(T)); } catch { /* 그대로 */ }
   const WHEEL_COLORS = ['#4f6fd8', '#d9644a', '#2f9e78', '#8b5cf6', '#d99a1a', '#52617a'];
   let wheelKey = '';      // 지금 그려진 룰렛의 칸(사람 id) — 같으면 다시 그리지 않음(돌아가는 중·멈춘 자리 유지)
-  let wheelRot = 0;       // 지금 룰렛의 회전 각도(도, 계속 늘어남)
+  let wheelRot = 0;       // 지금 룰렛의 회전 각도(도, 계속 늘어남. 칸 i 는 룰렛 각도 [i*seg, (i+1)*seg) — 바늘은 위쪽 가운데라 바늘 아래 각도는 -wheelRot)
   let keepWheel = false;  // 이 화면에서 돌려서 끝난 뒤에는 둘 다 정해져도 멈춘 룰렛을 그대로 보여 줌
   let autoTried = false;  // 후보가 한 명이면 화면에 들어와 처음 열렸을 때 한 번 저절로 저장함
 
   const carName = (st, d) => { const c = st.cars.find((x) => x.id === d.car); return c ? c.name : d.car; };
   // 룰렛에 올릴 사람: 올 때 차례(3명 이상)에는 갈 때 운전자를 뺀 나머지
   const wheelPeople = (d) => (d.step === 'back' && d.go ? d.people.filter((p) => p.id !== d.go.id) : d.people);
+
+  // 후보 전원이 차량을 뽑았는지 안내용 "3/5명"(서버가 picked·total 을 주면)
+  const pickedText = (d) => (Number.isFinite(d.picked) && Number.isFinite(d.total) ? `${d.picked}/${d.total}명` : '몇 명');
 
   // 메인의 "🎡 ○○ 운전 정하기" 단추: 룰렛 차량에 탄 후보에게만. 열리기 전에는 보이되 시각 안내, 끝나면 결과
   function driveHome(st) {
@@ -391,6 +395,7 @@
     const who = (p) => (p ? `<b>${esc(p.name)}</b>` : '');
     let html;
     if (!d.opened) html = `🔒 ${esc(kst(d.open_at))}부터 돌릴 수 있어요`;
+    else if (d.step === 'wait') html = `🔒 운전 후보 ${pickedText(d)}이 차량을 뽑았어요 · 모두 뽑으면 돌릴 수 있어요`;
     else if (done) html = d.people.length === 1 ? `갈 때·올 때 ${who(d.go)}` : `갈 때 ${who(d.go)}<span class="sr-only"> · </span><span aria-hidden="true">·</span> 올 때 ${who(d.back)}`;
     else if (d.people.length === 1) html = '👉 운전자를 확인해요<span class="mb-go">눌러요</span>';
     else if (d.step === 'back') html = `갈 때 ${who(d.go)}<span class="sr-only"> · </span><span aria-hidden="true">·</span> 👉 올 때를 정해요<span class="mb-go">눌러요</span>`;
@@ -399,44 +404,82 @@
     fill($('#pvDrive'), done ? '<span class="mb-edit">결과 보기</span>' : '');
   }
 
-  // 룰렛 그리기: 칸마다 색, 이름은 가운데에서 바깥쪽으로(다섯 글자 이름까지 들어감). 바늘은 위쪽 가운데에 고정, 룰렛이 돎
+  // 룰렛 그리기: 칸마다 색, 가장자리에 핀(칸 경계). 이름은 룰렛이 돌아도 늘 똑바로 서 있게 칸 가운데에 두고 룰렛 각도(--rot)의 반대로 돌림. 바늘은 위쪽 가운데에 고정
   function renderWheel(list) {
     const key = list.map((p) => p.id).join(',');
     if (key === wheelKey) return;
-    wheelKey = key; wheelRot = 0;
     const w = $('#driveWheel'), seg = 360 / list.length;
+    wheelKey = key; wheelRot = 360 - seg / 2; // 처음에는 바늘이 첫 칸 한가운데(핀 위가 아님)
     const color = (i) => WHEEL_COLORS[i === list.length - 1 && i % WHEEL_COLORS.length === 0 && i > 0 ? 3 : i % WHEEL_COLORS.length]; // 마지막 칸이 첫 칸과 같은 색이 되지 않게
-    w.style.transition = 'none';
-    w.style.transform = 'rotate(0deg)';
-    w.dataset.rot = '0';
-    w.style.background = `conic-gradient(${list.map((p, i) => `${color(i)} ${i * seg}deg ${(i + 1) * seg}deg`).join(',')})`;
-    w.innerHTML = list.map((p, i) => `<span class="dw-lab${(i + 0.5) * seg > 180 ? ' flip' : ''}" data-id="${esc(p.id)}" style="--a:${(i + 0.5) * seg}deg"><span>${esc(p.name)}</span></span>`).join('');
-    w.getBoundingClientRect(); // 위의 즉시 이동이 먼저 끝나게
-    w.style.transition = '';
-  }
-  // 룰렛 칸 중 id 가 가운데 바늘 아래에 멈추게 돌림(움직임 줄이기면 바로). 결과는 이미 DB 가 정함 — 여기서는 보여 주기만
-  async function turnTo(id) {
-    const labs = [...$('#driveWheel').children], i = labs.findIndex((l) => l.dataset.id === String(id));
-    if (i < 0) return;
-    const seg = 360 / labs.length, jitter = (Math.random() - 0.5) * seg * 0.6; // 칸 안에서 조금 비껴 서게(결과와 상관없는 모양)
-    const delta = ((((-(i + 0.5) * seg - jitter - wheelRot) % 360) + 360) % 360);
-    const w = $('#driveWheel');
-    wheelRot += (reduced() ? 0 : 360 * 5) + delta;
-    w.dataset.rot = String(wheelRot); // 시험이 바늘 자리를 확인하는 용도
     w.style.transform = `rotate(${wheelRot}deg)`;
-    if (!reduced()) await sleep(T.spinMs);
-    labs[i].classList.add('win');
+    w.style.setProperty('--rot', `${wheelRot}deg`);
+    w.style.setProperty('--mw', String(Math.min(0.36, 0.6 * Math.sin(seg * Math.PI / 360)))); // 이름이 쓸 폭(룰렛 지름 비율): 좁은 칸이면 이웃 칸을 넘지 않게
+    w.dataset.rot = String(wheelRot);
+    w.dataset.at = String(list[0].id); // 바늘이 가리키는 칸(돌아가는 동안 계속 바뀜)
+    delete w.dataset.stopId;           // 멈춘 칸(돌기가 끝나면 생김)
+    w.style.background = `conic-gradient(${list.map((p, i) => `${color(i)} ${i * seg}deg ${(i + 1) * seg}deg`).join(',')})`;
+    w.innerHTML = list.map((p, i) => `<i class="dw-peg" style="--a:${i * seg}deg"></i><span class="dw-lab" data-id="${esc(p.id)}" style="--a:${(i + 0.5) * seg}deg"><span>${esc(p.name)}</span></span>`).join('');
+    $('#driveWheelBox .dw-pointer').style.transform = '';
+  }
+  // 룰렛을 돌려 칸 id 가 바늘 아래에 멈추게 함(끝나면 이 약속이 이행됨). 결과는 이미 DB 가 정함 — 여기서는 보여 주기만.
+  //  처음 잠깐 빨라지고(가속 ramp) → 거의 같은 빠르기로 시작해 천천히 서는 3차 감속(남은 각도 = 전체 × (1-p)³): 맨 마지막 칸 넘김이 가장 느림.
+  //  멈출 각도: 칸 가운데에서 ±35% 안 아무 데(칸 경계에서 15% 이상 안쪽), 바퀴 수는 처음 빠르기가 자연스럽게 이어지도록 고름. 동작 줄이기: 바늘 튕김 없이 reducedSpinMs 동안 한 바퀴 남짓 돌고 섬
+  //  바늘: 칸 경계(핀)가 바늘을 지나는 동안 핀에 밀려 휘었다가(스프링) 지나가면 튕겨 돌아옴
+  function spinWheel(id) {
+    return new Promise((resolve) => {
+      const w = $('#driveWheel'), ptr = $('#driveWheelBox .dw-pointer'), labs = [...w.querySelectorAll('.dw-lab')];
+      const i = labs.findIndex((l) => l.dataset.id === String(id));
+      if (i < 0) { resolve(); return; }
+      const n = labs.length, seg = 360 / n, fancy = !reduced(), mod = (x, m) => ((x % m) + m) % m;
+      const base = wheelRot, v0 = 0.9 * 5000 / T.spinMs, ramp = fancy ? 0.06 * T.spinMs : 0; // v0: 도/ms
+      const target = mod(-(i + 0.5) * seg - (Math.random() - 0.5) * seg * 0.7, 360), delta = mod(target - (base + v0 * ramp / 2), 360);
+      const total = fancy ? delta + 360 * Math.max(3, Math.round((v0 * T.spinMs / 3 - delta) / 360)) : delta + 360;
+      const D = fancy ? 3 * total / v0 : T.reducedSpinMs;
+      const pw = Math.min(0.12 * seg, 10); // 핀이 바늘을 미는 구간(도)
+      const t0 = performance.now();
+      let last = t0, th = 0, om = 0, at = -1, finished = false, settled = false;
+      delete w.dataset.stopId;
+      labs.forEach((l) => l.classList.remove('win'));
+      const frame = () => {
+        if (settled) return;
+        const now = performance.now(), t = now - t0, p = Math.min(1, Math.max(0, (t - ramp) / D));
+        const rot = t < ramp ? base + v0 * t * t / (2 * ramp) : base + v0 * ramp / 2 + total * (1 - (1 - p) ** 3);
+        wheelRot = rot;
+        w.style.transform = `rotate(${rot}deg)`;
+        w.style.setProperty('--rot', `${rot}deg`);
+        w.dataset.rot = String(rot);
+        const idx = Math.floor(mod(-rot, 360) / seg);
+        if (idx !== at) { at = idx; w.dataset.at = labs[idx].dataset.id; }
+        if (fancy) {
+          const dt = Math.min(0.04, (now - last) / 1000), s = mod(-rot, seg); // s: 바늘이 칸 아래쪽 경계(핀)에서 얼마나 떨어졌나
+          last = now;
+          om += (1400 * ((s < pw ? -22 * (1 - s / pw) : 0) - th) - 30 * om) * dt;
+          th = Math.max(-40, Math.min(10, th + om * dt));
+          ptr.style.transform = `rotate(${th}deg)`;
+        }
+        if (p >= 1 && !finished) {
+          finished = true;
+          w.dataset.stopId = String(id);
+          labs[i].classList.add('win');
+          resolve();
+        }
+        if (finished && Math.abs(th) < 0.05 && Math.abs(om) < 1) { settled = true; ptr.style.transform = ''; return; }
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+      setTimeout(frame, ramp + D + 300); // 탭이 가려져 화면 갱신이 멈춰도 끝에는 제자리에 서게
+    });
   }
 
   function paintDrive() {
     const st = state(), d = st && driveOf(st);
     const ready = !!(d && d.candidate);
     const n = ready ? d.people.length : 0;
-    const spinning = $('#driveWheelBox').dataset.state === 'spin';
+    const spinning = !!$('#driveWheelBox').dataset.state; // 'wait'(응답을 기다리며 떪) 또는 'spin'(돌아감)
     $('#driveRetry').hidden = !!st || !err;
     $('#driveSub').textContent = ready ? `${carName(st, d)} 운전 후보 ${n}명 중에서 정해요` : '';
     const done = ready && d.step === 'done';
-    const open = ready && d.opened && !done;
+    const lock = ready && d.opened && d.step === 'wait'; // 열렸지만 후보 전원이 아직 차량을 안 뽑음: 룰렛은 보이되 돌리기만 막음
     // 룰렛: 후보가 둘 이상이고, 아직 정하는 중이거나 방금 돌려서 멈춘 모습을 보여 주는 동안
     const wheel = ready && n > 1 && (!done || keepWheel);
     $('#driveWheelBox').hidden = !wheel;
@@ -449,7 +492,8 @@
     $('#driveResult').hidden = !rows.length;
     const btn = $('#driveBtn');
     btn.hidden = !ready || done;
-    btn.disabled = ready && !d.opened;
+    btn.disabled = ready && (!d.opened || lock);
+    $('#driveWheelBox').classList.toggle('locked', lock);
     btn.textContent = n === 1 ? '🎡 운전자 확인하기' : d && d.step === 'back' ? '🎡 올 때 운전 돌리기' : '🎡 갈 때 운전 돌리기';
     $('#driveHomeBtn').classList.toggle('primary', done || !ready);
     if (spinning) return; // 돌리는 중의 문구는 driveSpin 이 정함
@@ -457,6 +501,7 @@
     if (!st) text = err || '운전 정보를 불러오는 중…';
     else if (!ready) text = '운전 룰렛을 쓸 수 없어요. 메인으로 돌아가 주세요.';
     else if (!d.opened) text = `<span class="car-ask">🔒 ${esc(kst(d.open_at))}부터<span class="sr-only"> </span> 돌릴 수 있어요<span class="sr-only">. </span></span><span class="car-tags"><span class="car-tag">그때까지는 돌리기가 막혀 있어요</span><span class="sr-only">.</span></span>`;
+    else if (lock) text = `<span class="car-ask">🔒 운전 후보 ${pickedText(d)}이 차량을 뽑았어요<span class="sr-only">. </span></span><span class="car-tags"><span class="car-tag">모두 뽑으면 돌릴 수 있어요</span><span class="sr-only">.</span></span>`;
     else if (done) text = n === 1 ? '후보가 한 명이라 룰렛 없이 정해졌어요.' : '🎉 운전자가 정해졌어요!';
     else if (n === 1) text = '후보가 한 명이라 룰렛 없이 정해져요.';
     else text = `<span class="car-ask">${d.step === 'back' ? '이제 올 때 운전자를 정해요' : '갈 때 운전자를 룰렛으로 정해요'}<span class="sr-only">. </span></span><span class="car-tags"><span class="car-tag">${d.step === 'back' ? '남은 후보 중에서' : '한 번만 돌릴 수 있어요'}</span><span class="sr-only">.</span></span>`;
@@ -467,7 +512,6 @@
     who();
     keepWheel = false; autoTried = false; wheelKey = '';
     $('#driveWheelBox').dataset.state = '';
-    $('#driveWheelBox').style.setProperty('--spin', `${T.spinMs}ms`);
     paintDrive();
     screen('drive');
     load();
@@ -475,7 +519,7 @@
   // 후보가 한 명이면 룰렛 없이 갈 때·올 때 모두 그 사람으로 저장해야 하니, 열린 화면에서 한 번 저절로 부름(실패하면 단추로 다시)
   function autoSingle() {
     const st = state(), d = st && driveOf(st);
-    if (autoTried || busy || !d || !d.candidate || !d.opened || d.people.length !== 1 || d.step === 'done') return;
+    if (autoTried || busy || !d || !d.candidate || !d.opened || d.people.length !== 1 || d.step === 'done' || d.step === 'wait') return;
     autoTried = true;
     driveSpin().catch((e) => showError(e.message));
   }
@@ -484,14 +528,14 @@
   async function driveSpin() {
     if (busy || !me) return;
     const st0 = state(), d0 = st0 && driveOf(st0);
-    if (!d0 || !d0.candidate || !d0.opened || d0.step === 'done') return;
+    if (!d0 || !d0.candidate || !d0.opened || d0.step === 'done' || d0.step === 'wait') return;
     const mine = me, n = d0.people.length, step = n > 1 && d0.step === 'back' ? 'back' : 'go';
     const controls = () => all('#driveCard .back, #topbar .logout');
     const box = $('#driveWheelBox');
     $('#driveBtn').disabled = true;
     controls().forEach((el) => { el.disabled = true; });
     busy = true;
-    box.dataset.state = 'spin';
+    box.dataset.state = 'wait';
     fill($('#driveText'), n === 1 ? '운전자를 확인하는 중…' : '룰렛을 돌리는 중…');
     let fail = null;
     try {
@@ -503,7 +547,8 @@
       gen++; // 이미 보낸 예전 받기는 결과가 없던 때의 것일 수 있어 버림
       if (state()) data = { ...data, drive: nd };
       if (n > 1 && !r.already) {
-        await turnTo(hit.id);
+        box.dataset.state = 'spin';
+        await spinWheel(hit.id);
         keepWheel = true;
         fill($('#driveText'), `${step === 'back' ? '올' : '갈'} 때 운전은 <b>${esc(hit.name)}</b>님!`);
         if (!reduced()) await sleep(T.holdMs);

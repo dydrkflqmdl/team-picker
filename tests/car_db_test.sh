@@ -1035,7 +1035,7 @@ eq "단계가 go·back 이 아니면 거절" "P0001|보낸 내용이 올바르�
 eq "단계가 null 이면 거절" "P0001|보낸 내용이 올바르지 않아요. 새로고침한 뒤 다시 해 주세요." "$(errof "car_drive_spin('$(pdept $P2)', '$(pname $P2)', null)")"
 eq "갈 때보다 먼저 올 때를 부르면 거절(후보 3명)" "P0001|먼저 갈 때 운전자를 정해 주세요." "$(errof "car_drive_spin('$(pdept $P2)', '$(pname $P2)', 'back')")"
 eq "거절만 했으니 저장된 것 없음" "0" "$(sql "select count(*) from config where key = 'car_drive'")"
-eq "참가자(anon)는 안쪽 함수를 직접 못 부름" "6" "$(for f in "car_drive_open_at()" "car_drive_saved()" "car_drive_info(1)" "car_pool_ids()" "car_pool_cfg()" "car_drive_sync()"; do anon "select $f"; done | grep -c 'permission denied')"
+eq "참가자(anon)는 안쪽 함수를 직접 못 부름" "7" "$(for f in "car_drive_open_at()" "car_drive_saved()" "car_drive_info(1)" "car_pool_ids()" "car_pool_cfg()" "car_drive_sync()" "car_pool_progress()"; do anon "select $f"; done | grep -c 'permission denied')"
 eq "car_fixed_map·car_cfg_ids 도 못 부름" "2" "$(for f in "car_fixed_map()" "car_cfg_ids()"; do anon "select $f"; done | grep -c 'permission denied')"
 
 title "운전 룰렛: 후보 3명 — 갈 때·올 때, 다시 눌러도 같은 결과"
@@ -1057,7 +1057,7 @@ S2=$(stq $P2 "->'drive'->'go'->>'name'")/$(stq $P2 "->'drive'->'back'->>'name'")
 eq "같은 차(car1)에 탄 후보 아닌 사람(P5)도 결과가 같게 보임" "$S2" "$(stq $P5 "->'drive'->'go'->>'name'")/$(stq $P5 "->'drive'->'back'->>'name'")"
 eq "P5 는 candidate false, 후보 3명 목록(부서·id·이름)이 같이 옴" "false/3/dept,id,name" "$(stq $P5 "->'drive'->>'candidate'")/$(anon "select json_array_length(car_state('$(pdept $P5)', '$(pname $P5)')->'drive'->'people')")/$(anon "select string_agg(k, ',' order by k) from json_object_keys(car_state('$(pdept $P5)', '$(pname $P5)')->'drive'->'people'->0) k")"
 eq "다른 차(car2)에 탄 사람의 drive 는 null" "null" "$(stq $P7 "->'drive'" | sed 's/^$/null/')"
-eq "car_state drive 열쇠" "back,candidate,car,go,open_at,opened,people,step" "$(anon "select string_agg(k, ',' order by k) from json_object_keys(car_state('$(pdept $P5)', '$(pname $P5)')->'drive') k")"
+eq "car_state drive 열쇠" "back,candidate,car,go,open_at,opened,people,picked,step,total" "$(anon "select string_agg(k, ',' order by k) from json_object_keys(car_state('$(pdept $P5)', '$(pname $P5)')->'drive') k")"
 eq "board_cars drive: candidate false·step done·go/back 같음" "false/done/$S2" "$(anon "select (board_cars('$CODE')->'drive'->>'candidate') || '/' || (board_cars('$CODE')->'drive'->>'step') || '/' || (board_cars('$CODE')->'drive'->'go'->>'name') || '/' || (board_cars('$CODE')->'drive'->'back'->>'name')")"
 eq "기존 car_state 키(car·cars·members)는 그대로" "t" "$(anon "select (car_state('$(pdept $P5)', '$(pname $P5)')->>'car') = 'car1' and json_array_length(car_state('$(pdept $P5)', '$(pname $P5)')->'members') = 4")"
 
@@ -1091,6 +1091,8 @@ sql "select admin_set_car('$CODE', $P4, 'car1')" >/dev/null
 eq "구성이 처음과 같아져도 옛 결과는 되살아나지 않음(없음·step go)" "0/go/null" "$(dcount)/$(stq $P2 "->'drive'->>'step'")/$(stq $P2 "->'drive'->'go'" | sed 's/^$/null/')"
 # 경로마다 지워지는지(각각 새로 정해 놓고 한 가지씩): 후보 = P2·P3·P4(car1)
 resave() { sql "delete from config where key = 'car_drive'" >/dev/null; spinj $P2 go >/dev/null; [ "$(dcount)" = "1" ] || echo "(저장 실패)"; }
+# 후보 P4 가 차량이 없어 룰렛이 잠긴 상태에서 결과를 직접 넣는다(잠금은 spin 만 막음 — 지금 후보 구성으로 저장된 결과를 흉내)
+resave_direct() { sql "insert into config (key, value) select 'car_drive', jsonb_build_object('pool', to_jsonb(car_pool_ids()), 'go', (car_pool_ids())[1])::text on conflict (key) do update set value = excluded.value" >/dev/null; [ "$(dcount)" = "1" ] || echo "(저장 실패)"; }
 resave
 sql "select admin_set_car('$CODE', $P4, '')" >/dev/null
 eq "admin_set_car 로 후보 차량 비움 → 결과 지움" "0" "$(dcount)"
@@ -1104,12 +1106,12 @@ cars_set 9
 sql "select admin_set_car('$CODE', id, 'car2') from people where car is null and id <> $P4" >/dev/null
 cars_set "$(sql "select count(*) from people where car = 'car2'")"
 sql "update people set car = null, car_at = null where id = $P4" >/dev/null
-resave
+resave_direct
 eq "(준비) 후보 P2·P3 으로 저장·P4 만 차량 없음·car2 는 꽉 참" "1/[$P2, $P3]" "$(dcount)/$(sql "select value::jsonb->'pool' from config where key = 'car_drive'")"
 eq "P4 가 pick_car 로 뽑으면 car1(남은 자리는 car1 뿐)" "car1" "$(anon "select pick_car('$(pdept $P4)', '$(pname $P4)')")"
 eq "후보가 늘어 구성이 바뀌었으니 pick_car 가 결과를 지움" "0" "$(dcount)"
 sql "update people set car = null, car_at = null where id = $P4" >/dev/null
-resave
+resave_direct
 anon "select admin_shuffle('$CODE', 'car', 'fill')" >/dev/null
 eq "자동 섞기(안 뽑은 사람만)로 P4 가 car1 에 들어가 구성이 바뀜 → 결과 지움" "car1/0" "$(sql "select car from people where id = $P4")/$(dcount)"
 resave
@@ -1153,6 +1155,90 @@ setcfg car_drive_pool "{\"people\":[$P2,$P3,$P6],\"car\":\"car1\"}"
 eq "후보 2명: 올 때를 먼저 부르면 거절" "P0001|먼저 갈 때 운전자를 정해 주세요." "$(errof "car_drive_spin('$(pdept $P2)', '$(pname $P2)', 'back')")"
 J=$(spinj $P2 go)
 eq "후보 2명: 갈 때 한 번에 갈 때·올 때가 서로 다른 후보로 저장" "t" "$(anon "select (j->'drive'->'go'->>'id') <> (j->'drive'->'back'->>'id') and (j->'drive'->'go'->>'id')::bigint in ($P2, $P3) and (j->'drive'->'back'->>'id')::bigint in ($P2, $P3) from (select '$J'::json j) s")"
+
+title "운전 룰렛 잠금: 후보 일부만 차량을 뽑았으면 거절·step wait·picked/total"
+LOCKMSG() { echo "P0001|운전 후보 $1명 중 $2명이 차량을 뽑았어요. 모두 뽑으면 돌릴 수 있어요."; }
+dinfo() { stq $P2 "->'drive'->>'step'"; }
+pt() { stq $P2 "->'drive'->>'picked'"; }
+tt() { stq $P2 "->'drive'->>'total'"; }
+drive_setup   # 후보 P2·P3·P4(car1)·P6(car2) 모두 차량 있음
+eq "전원이 뽑은 상태: picked 4·total 4·step go(wait 아님)" "4/4/go" "$(pt)/$(tt)/$(dinfo)"
+put $P3 ""; put $P6 ""
+eq "후보 P3·P6 차량을 비움: picked 2·total 4·step wait" "2/4/wait" "$(pt)/$(tt)/$(dinfo)"
+eq "picked·total 은 숫자(문자열 아님)" "number/number" "$(anon "select json_typeof(car_state('$(pdept $P2)', '$(pname $P2)')->'drive'->'picked') || '/' || json_typeof(car_state('$(pdept $P2)', '$(pname $P2)')->'drive'->'total')")"
+eq "board_cars 도 step wait·picked 2·total 4" "wait/2/4" "$(anon "select (board_cars('$CODE')->'drive'->>'step') || '/' || (board_cars('$CODE')->'drive'->>'picked') || '/' || (board_cars('$CODE')->'drive'->>'total')")"
+eq "다른 후보(P4)·후보 아닌 사람(P5)에게도 같은 wait·2/4" "wait/2/4/wait/2/4" "$(stq $P4 "->'drive'->>'step'")/$(stq $P4 "->'drive'->>'picked'")/$(stq $P4 "->'drive'->>'total'")/$(stq $P5 "->'drive'->>'step'")/$(stq $P5 "->'drive'->>'picked'")/$(stq $P5 "->'drive'->>'total'")"
+eq "갈 때: 전원이 안 뽑았으면 거절(실제 숫자 문구)" "$(LOCKMSG 4 2)" "$(errof "car_drive_spin('$(pdept $P2)', '$(pname $P2)', 'go')")"
+eq "올 때도 같은 거절(갈 때 먼저 문구보다 앞)" "$(LOCKMSG 4 2)" "$(errof "car_drive_spin('$(pdept $P2)', '$(pname $P2)', 'back')")"
+eq "다른 후보(P4)가 눌러도 거절" "$(LOCKMSG 4 2)" "$(errof "car_drive_spin('$(pdept $P4)', '$(pname $P4)', 'go')")"
+eq "후보가 아닌 사람(P5)은 기존 문구 그대로(후보 아님이 먼저)" "P0001|운전 룰렛은 해당 차량에 탄 운전 후보만 돌릴 수 있어요." "$(errof "car_drive_spin('$(pdept $P5)', '$(pname $P5)', 'go')")"
+eq "거절만 했으니 저장된 것 없음" "0" "$(sql "select count(*) from config where key = 'car_drive'")"
+put $P3 car1
+eq "P3 이 car1 을 가짐: picked 3·wait 그대로·거절 문구 숫자도 3" "3/4/wait/$(LOCKMSG 4 3)" "$(pt)/$(tt)/$(dinfo)/$(errof "car_drive_spin('$(pdept $P2)', '$(pname $P2)', 'go')")"
+anon "select pick_car('$(pdept $P6)', '$(pname $P6)')" >/dev/null
+eq "마지막 후보 P6 이 pick_car 로 아무 차량이나 뽑음: picked 4·step go" "4/4/go" "$(pt)/$(tt)/$(dinfo)"
+
+title "운전 룰렛 잠금: 전원이 뽑으면 돌아감·결과 저장·다시 눌러도 already"
+J1=$(spinj $P2 go)
+G=$(sql "select '$J1'::json->'drive'->'go'->>'id'")
+eq "전원이 뽑은 뒤 갈 때가 돌아감(already false·후보 중 한 명)" "false/ok" "$(sql "select '$J1'::json->>'already'")/$(oneof "$G" $P2 $P3 $P4 $P6)"
+eq "저장됨(1줄)" "1" "$(dcount)"
+eq "다른 후보가 다시 돌려도 already true·같은 운전자" "true/$G" "$(spinq $P3 go "->>'already'")/$(spinq $P4 go "->'drive'->'go'->>'id'")"
+eq "저장 뒤 picked·total 은 그대로 4/4" "4/4" "$(pt)/$(tt)"
+
+title "운전 룰렛 잠금: 운전자·명단에 없는 후보는 셈에서 빠짐"
+drive_setup
+ND=$(nid 1)
+sql "select admin_set_cars('$CODE', '[{\"id\":\"car1\",\"name\":\"가차\",\"seats\":6},{\"id\":\"car2\",\"name\":\"나차\",\"seats\":5,\"driver\":$ND}]')" >/dev/null
+setcfg car_drive_pool "{\"people\":[$P2,$P3,$P4,$P6,$ND,999999],\"car\":\"car1\"}"
+eq "운전자(차량 없음)와 명단에 없는 id 를 넣어도 total 4·picked 4·step go" "4/4/go" "$(pt)/$(tt)/$(dinfo)"
+eq "운전자가 후보에 있어도 나머지가 다 뽑았으면 돌아감" "ok" "$(oneof "$(spinq $P2 go "->'drive'->'go'->>'id'")" $P2 $P3 $P4)"
+sql "delete from config where key = 'car_drive'" >/dev/null
+put $P6 ""
+eq "나머지 한 명(P6)이 안 뽑으면 picked 3·total 4·wait(운전자·없는 id 는 셈 밖)" "3/4/wait" "$(pt)/$(tt)/$(dinfo)"
+eq "그때 거절 문구는 4명 중 3명" "$(LOCKMSG 4 3)" "$(errof "car_drive_spin('$(pdept $P2)', '$(pname $P2)', 'go')")"
+put $P6 car2
+eq "P6 가 차량을 가지면 열림(운전자 차량 비어 있어도)" "4/4/go" "$(pt)/$(tt)/$(dinfo)"
+setcfg car_drive_pool "{\"people\":[$ND],\"car\":\"car1\"}"
+eq "후보가 운전자 한 명뿐이면 셈 total 0·picked 0·후보 0명이라 step none" "0/0/none" "$(pt)/$(tt)/$(dinfo)"
+
+title "운전 룰렛 잠금: 시각 전이면 closed 가 wait 보다 먼저"
+drive_setup
+put $P3 ""
+sql "update t.drive_at set d = timestamptz '2027-12-17 00:00:00+09'" >/dev/null
+eq "시각 전·후보 일부만 뽑음: step closed·picked 3·total 4" "closed/3/4" "$(dinfo)/$(pt)/$(tt)"
+eq "시각 전 spin 은 시각 문구가 먼저(잠금 문구 아님)" "P0001|운전 룰렛은 12월 17일(금) 0시부터 열려요." "$(errof "car_drive_spin('$(pdept $P2)', '$(pname $P2)', 'go')")"
+eq "board_cars 도 closed" "closed" "$(anon "select board_cars('$CODE')->'drive'->>'step'")"
+sql "update t.drive_at set d = now() - interval '1 hour'" >/dev/null
+eq "시각이 지나면 wait" "wait" "$(dinfo)"
+
+title "운전 룰렛 잠금: 결과 저장 뒤 후보 차량이 비워졌을 때"
+drive_setup
+G=$(spinq $P2 go "->'drive'->'go'->>'id'")
+eq "(준비) 결과 저장·후보 4명 중 3명이 룰렛 차량 → 갈 때만 정해짐(step back)" "1/back" "$(dcount)/$(dinfo)"
+put $P6 ""
+eq "룰렛 차량 밖 후보(P6)가 비워져도 후보 구성 같음 → 결과 남음·picked 3·step 은 wait 가 아니라 back" "1/3/4/back" "$(dcount)/$(pt)/$(tt)/$(dinfo)"
+eq "저장된 갈 때 결과는 잠금과 상관없이 already 로 돌려줌" "true/$G" "$(spinq $P3 go "->>'already'")/$(spinq $P3 go "->'drive'->'go'->>'id'")"
+B=$(spinq $P4 back "->'drive'->'back'->>'id'")
+eq "올 때는 결과가 이미 있는 상태라 P6 가 비어 있어도 돌아감 → done" "ok/done" "$([ "$B" != "$G" ] && echo ok)/$(dinfo)"
+eq "다시 눌러도 already true" "true" "$(spinq $P2 back "->>'already'")"
+put $P4 ""
+eq "룰렛 차량의 후보(P4)가 비워지면 구성이 바뀌어 결과 지움·step wait·picked 2" "0/wait/2/4" "$(dcount)/$(dinfo)/$(pt)/$(tt)"
+eq "그 뒤 spin 은 다시 거절(4명 중 2명)" "$(LOCKMSG 4 2)" "$(errof "car_drive_spin('$(pdept $P2)', '$(pname $P2)', 'go')")"
+put $P4 car1; put $P6 car2
+eq "다시 전원이 차량을 가져도 옛 결과는 되살아나지 않음·step go" "0/go" "$(dcount)/$(dinfo)"
+
+title "운전 룰렛 잠금: 룰렛 차량에 후보 1명"
+drive_setup
+setcfg car_drive_pool "{\"people\":[$P2,$P6],\"car\":\"car1\"}"   # 룰렛 차량 car1 의 후보는 P2 한 명
+put $P6 ""
+eq "P6 가 안 뽑음: picked 1·total 2·step wait(후보 1명이어도 전원 기준)" "1/2/wait" "$(pt)/$(tt)/$(dinfo)"
+eq "P2 가 눌러도 거절(2명 중 1명)" "$(LOCKMSG 2 1)" "$(errof "car_drive_spin('$(pdept $P2)', '$(pname $P2)', 'go')")"
+put $P6 car2
+eq "P6 가 뽑으면 열림: 룰렛 없이 갈 때·올 때 모두 P2" "go/$P2/$P2" "$(dinfo)/$(spinq $P2 go "->'drive'->'go'->>'id'")/$(stq $P2 "->'drive'->'back'->>'id'")"
+setcfg car_drive_pool "{\"people\":[$P2],\"car\":\"car1\"}"
+sql "delete from config where key = 'car_drive'" >/dev/null
+eq "후보가 P2 한 명뿐이고 차량이 있으면 바로 정해짐" "1/1/go/$P2" "$(pt)/$(tt)/$(dinfo)/$(spinq $P2 go "->'drive'->'go'->>'id'")"
 
 title "운전 룰렛: 후보 3명 분포(갈 때·올 때)"
 drive_setup

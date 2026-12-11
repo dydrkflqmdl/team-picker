@@ -334,6 +334,7 @@ export async function resetTests() {
         await fill(db);
         await setDriveOpen(db, '2020-01-01 00:00:00+09');
         await setCarRule(db, 'car_drive_pool', POOL); await setCarRule(db, 'car_fixed', FIXED); await setCarRule(db, 'car_drive', SAVED);
+        await db.query("update public.people set car = 'car1' where id = 7"); // 후보 전원이 차량을 가져야 룰렛이 잠기지 않음(후보 7 은 룰렛 차량 car2 밖)
       };
       const roul = (page) => page.locator('#carView .car-roul').innerText().then((t) => t.replace(/\s+/g, ' ').trim());
       const waitRoul = (page, text) => page.waitForFunction((t) => { const e = document.querySelector('#carView .car-roul'); return !!e && e.textContent.replace(/\s+/g, ' ').includes(t); }, text, { timeout: 12000 });

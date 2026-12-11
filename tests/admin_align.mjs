@@ -1252,7 +1252,7 @@ export async function adminAlignTests() {
 
     // ── 25. 탑승 차량 칸의 "운전 룰렛" 줄(쏠라티 대신 임의 차량 car2): 후보 · 열리기 전 안내(한국 시간) · 미정 · 갈 때/올 때 · 후보 한 명 · 복사 글 · 엑셀 열 · 설정 오류 경고 · 예전 DB ──
     {
-      const POOL = { people: [1, 3, 7], car: 'car2' }; // id 1·3 은 car2 손님(견본가·견본다), 7 은 차량 없음 → 후보는 1·3
+      const POOL = { people: [1, 3, 7], car: 'car2' }; // id 1·3 은 car2 손님(견본가·견본다), 7 은 차량 없음 → 후보(룰렛 차량에 탄)는 1·3, 차량을 뽑은 후보는 2/3명(7 이 뽑을 때까지 'wait')
       const roulText = (page) => page.locator('#carView .car-roul').innerText().then((t) => t.replace(/\s+/g, ' ').trim());
       const waitRoul = (page, text) => page.waitForFunction((t) => { const e = document.querySelector('#carView .car-roul'); return !!e && e.textContent.replace(/\s+/g, ' ').includes(t); }, text, { timeout: 15000 });
       try {
@@ -1268,13 +1268,18 @@ export async function adminAlignTests() {
         await waitRoul(page, '갈 때');
         let t = await roulText(page);
         ok(t.startsWith('운전 룰렛: 후보 ') && t.includes('견본가(시험영업부)') && t.includes('견본다(시험생산부)') && !t.includes('견본마'), `[운전 룰렛·후보] 후보 이름(부서)만(차량에 탄 후보 둘): ${t}`);
-        ok(t.endsWith('갈 때 1/5(월) 9시 30분부터 · 올 때 1/5(월) 9시 30분부터'), `[운전 룰렛·열리기 전] 열리는 시각을 한국 시간으로: ${t}`);
+        ok(t.endsWith('갈 때 1/5(월) 9시 30분부터 · 올 때 1/5(월) 9시 30분부터'), `[운전 룰렛·열리기 전] 열리는 시각을 한국 시간으로(시각 전이 우선): ${t}`);
+        ok(t.includes('(2/3명 뽑음)'), `[운전 룰렛·n/m] 후보 중 차량을 뽑은 수/전체: ${t}`);
         eq(await page.locator('#carView .room').filter({ has: page.locator('.car-roul') }).locator('h3').innerText().then((x) => x.trim().startsWith('2호차')), true, '[운전 룰렛·자리] 룰렛 차량(2호차) 상자에만 있음');
         eq(await page.locator('#carView .car-roul').count(), 1, '[운전 룰렛·자리] 다른 차량 상자에는 없음');
-        // (다) 열린 뒤 아직 안 정함
+        // (다) 열린 뒤: 후보 7 이 아직 차량을 안 뽑았으면 wait(참가자는 못 돌림, 안내만), 7 이 뽑으면 아직 안 정함
         await setDriveOpen(db, '2020-01-01 00:00:00+09');
+        await waitRoul(page, '후보 전원이 뽑으면 돌릴 수 있어요');
+        t = await roulText(page);
+        ok(t.includes('(2/3명 뽑음)') && !t.includes('아직 안 정했어요'), `[운전 룰렛·잠금] 열렸어도 전원이 안 뽑았으면 n/m 과 "후보 전원이 뽑으면 돌릴 수 있어요": ${t}`);
+        await db.query("update public.people set car = 'car1', car_at = now() where id = 7"); // 7 이 (다른) 차량을 뽑음: 어느 차량이든 뽑은 것
         await waitRoul(page, '갈 때 아직 안 정했어요 · 올 때 아직 안 정했어요');
-        ok(true, '[운전 룰렛·미정] 열렸는데 안 정했으면 "아직 안 정했어요"');
+        ok((await roulText(page)).includes('(3/3명 뽑음)') && !(await roulText(page)).includes('전원이 뽑으면'), '[운전 룰렛·미정] 전원이 뽑았고 안 정했으면 "아직 안 정했어요"(3/3명 뽑음)');
         // (라) 갈 때만 정해짐 → 이름(부서), 올 때는 아직
         await setCarRule(db, 'car_drive', { pool: [1, 3], go: 1, back: null });
         await waitRoul(page, '갈 때 견본가(시험영업부) · 올 때 아직 안 정했어요');
