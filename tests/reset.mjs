@@ -184,10 +184,10 @@ export async function resetTests() {
       const { page, d } = await openBoard(AFTER);
       let seen = await press(page, d, '#resetEvery', false);
       const m = seen[0].msg;
-      ok(m.includes('⚠️ 마감(11/25(수) 15시)이 지나 참가자가 다시 고르거나 뽑을 수 없어요(아침 메뉴·점심·자유시간·탑승 차량). 지운 뒤에는 진행자가 직접 넣어야 해요.'), '[마감 뒤·전체] 진행자가 직접 넣어야 한다는 문장');
+      ok(m.includes('⚠️ 마감(11/25(수) 15시)이 지나 참가자가 다시 고르거나 뽑을 수 없어요(아침 메뉴·점심·자유시간). 지운 뒤에는 진행자가 직접 넣어야 해요.'), '[마감 뒤·전체] 진행자가 직접 넣어야 한다는 문장');
       ok(!m.includes('전까지 참가자가 다시'), '[마감 뒤·전체] "마감 전까지 다시 고를 수 있어요"는 없음');
       seen = await press(page, d, '#resetCar', false);
-      ok(seen[0].msg.includes('직접 넣어야') && seen[0].msg.includes('(탑승 차량)'), '[마감 뒤·탑승 차량] 직접 넣어야 한다는 문장');
+      ok(!seen[0].msg.includes('직접 넣어야') && !seen[0].msg.includes('마감('), '[마감 뒤·탑승 차량] 차량 뽑기는 마감이 없어 마감·직접 넣어야 한다는 문장 없음');
       seen = await press(page, d, '#resetTeam', false);
       ok(!seen[0].msg.includes('직접 넣어야') && seen[0].msg.includes('팀은 마감과 상관없이'), '[마감 뒤·팀] 팀은 마감 문장 없이 "마감과 상관없이 다시 정할 수 있어요"');
       const notes = await page.evaluate(([a, b]) => ({
@@ -233,7 +233,7 @@ export async function resetTests() {
         ok(/아직 안 골랐어요/.test(now.Menu) && /아직 안 골랐어요/.test(now.Lunch) && /아직 안 골랐어요/.test(now.Act), `[참가자·후] 아침·점심·자유시간 "아직 안 골랐어요": ${JSON.stringify(now)}`);
         ok(/아직 안 뽑았어요/.test(now.Car), `[참가자·후] 탑승 차량 "아직 안 뽑았어요": ${now.Car}`);
       } else {
-        ok(/마감됐어요/.test(now.Menu + now.Lunch + now.Act + now.Car), `[참가자·후] (실제 시계가 마감 뒤) 마감 안내: ${JSON.stringify(now)}`);
+        ok(/마감됐어요/.test(now.Menu + now.Lunch + now.Act) && /아직 안 뽑았어요/.test(now.Car) && !/마감/.test(now.Car), `[참가자·후] (실제 시계가 마감 뒤) 아침·점심·자유시간은 마감 안내, 탑승 차량은 그대로 뽑을 수 있음: ${JSON.stringify(now)}`);
       }
       const me2 = await idx.evaluate(async (m) => (await db.rpc('login', { p_dept: m.dept, p_name: m.name })).data, me);
       eq([me2.team ?? null, me2.room ?? null, me2.menu ?? null, me2.lunch ?? null, me2.activity ?? null], [null, null, null, null, null], '[참가자·후] login() 응답의 팀·방·아침·점심·자유시간이 비어 있음(방·팀 단추는 참가자 메인에서 숨김이라 응답으로 확인)');

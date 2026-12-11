@@ -53,8 +53,6 @@
   let editing = false;  // 차량 목록을 고치는 중 — 새로 받아도 입력칸은 건드리지 않음
   let notified = '';    // 마지막으로 board.html 에 알린 차량 자료(차량 목록·사람별 차량). 바뀌었을 때만 'carboard' 를 보냄
   const ko = (a, b) => String(a).localeCompare(String(b), 'ko');
-  // 참가자 마감(common.js 의 CHOICE_DEADLINE — 점심·아침 메뉴·자유시간과 같은 시각)이 지났는지. 지나면 비운 사람은 스스로 다시 뽑지 못함(서버 pick_car 가 거절)
-  const closed = () => typeof CHOICE_DEADLINE === 'number' && Date.now() >= CHOICE_DEADLINE;
 
   const say = (text, bad) => { msgEl.textContent = text || ''; msgEl.classList.toggle('err', !!bad); };
   const person = (p) => `${esc(p.name)} <span class="hint">${p.title ? esc(p.title) + ' · ' : ''}${esc(p.dept)}</span>`;
@@ -96,9 +94,9 @@
     return { list, lost, yet, drivers: drv.size };
   }
 
-  // 사람마다 고르는 칸: 빈칸 = 차량 비우기(마감 전에는 "다시 뽑게 하기", 마감 뒤에는 스스로 다시 못 뽑으므로 그냥 "차량 비우기"). 운전자는 고르는 칸 대신 "운전자"(차량 목록 고치기에서 바꿈)
+  // 사람마다 고르는 칸: 빈칸 = 차량 비우기("다시 뽑게 하기" — 차량 뽑기는 마감이 없어 비운 사람은 언제든 다시 뽑음). 운전자는 고르는 칸 대신 "운전자"(차량 목록 고치기에서 바꿈)
   const pick = (p) => (driverIds().has(p.id) ? '<span class="car-drv-tag" title="운전자는 차량 목록 고치기에서 바꿔요">운전자</span>' : `<select class="car-sel" data-id="${p.id}" aria-label="${esc(p.name)} 님 탑승 차량">`
-    + `<option value="">${p.car ? (closed() ? '차량 비우기' : '차량 비우기(다시 뽑게 하기)') : '차량 없음'}</option>`
+    + `<option value="">${p.car ? '차량 비우기(다시 뽑게 하기)' : '차량 없음'}</option>`
     + data.cars.map((c) => `<option value="${esc(c.id)}"${p.car === c.id ? ' selected' : ''}>${esc(fullName(c))}</option>`).join('')
     + '</select>');
 
@@ -193,7 +191,7 @@
     const p = data.people.find((x) => x.id === Number(el.dataset.id));
     el.disabled = true;
     act(() => rpc('admin_set_car', { p_code: code, p_id: Number(el.dataset.id), p_car: el.value || null }),
-      () => { const c = data.cars.find((x) => x.id === el.value); return p ? (c ? `${p.name} 님을 ${fullName(c)}에 넣었어요.` : (closed() ? `${p.name} 님의 차량을 비웠어요. 마감이 지나 스스로 다시 뽑지 못해요. 여기서 직접 넣어 주세요.` : `${p.name} 님의 차량을 비웠어요. 다시 뽑을 수 있어요.`)) : ''; })
+      () => { const c = data.cars.find((x) => x.id === el.value); return p ? (c ? `${p.name} 님을 ${fullName(c)}에 넣었어요.` : `${p.name} 님의 차량을 비웠어요. 다시 뽑을 수 있어요.`) : ''; })
       .finally(() => { el.disabled = false; });
   });
   view.addEventListener('focusout', (e) => { if (e.target.matches('select.car-sel')) setTimeout(render); });

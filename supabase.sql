@@ -1526,11 +1526,7 @@ end $$;
 -- 운전자면 뽑지 않고 운전하는 차량을, 이미 차량이 있으면 그 차량을 그대로 돌려준다(새로 뽑지 않음).
 -- 빈자리가 남은 차량들 가운데 남은 자리 수에 비례해 무작위로 고른다(빈자리 하나하나가 같은 확률).
 -- 성별·나이·직급·부서는 보지 않는다. 차량 고정(config 'car_fixed')·운전 후보 최소 인원(config 'car_drive_pool')이 있으면 car_draw 설명대로 따른다.
--- 마감(choices_closed() — 점심·조식·자유시간과 같은 11월 25일(수) 15시, 한국 시간) 뒤에는 아직 차량이 없는 참가자를 거절한다.
---   오류는 기존 고르기와 같은 raise exception(P0001), 문구는 "탑승 차량 뽑기는 11월 25일(수) 15시에 마감됐어요. …"(화면은 common.js 의 CHOICE_CLOSED_ERR 로 알아봄).
---   이미 뽑은 사람·운전자는 마감 뒤에도 자기 차량을 돌려받는다.
---   car_state 와 진행자 함수(admin_set_car·admin_clear_cars·admin_set_cars)는 마감과 상관없이 된다.
---   마감 직전에 눌러 차례를 기다린 사람은 받아들여진다(누른 시각 기준 — choices_closed() 가 now(), 즉 요청이 시작된 시각을 보므로. choose_lunch 등과 같음).
+-- 차량 뽑기는 마감이 없다(점심·조식·자유시간만 choices_closed() 로 마감). 마감 시각이 지나도 아직 차량이 없는 참가자가 뽑을 수 있다.
 create or replace function public.pick_car(p_dept text, p_name text) returns text
 language plpgsql security definer set search_path = public as $$
 declare
@@ -1554,12 +1550,6 @@ begin
   end if;
   if me.car is not null then
     return me.car;
-  end if;
-  -- 마감(choices_closed(), 점심·조식·자유시간과 같은 시각) 뒤에는 아직 차량이 없는 사람을 거절.
-  -- choices_closed() 는 now()(이 요청이 시작된 시각) 기준이라 차례를 기다린 뒤에 다시 봐도 값이 같으므로 여기서 한 번만 본다.
-  -- 오류 코드는 기존 고르기와 같은 P0001(raise exception). 문구 "…뽑기는 …에 마감됐어요" 는 화면이 마감 거절로 알아봄(common.js 의 CHOICE_CLOSED_ERR)
-  if choices_closed() then
-    raise exception '탑승 차량 뽑기는 11월 25일(수) 15시에 마감됐어요. 차량은 진행자에게 말해 주세요.';
   end if;
 
   -- 차례 기다리기(pick_car·진행자 차량 바꾸기끼리만). 앞사람이 커밋한 뒤에 차례가 오므로 아래에서 새로 읽으면 앞사람이 탄 자리가 보인다.
@@ -1911,7 +1901,7 @@ grant execute on function
 --               "warnings": 늘 [](예전 방 규칙 경고 자리 — 예전 화면이 이 키를 읽어도 깨지지 않게 남겨 둠)}
 --   방은 '무작위 순서로 한 명씩 pick_room' 그대로라 결과가 방 규칙(남녀 따로 · 인원 고르게 · 나머지 무작위)을 따른다.
 -- 한 번의 호출이 한 트랜잭션이라 중간에 실패하면 아무것도 바뀌지 않는다. 두 번 불러도 괜찮다('fill' 이면 두 번째는 assigned 0).
--- 마감(choices_closed())과 상관없이 된다(진행자용 — 차량도 마감 뒤에 쓸 수 있음).
+-- 마감(choices_closed())과 상관없이 된다(진행자용). 차량 뽑기 pick_car 는 애초에 마감이 없다.
 -- 차례: 1) 그 항목의 참가자 뽑기와 같은 잠금(팀 261112,1 · 방 261112,2 · 차량 261112,3)을 먼저 잡고
 --       2) 명단 표를 SHARE ROW EXCLUSIVE 로 잠근다 — 끝날 때까지 명단의 다른 쓰기(메뉴 고르기·진행자 저장·다른 섞기 등)는 잠깐 기다리고,
 --          읽기(board_state 등)는 기다리지 않는다. 표 잠금을 이 순서(뽑기 잠금 다음)로 잡아야 뽑기 차례를 쥔 참가자와 서로 기다리지 않는다.

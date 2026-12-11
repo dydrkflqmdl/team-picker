@@ -2,7 +2,7 @@
 // 아침 메뉴 초기화(admin_clear('menu') 한 번)를 본다.
 //   1) 단추 여섯 개의 이름·자리가 같은 규칙(각 칸 아래 도구 줄 맨 앞, fill → all), 고르는 칸(아침 메뉴·점심·자유시간)·초기화 칸에는 없음
 //   2) 세 항목 × 두 동작: 확인 한 번(취소하면 쓰기 요청 0건), admin_shuffle 호출 인자, 결과 안내, 그 항목만 바뀌고 다른 항목·명단은 그대로(DB 비교)
-//   3) 마감 뒤(화면 시계 고정)에도 동작 + 탑승 차량의 "최종" 안내   4) 건너뛴 사람(성별 없음·운전자) 안내   5) 0명이면 안내만(호출 없음)
+//   3) 마감 뒤(화면 시계 고정)에도 동작 + 탑승 차량도 마감·"최종" 안내 없음   4) 건너뛴 사람(성별 없음·운전자) 안내   5) 0명이면 안내만(호출 없음)
 //   6) 진행 중 단추 잠금(느린 응답 + 5초 자동 새로 받기와 겹침)   7) 실패하면 "아무것도 바뀌지 않았어요"
 //   8) 함수 없는 예전 DB(대리 서버가 admin_shuffle 에 404 PGRST202): 방은 예전 방식으로 대신, 팀·차량은 안내만
 //   9) 아침 메뉴 초기화 = admin_clear('menu') 한 번, 예전 DB(그 항목 거절)에서는 예전 방식으로 대신   10) 390px·1280px·프로젝터 보기
@@ -131,7 +131,7 @@ export async function shuffleTests() {
       }
     }
 
-    // ── 3. 마감 뒤(화면 시계를 마감 뒤로): 진행자는 그대로 쓸 수 있고, 탑승 차량은 결과가 최종이라는 안내 ──
+    // ── 3. 마감 뒤(화면 시계를 마감 뒤로): 진행자는 그대로 쓸 수 있고, 탑승 차량도 마감이 없으니 마감·최종 안내 없음 ──
     await fill(db);
     {
       const { page, d } = await openBoard({ clock: AFTER });
@@ -140,13 +140,13 @@ export async function shuffleTests() {
       let seen = await press(page, d, '#teamAuto', false);
       ok(!seen[0].msg.includes('마감('), '[마감 뒤·팀] 팀은 마감과 상관없어 마감 줄 없음');
       seen = await press(page, d, '#carFill', false);
-      ok(seen[0].msg.includes('⚠️ 마감(11/25(수) 15시)이 지나 참가자가 다시 뽑을 수 없어요. 여기서 새로 정해진 결과가 최종이에요(바꾸려면 진행자가 직접 옮겨야 해요).'), '[마감 뒤·차량 안 뽑은 사람만] 확인에 "결과가 최종" 안내');
+      ok(!seen[0].msg.includes('마감(') && !seen[0].msg.includes('최종'), '[마감 뒤·차량 안 뽑은 사람만] 차량은 마감이 없어 확인에 마감·"최종" 안내 없음');
       const c0 = server.calls.length;
       seen = await press(page, d, '#carAuto', true);
-      ok(seen[0].msg.includes('여기서 새로 정해진 결과가 최종이에요'), '[마감 뒤·차량 전부 새로] 확인에 "결과가 최종" 안내');
+      ok(!seen[0].msg.includes('마감(') && !seen[0].msg.includes('최종'), '[마감 뒤·차량 전부 새로] 확인에 마감·"최종" 안내 없음');
       eq(writes(c0), ['admin_shuffle(car,all)'], '[마감 뒤·차량 전부 새로] 마감 뒤에도 호출됨');
       eq(filled(await rows(db), ['car']), 28, '[마감 뒤·차량 전부 새로] 손님 28명 모두 정해짐');
-      ok((await text(page, '#carMsg')).includes('마감이 지나 참가자가 다시 뽑을 수 없으니 이 결과가 최종이에요. 바꾸려면 직접 옮기기를 켜서 고쳐 주세요.'), `[마감 뒤·차량] 결과 안내에도 "최종": ${await text(page, '#carMsg')}`);
+      ok(!(await text(page, '#carMsg')).includes('마감이 지나'), `[마감 뒤·차량] 결과 안내에도 마감 문구 없음: ${await text(page, '#carMsg')}`);
       await page.close();
     }
 

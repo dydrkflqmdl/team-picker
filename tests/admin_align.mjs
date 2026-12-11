@@ -1,5 +1,5 @@
-// 관리자 페이지(board.html)를 지금 참가자 화면(아침 메뉴·점심·자유시간·탑승 차량은 11/25 15시 마감, 팀·방은 현장 발표용 뽑기 화면)에 맞춘 것 시험:
-// 한눈에 보기의 차량 열·타일, 분류 단추(차량·아침 메뉴·점심·자유시간·방·팀), 엑셀 파일·백업 파일의 열, 마감 안내 네 칸의 같은 틀,
+// 관리자 페이지(board.html)를 지금 참가자 화면(아침 메뉴·점심·자유시간은 11/25 15시 마감, 탑승 차량은 마감 없음, 팀·방은 현장 발표용 뽑기 화면)에 맞춘 것 시험:
+// 한눈에 보기의 차량 열·타일, 분류 단추(차량·아침 메뉴·점심·자유시간·방·팀), 엑셀 파일·백업 파일의 열, 마감 안내 세 칸의 같은 틀,
 // 팀·객실표 안내와 발표용 뽑기 화면 링크(버튼 모양), 프로젝터 보기 경고, 프로젝터 보기(?tv=1), 휴대폰 너비(390px)에서 가로로 안 넘치는지,
 // 칸 통일(모든 칸이 같은 접는 칸·같은 제목 줄·순서·접힌 제목 줄 숫자·열림 기억·5초 새로고침·저장소 막힘·접고 편 뒤 기능).
 // 사용: node run.mjs admin   (DB 올리기 → 시험 → DB 끄기). 운영 DB 에는 닿지 않음(helpers.mjs 의 guardNetwork).
@@ -16,7 +16,7 @@ const CLOSED_RE = /^마감됐어요\(11\/25\(수\) 15시\)\. 지금은 여기서
 const T_BEFORE = Date.parse('2026-11-25T14:00:00+09:00'); // 마감(11/25 15시) 한 시간 전 — 화면 시계를 이 시각으로
 const T_AFTER = Date.parse('2026-11-25T15:00:01+09:00');  // 마감 1초 뒤
 const DEADLINE_SPEC = [ // [칸 이름, 안내 id, 방법에 들어 있어야 할 말]
-  ['아침 메뉴', '#menuDeadline', '직접 고치기'], ['점심', '#lunchDeadline', '직접 고치기'], ['자유시간', '#actDeadline', '직접 고치기'], ['탑승 차량', '#carDeadline', '직접 옮기기'],
+  ['아침 메뉴', '#menuDeadline', '직접 고치기'], ['점심', '#lunchDeadline', '직접 고치기'], ['자유시간', '#actDeadline', '직접 고치기']
 ];
 const OPEN_KEY = 'team-picker-board-open'; // 관리자 페이지 칸 열림 기억(helpers.mjs rememberAdmin 이 지우는 키와 같음)
 // 칸(모두 details.card) 순서: 한눈에 보기 → 참가자 메인 순서(일정·차량·아침·점심·자유시간) → 현장 뽑기(객실표·팀) → 관리용(명단 관리·초기화)
@@ -222,7 +222,6 @@ export async function adminAlignTests() {
         ['아침 메뉴', '#menuDeadline', '#menuCard > summary'],
         ['점심', '#lunchDeadline', '#lunchCard > summary'],
         ['자유시간', '#actDeadline', '#actCard > summary'],
-        ['탑승 차량', '#carDeadline', '#carCard > summary'],
       ];
       for (const [name, sel, head] of spec) {
         const text = (await page.locator(sel).textContent()).replace(/\s+/g, ' ').trim();
@@ -231,12 +230,12 @@ export async function adminAlignTests() {
       }
       ok(await page.evaluate(() => document.querySelector('#menuDeadline').compareDocumentPosition(document.querySelector('#menus')) & Node.DOCUMENT_POSITION_FOLLOWING), '[마감 안내·아침 메뉴] 목록(#menus)보다 위');
       const how = async (sel) => (await page.locator(sel).textContent()).match(/\(방법: (.+)\)$/)[1];
-      ok((await how('#menuDeadline')).includes('직접 고치기') && (await how('#lunchDeadline')).includes('직접 고치기') && (await how('#actDeadline')).includes('직접 고치기') && (await how('#carDeadline')).includes('직접 옮기기'), '[마감 안내] 방법이 칸에 실제 있는 흐름(직접 고치기·직접 옮기기)을 가리킴');
+      ok((await how('#menuDeadline')).includes('직접 고치기') && (await how('#lunchDeadline')).includes('직접 고치기') && (await how('#actDeadline')).includes('직접 고치기'), '[마감 안내] 방법이 칸에 실제 있는 흐름(직접 고치기)을 가리킴');
       // 그 흐름이 실제로 있는지
       eq([await page.locator('#menuMove').count(), await page.locator('#lunchMove').count(), await page.locator('#actMove').count(), await page.locator('#carMove').count(), await page.locator('#peopleBody [data-edit]').count()], [1, 1, 1, 1, 29], '[마감 안내] 아침 메뉴·점심·자유시간 직접 고치기, 직접 옮기기, 명단 관리의 수정 단추가 그대로 있음');
       const note = (await page.locator('#carNote').textContent()).replace(/\s+/g, ' ');
-      ok(/운전자는 뽑지 않고/.test(note) && /반씩/.test(note) && /마감 전에는 차량을 비우면 .*다시 뽑을 수 있어요/.test(note), `[마감 안내·탑승 차량] 핵심 안내(운전자 고정·반씩·마감 전 다시 뽑기): ${note}`);
-      eq(await page.locator('#carCard > p.hint-line').count(), 2, '[마감 안내·탑승 차량] 안내는 두 문단');
+      ok(/운전자는 뽑지 않고/.test(note) && /반씩/.test(note) && /차량 뽑기는 마감이 없어서, 차량을 비우면 .*다시 뽑을 수 있어요/.test(note), `[마감 안내·탑승 차량] 핵심 안내(운전자 고정·반씩·마감 없음·비우면 다시 뽑기): ${note}`);
+      eq(await page.locator('#carCard > p.hint-line').count(), 1, '[마감 안내·탑승 차량] 마감 안내 문단은 없고 안내 한 문단');
       ok(await page.locator('#actDeadline + p.note').count() === 1, '[마감 안내·자유시간] 마감 안내 바로 뒤에 술 금지 안내가 그대로 있음');
       await page.close();
     }
@@ -562,7 +561,7 @@ export async function adminAlignTests() {
       await ctx.close();
     }
 
-    // ── 11. 마감 안내: 마감 전(지금 문구) · 마감 뒤(마감됐어요) · 화면을 열어 둔 채 마감을 넘기면 저절로 바뀜 ──
+    // ── 11. 마감 안내(아침·점심·자유시간): 마감 전(지금 문구) · 마감 뒤(마감됐어요) · 화면을 열어 둔 채 마감을 넘기면 저절로 바뀜 ──
     {
       await fill();
       const textOf = async (page, sel) => (await page.locator(sel).textContent()).replace(/\s+/g, ' ').trim();
@@ -577,10 +576,11 @@ export async function adminAlignTests() {
         ok(how(t).includes(key), `[마감 전·${name}] 방법에 "${key}"`);
       }
       const noteBefore = await textOf(before.page, '#carNote');
-      ok(/마감 전에는 차량을 비우면 그 사람이 다시 뽑을 수 있어요\.$/.test(noteBefore) && !/마감이 지나/.test(noteBefore), `[마감 전·탑승 차량] 안내: ${noteBefore}`);
+      ok(/차량 뽑기는 마감이 없어서, 차량을 비우면 그 사람이 다시 뽑을 수 있어요\.$/.test(noteBefore) && !/마감이 지나/.test(noteBefore), `[마감 전·탑승 차량] 안내: ${noteBefore}`);
+      eq(await before.page.locator('#carDeadline').count(), 0, '[마감 전·탑승 차량] 마감 안내 칸이 없음(차량 뽑기는 마감 없음)');
       await before.page.close();
 
-      // 마감 뒤: 네 칸 모두 "마감됐어요(11/25(수) 15시). 지금은 여기서만 바꿀 수 있어요. (방법: …)" — 방법은 마감 전과 같고, "참가자는 …까지"는 없음
+      // 마감 뒤: 세 칸 모두 "마감됐어요(11/25(수) 15시). 지금은 여기서만 바꿀 수 있어요. (방법: …)" — 방법은 마감 전과 같고, "참가자는 …까지"는 없음
       const after = await openBoard({ fixed: T_AFTER });
       for (const [name, sel, key] of DEADLINE_SPEC) {
         const t = await textOf(after.page, sel);
@@ -589,9 +589,10 @@ export async function adminAlignTests() {
         ok(await after.page.evaluate(([s, h]) => document.querySelector(h).nextElementSibling === document.querySelector(s), [sel, sel.replace('Deadline', 'Card') + ' > summary']), `[마감 뒤·${name}] 제목 바로 아래(같은 틀)`);
       }
       const noteAfter = await textOf(after.page, '#carNote');
-      ok(/참가자는 다시 뽑을 수 없어서 진행자가 직접 넣어요\.$/.test(noteAfter) && !/마감 전에는|다시 뽑을 수 있어요/.test(noteAfter), `[마감 뒤·탑승 차량] 마감 전 전용 문장이 바뀜: ${noteAfter}`);
+      ok(/차량 뽑기는 마감이 없어서, 차량을 비우면 그 사람이 다시 뽑을 수 있어요\.$/.test(noteAfter) && !/직접 넣어요|마감이 지나/.test(noteAfter), `[마감 뒤·탑승 차량] 마감 뒤에도 같은 문장(마감 없음): ${noteAfter}`);
+      eq(await after.page.locator('#carDeadline').count(), 0, '[마감 뒤·탑승 차량] 마감 안내 칸이 여전히 없음');
       ok(/운전자는 뽑지 않고/.test(noteAfter) && /반씩/.test(noteAfter), '[마감 뒤·탑승 차량] 앞의 핵심 안내(운전자 고정·반씩)는 그대로');
-      eq(await after.page.locator('#carCard > p.hint-line').count(), 2, '[마감 뒤·탑승 차량] 안내는 여전히 두 문단');
+      eq(await after.page.locator('#carCard > p.hint-line').count(), 1, '[마감 뒤·탑승 차량] 안내는 한 문단');
       await after.page.close();
 
       // 열어 둔 채 마감을 넘김: 칸을 펴고 입력하던 값을 둔 채 시계를 마감 뒤로 건너뛰면 저절로 바뀌고, 칸·입력은 그대로
@@ -608,7 +609,7 @@ export async function adminAlignTests() {
       await p.clock.fastForward(61 * 60 * 1000); // 14:00 → 15:01
       await p.waitForFunction(() => /^마감됐어요/.test(document.querySelector('#menuDeadline').textContent.trim()), null, { timeout: 5000 });
       for (const [name, sel] of DEADLINE_SPEC) ok(CLOSED_RE.test(await textOf(p, sel)), `[마감 넘김] 화면을 연 채 마감을 넘기면 ${name} 안내가 바뀜: ${await textOf(p, sel)}`);
-      ok(/참가자는 다시 뽑을 수 없어서 진행자가 직접 넣어요\.$/.test(await textOf(p, '#carNote')), '[마감 넘김] 탑승 차량의 마감 전 전용 문장도 바뀜');
+      ok(/차량 뽑기는 마감이 없어서, 차량을 비우면 그 사람이 다시 뽑을 수 있어요\.$/.test(await textOf(p, '#carNote')), '[마감 넘김] 탑승 차량 문장은 그대로(마감 없음)');
       eq(await p.evaluate(() => [...document.querySelectorAll('#boardView > details.card')].filter((d) => d.open).map((d) => d.id)), openBefore, '[마감 넘김] 열어 둔 칸이 그대로(열림 상태가 풀리지 않음)');
       eq(await p.evaluate(() => [document.querySelector('#addName').value, document.querySelector('#lunchMove').checked]), ['적던 이름', true], '[마감 넘김] 입력하던 값·체크도 그대로');
       await p.close();

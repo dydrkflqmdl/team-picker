@@ -752,14 +752,13 @@ eq "car_caps 와 car_caps_of(저장된 목록) 계산이 같음" "$(sql "select 
 # ── 마감(choices_closed) 전·후 ─────────────────────────────
 # 시험 안에서만 choices_closed() 의 '마감 시각'을 t.deadline 표의 값으로 바꿔 쓴다. 판단 방식(now() >= 마감 시각, now() = 요청이 시작된 시각)은
 # supabase.sql 과 같게 둔다. 끝나면 supabase.sql 의 원래 정의로 되돌린다(supabase.sql 의 마감 시각은 건드리지 않음).
-title "마감 전·후: 안 뽑은 사람 거절, 이미 뽑은 사람·운전자 그대로, 진행자는 계속"
+title "마감 전·후: 차량 뽑기는 마감이 없음(점심·조식·자유시간만 마감 거절), 이미 뽑은 사람·운전자 그대로, 진행자는 계속"
 sql "create table if not exists t.deadline (d timestamptz); delete from t.deadline; insert into t.deadline values (now() + interval '1 day')" >/dev/null
 sql "create or replace function public.choices_closed() returns boolean language sql stable as \$\$ select now() >= (select d from t.deadline limit 1) \$\$" >/dev/null
 closed_on()  { sql "update t.deadline set d = now() - interval '1 hour'" >/dev/null; }   # 마감 지남
 closed_off() { sql "update t.deadline set d = now() + interval '1 day'" >/dev/null; }    # 마감 전
 # 오류의 SQLSTATE 와 문구를 "코드|문구" 로(참가자 anon 으로 부름)
 errof() { anon "do \$\$ begin perform $1; raise notice 'OK'; exception when others then raise notice '%|%', sqlstate, sqlerrm; end \$\$" | sed -n 's/^NOTICE:  //p'; }
-CLOSED_MSG='탑승 차량 뽑기는 11월 25일(수) 15시에 마감됐어요. 차량은 진행자에게 말해 주세요.'
 sql "select t.seed(12)" >/dev/null
 DRV=$(idof 김가람)
 sql "select admin_set_cars('$CODE', '[{\"id\":\"car1\",\"name\":\"1호차\",\"driver\":$DRV},{\"id\":\"car2\",\"name\":\"2호차\"}]')" >/dev/null
@@ -770,16 +769,23 @@ eq "마감 전: 뽑기 됨" "ok" "$(oneof "$early" car1 car2)"
 # 마감 뒤
 closed_on
 eq "마감 뒤: choices_closed() = t" "t" "$(sql "select choices_closed()")"
-eq "마감 뒤: 안 뽑은 사람은 거절(기존 고르기와 같은 코드 P0001)" "P0001|$CLOSED_MSG" "$(errof "pick_car('시험3팀', '김도윤')")"
+# 점심·조식·자유시간은 마감 뒤 계속 거절(같은 코드 P0001, 화면이 알아보는 common.js 의 CHOICE_CLOSED_ERR 문구)
 LUNCH_ERR=$(errof "choose_lunch('시험3팀', '김도윤', 'plain')")
-eq "점심 마감 거절도 같은 코드(P0001)" "P0001" "${LUNCH_ERR%%|*}"
-# 화면이 마감 거절을 알아보는 common.js 의 CHOICE_CLOSED_ERR 로 두 문구를 직접 견줌
+eq "마감 뒤: 점심은 거절(P0001)" "P0001" "${LUNCH_ERR%%|*}"
+has "마감 뒤: 점심 거절 문구" "까지만 고르고 바꿀 수 있어요" "${LUNCH_ERR#*|}"
+has "마감 뒤: 조식 거절" "까지만 고르고 바꿀 수 있어요" "$(errof "choose_menu('시험3팀', '김도윤', 'ugeoji')")"
+has "마감 뒤: 자유시간 거절" "까지만 고르고 바꿀 수 있어요" "$(errof "choose_activity('시험3팀', '김도윤', 'ski')")"
 CLOSED_RE=$(sed -n 's/^const CHOICE_CLOSED_ERR = \/\(.*\)\/;.*/\1/p' "$ROOT/common.js")
-eq "두 거절 문구 모두 common.js 의 CHOICE_CLOSED_ERR 에 맞음, 다른 오류는 안 맞음" "true,true,false" "$(node -e 'const re = new RegExp(process.argv[1]); console.log(process.argv.slice(2).map((m) => re.test(m)).join())' "$CLOSED_RE" "$CLOSED_MSG" "${LUNCH_ERR#*|}" '빈자리가 있는 차량이 없어요. 진행자에게 말해 주세요.')"
-eq "마감 뒤: 거절된 사람은 차량 없음" "" "$(sql "select coalesce(car, '') from people where name = '김도윤'")"
+eq "마감 거절 문구는 common.js 의 CHOICE_CLOSED_ERR 에 맞음, 차량 정원 오류는 안 맞음" "true,false" "$(node -e 'const re = new RegExp(process.argv[1]); console.log(process.argv.slice(2).map((m) => re.test(m)).join())' "$CLOSED_RE" "${LUNCH_ERR#*|}" '빈자리가 있는 차량이 없어요. 진행자에게 말해 주세요.')"
+# 차량 뽑기는 마감 뒤에도 됨
+late=$(anon "select pick_car('시험3팀', '김도윤')")
+eq "마감 뒤: 안 뽑은 사람도 차량 뽑기 됨" "ok" "$(oneof "$late" car1 car2)"
+eq "마감 뒤: 뽑은 차량이 저장됨" "$late" "$(sql "select car from people where name = '김도윤'")"
+eq "마감 뒤: 다시 눌러도 같은 차량" "$late" "$(anon "select pick_car('시험3팀', '김도윤')")"
 eq "마감 뒤: 이미 뽑은 사람은 자기 차량 그대로" "$early" "$(anon "select pick_car('시험2팀', '김나래')")"
 eq "마감 뒤: 운전자는 운전하는 차량 그대로" "car1" "$(anon "select pick_car('시험1팀', '김가람')")"
-eq "마감 뒤: 차량 수는 그대로(1명)" "1" "$(sql "select count(*) from people where car is not null")"
+eq "마감 뒤: 차량 수 2명(김나래·김도윤)" "2" "$(sql "select count(*) from people where car is not null")"
+anon "select admin_set_car('$CODE', $(idof 김도윤), null)" >/dev/null   # 아래 시험을 위해 김도윤 비움
 S_YET="car_state('시험3팀', '김도윤')"
 eq "마감 뒤: car_state 됨(안 뽑은 사람: car null, 차량 2대)" "null/2" "$(anon "select json_typeof($S_YET->'car') || '/' || json_array_length($S_YET->'cars')")"
 eq "마감 뒤: car_state 됨(뽑은 사람: 자기 차량·같은 차 사람)" "$early/김나래" "$(anon "select (car_state('시험2팀', '김나래')->>'car') || '/' || (select string_agg(e->>'name', ',') from json_array_elements(car_state('시험2팀', '김나래')->'members') e)")"
@@ -793,16 +799,17 @@ anon "select admin_set_car('$CODE', $YET, 'car1')" >/dev/null
 eq "마감 뒤: 진행자가 옮기기 됨" "car1" "$(sql "select car from people where id = $YET")"
 anon "select admin_set_car('$CODE', $YET, null)" >/dev/null
 eq "마감 뒤: 진행자가 한 사람 비우기 됨" "" "$(sql "select coalesce(car, '') from people where id = $YET")"
-eq "마감 뒤: 비운 사람은 다시 뽑지 못함(거절)" "P0001|$CLOSED_MSG" "$(errof "pick_car('시험3팀', '김도윤')")"
+eq "마감 뒤: 비운 사람은 다시 뽑을 수 있음" "ok" "$(oneof "$(anon "select pick_car('시험3팀', '김도윤')")" car1 car2)"
 anon "select admin_clear_cars('$CODE')" >/dev/null
 eq "마감 뒤: 진행자가 차량 모두 비우기 됨" "0" "$(sql "select count(*) from people where car is not null")"
 anon "select admin_set_cars('$CODE', '[{\"id\":\"car1\",\"name\":\"1호차\",\"label\":\"가온님 차량\",\"driver\":$DRV},{\"id\":\"car2\",\"name\":\"2호차\"}]')" >/dev/null
 eq "마감 뒤: 진행자가 차량 목록 저장 됨" "가온님 차량" "$(sql "select value::jsonb->0->>'label' from config where key = 'cars'")"
 eq "마감 뒤: 비운 뒤에도 운전자는 자기 차량" "car1" "$(anon "select pick_car('시험1팀', '김가람')")"
 closed_off
-eq "마감을 되돌리면(시험용) 다시 뽑기 됨" "ok" "$(oneof "$(anon "select pick_car('시험3팀', '김도윤')")" car1 car2)"
+eq "마감을 되돌려도(시험용) 뽑기 됨" "ok" "$(oneof "$(anon "select pick_car('시험3팀', '김도윤')")" car1 car2)"
+has "마감을 되돌리면(시험용) 점심 고르기 다시 됨" "plain" "$(anon "select choose_lunch('시험3팀', '김도윤', 'plain')")"
 
-title "마감 직전에 눌러 차례를 기다린 10명: 기다리는 사이 마감이 지나도 받아들여짐(누른 시각 기준, choose_lunch 등과 같음)"
+title "마감 직전에 눌러 차례를 기다린 10명: 기다리는 사이 마감이 지나도 모두 배정(차량 뽑기는 마감이 없음)"
 sql "select t.seed(14)" >/dev/null
 DRV=$(idof 김가람)
 sql "select admin_set_cars('$CODE', '[{\"id\":\"car1\",\"name\":\"1호차\",\"driver\":$DRV},{\"id\":\"car2\",\"name\":\"2호차\"}]')" >/dev/null
@@ -838,7 +845,7 @@ has "잠금을 푼 것은 마감 시각 뒤" "푸는 시각이 마감 뒤: t" "$
 eq "마감 전에 눌러 기다린 10명은 마감 뒤에 차례가 와도 모두 배정, 마감 거절 0" "10/0" "$(cat "$OUT"/dl-[0-9]*.out | grep -c '^R ')/$(cat "$OUT"/dl-[0-9]*.err | grep -c '에 마감됐어요')"
 eq "운전자·이미 뽑은 사람은 기다리지 않고 자기 차량" "R car1/R $EARLY2" "$(grep '^R ' "$OUT/dl-drv.out")/$(grep '^R ' "$OUT/dl-early.out")"
 eq "DB: 11명 배정(이미 뽑은 1 + 기다린 10)" "11" "$(sql "select count(*) from people where car is not null")"
-eq "지금(마감 뒤) 새로 누른 사람은 거절" "P0001|$CLOSED_MSG" "$(errof "pick_car('$(sql "select dept from people where car is null and id <> $DRV order by id limit 1")', '$(sql "select name from people where car is null and id <> $DRV order by id limit 1")')")"
+eq "지금(마감 뒤) 새로 누른 사람도 뽑힘" "ok" "$(oneof "$(anon "select pick_car('$(sql "select dept from people where car is null and id <> $DRV order by id limit 1")', '$(sql "select name from people where car is null and id <> $DRV order by id limit 1")')")" car1 car2)"
 
 # ══ 차량 규칙(고정·운전 후보)과 운전 룰렛 ═════════════════════════
 # 설정은 config 키로만 정한다(car_fixed, car_drive_pool). 시험의 이름·번호는 모두 지어낸 것.
@@ -944,6 +951,18 @@ r=$(sql "select t.sim_summary()")
 has "후보 C2 가 car2 로 고정이면 남은 후보 C3·C4 중 최소 1명이 car1(후보 car1 0명 판 0)" "fixfail:0,nonesum:0,overfull:0,cand0:0," "$r"
 simrun $SIMN all "'{}'::bigint[]" $C2 "'car2'" "array[$C2,$C3,$C4]::bigint[]" "'car1'"
 has "'전부 새로'에서도 고정 지킴·후보 최소 1명" "fixfail:0,nonesum:0,overfull:0,cand0:0," "$(sql "select t.sim_summary()")"
+
+title "마감 뒤에도 각자 pick_car: 고정자는 고정 차량, 운전 후보(min 1) 최소 1명이 지정 차량(순서 무작위 ${SIMN}판)"
+sql "select t.seed(12)" >/dev/null; delcfg; set_cars_66
+F1=$(nid 1); C2=$(nid 2); C3=$(nid 3); C4=$(nid 4)
+setcfg car_fixed "{\"$F1\":\"car2\"}"
+setcfg car_drive_pool "{\"people\":[$C2,$C3,$C4],\"car\":\"car1\",\"min\":1}"
+closed_on
+eq "마감 뒤(시험용): choices_closed() = t" "t" "$(sql "select choices_closed()")"
+simrun $SIMN pick "array[$F1,$C2,$C3,$C4]::bigint[]" $F1 "'car2'" "array[$C2,$C3,$C4]::bigint[]" "'car1'"
+r=$(sql "select t.sim_summary()")
+has "마감 뒤 pick_car(고정자·후보가 맨 마지막): 고정 실패 0·못 탄 사람 0·정원 초과 0·후보 car1 0명인 판 0" "fixfail:0,nonesum:0,overfull:0,cand0:0," "$r"
+closed_off
 
 title "규칙이 없는 사람들끼리는 예전과 같은 확률(고정자가 있어도 고정 아닌 사람은 남은 자리에 비례)"
 sql "select t.seed(12)" >/dev/null; delcfg; set_cars_66

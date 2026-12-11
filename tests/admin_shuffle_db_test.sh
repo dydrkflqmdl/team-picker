@@ -348,11 +348,12 @@ other=$(sql "select t.rowsig(array['room'])"); anon "select admin_clear('$CODE',
 eq "기존 'room' 은 방만 비움" "0|$other" "$(sql "select count(*) from people where room is not null")|$(sql "select t.rowsig(array['room'])")"
 
 # ── 마감 뒤 ───────────────────────────────────────────────
-title "마감(11/25 15시) 뒤: 참가자 차량 뽑기는 거절, 진행자 자동 섞기·메뉴 비우기는 됨"
+title "마감(11/25 15시) 뒤: 참가자 차량 뽑기는 됨·조식은 거절, 진행자 자동 섞기·메뉴 비우기도 됨"
 sql "$PRE_CAR" >/dev/null
 closed_on
 eq "마감 뒤: choices_closed() = t" "t" "$(sql "select choices_closed()")"
-has "참가자 pick_car 는 마감 거절" "탑승 차량 뽑기는 11월 25일(수) 15시에 마감됐어요" "$(anon "select pick_car('D1', 'M02')")"
+eq "참가자 pick_car 는 마감 뒤에도 됨(차량 뽑힘)" "car1|car2" "$(anon "select pick_car('D1', 'M02')" | sed -E 's/^(car1|car2)$/car1|car2/')"
+sql "update people set car = null, car_at = null where name = 'M02'" >/dev/null   # 아래 섞기 시험의 시작 상태를 그대로 두려고 되돌림
 has "참가자 choose_menu 도 마감 거절" "까지만 고르고 바꿀 수 있어요" "$(anon "select choose_menu('D1', 'M02', 'hwangtae')")"
 eq "진행자 차량 안 뽑은 사람만: 정한 26" "0/26/M20:driver" "$(SHUF car fill)"
 eq "진행자 차량 전부 새로" "29/29/M20:driver" "$(SHUF car all)"

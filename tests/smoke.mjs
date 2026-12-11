@@ -368,6 +368,29 @@ async function driveScenarios(only) {
       s.eq(await needle(page), r[0][1], '룰렛도 결과 자리에 바로 서 있음');
       s.ok(await page.locator('#driveWheel').evaluate((w) => getComputedStyle(w).transitionDuration === '0s'), '룰렛 전환 시간 0');
     });
+
+    await R.scenario(10, '차량 뽑기는 마감 시각이 지나도 뽑을 수 있음(점심·아침 메뉴·자유시간은 마감 모습)', async (s) => {
+      await setup({ pool: [1, 2], ride: [1, 2] });
+      const { ctx } = await R.newCtx(env.browser, server.url, { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+      const page = await ctx.newPage();
+      await page.clock.setFixedTime(new Date('2026-11-26T10:00:00+09:00')); // 화면 시계를 마감(11/25 15시) 뒤로
+      await page.goto(`${server.url}/index.html`);
+      await participantLogin(page, await who(5)); // 5번: 차량을 안 뽑은 사람
+      await waitFn(page, () => !/받는 중/.test(document.querySelector('#stCar').textContent), null, 15000);
+      s.ok(/마감됐어요/.test(await text(page, '#stLunch') + await text(page, '#stMenu') + await text(page, '#stAct')), '점심·아침 메뉴·자유시간은 마감 모습');
+      const car = await text(page, '#stCar');
+      s.ok(/아직 안 뽑았어요/.test(car) && !/마감|까지/.test(car), `차량 단추는 마감 꼬리표 없이 "아직 안 뽑았어요": ${car}`);
+      s.ok(await page.locator('#goCar').isEnabled() && !(await page.locator('#goCar').evaluate((b) => b.classList.contains('is-closed'))), '차량 단추가 눌림');
+      s.ok(/남은 것 \d+개:[^\n]*차량 뽑기/.test((await page.locator('body').innerText()).replace(/\s+/g, ' ')), '"남은 것"에 차량 뽑기가 셈');
+      await page.locator('#goCar').click();
+      await page.locator('#carBtn').waitFor({ state: 'visible' });
+      const t = await text(page, '#carCard');
+      s.ok(!/마감|11\/25|⏰/.test(t), `차량 화면에 마감 문구·꼬리표 없음: ${t}`);
+      await page.locator('#carBtn').click();
+      await waitFn(page, () => /에 타요|운전해요/.test(document.querySelector('#carText').textContent), null, 15000);
+      const left = await db.query('select car from public.people where id = 5');
+      s.ok(!!left.rows[0].car, '마감 시각이 지나도 DB 에 차량이 정해짐');
+    });
   } finally {
     await env.close();
     await server.close();
