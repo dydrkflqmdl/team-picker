@@ -71,12 +71,15 @@
     const who = (x) => (x ? `${x.name}(${x.dept})` : dr.opened ? '아직 안 정했어요' : `${kst(dr.open_at)}부터`);
     return { go: who(dr.go), back: who(dr.back), both: one ? `${dr.go.name}(${dr.go.dept})` : '' };
   }
+  // 후보 전원이 차량을 뽑았는지: "3/5명 뽑음"(서버가 picked·total 을 줄 때만, 예전 DB 는 ''). step 'wait' 면 전원이 뽑을 때까지 참가자는 못 돌림(읽기 전용 표시)
+  const pickedOf = (dr) => (Number.isFinite(dr.picked) && Number.isFinite(dr.total) ? `${dr.picked}/${dr.total}명 뽑음` : '');
   const driveLine = (dr) => {
     if (!dr.people.length) return '<p class="car-roul"><b>운전 룰렛:</b> 후보 없음(운전 후보가 아직 이 차량에 안 탔어요)</p>';
     const cand = dr.people.map((x) => `${esc(x.name)}(${esc(x.dept)})`).join(' · ');
-    const s = driveSteps(dr);
-    return `<p class="car-roul"><b>운전 룰렛:</b> 후보 ${cand}<br>`
-      + (s.both ? `갈 때·올 때 모두 <b>${esc(s.both)}</b>` : `갈 때 <b>${esc(s.go)}</b> · 올 때 <b>${esc(s.back)}</b>`) + '</p>';
+    const s = driveSteps(dr), pk = pickedOf(dr);
+    return `<p class="car-roul"><b>운전 룰렛:</b> 후보 ${cand}${pk ? ` (${pk})` : ''}<br>`
+      + (dr.step === 'wait' ? '후보 전원이 뽑으면 돌릴 수 있어요'
+        : s.both ? `갈 때·올 때 모두 <b>${esc(s.both)}</b>` : `갈 때 <b>${esc(s.go)}</b> · 올 때 <b>${esc(s.back)}</b>`) + '</p>';
   };
   // 운전자: 없으면 null, 명단에 있으면 그 사람, 명단에서 지워졌으면 { missing: true, id }
   const driverOf = (c) => (c.driver == null ? null : data.people.find((p) => p.id === c.driver) || { missing: true, id: c.driver });
@@ -209,7 +212,7 @@
     const drvText = (d) => (!d ? '' : d.missing ? '운전 명단에 없음 · ' : `운전 ${d.name} · `);
     const dr = data.drive, ds = dr && driveSteps(dr), rc = dr && data.cars.find((c) => c.id === dr.car);
     const text = [...list.map((c) => `${fullName(c)}(${drvText(c.drv)}${c.riders.length}/${c.seats}): ${names(c.riders)}`),
-      ...(dr ? [`${rc ? rc.name : dr.car} 운전 룰렛(후보 ${names(dr.people)}): ${ds.both ? `갈 때·올 때 모두 ${ds.both}` : `갈 때 ${ds.go} · 올 때 ${ds.back}`}`] : []),
+      ...(dr ? [`${rc ? rc.name : dr.car} 운전 룰렛(후보 ${names(dr.people)}${pickedOf(dr) ? ` · ${pickedOf(dr)}` : ''}): ${dr.step === 'wait' ? '후보 전원이 뽑으면 돌릴 수 있어요' : ds.both ? `갈 때·올 때 모두 ${ds.both}` : `갈 때 ${ds.go} · 올 때 ${ds.back}`}`] : []),
       ...(lost.length ? [`목록에 없는 차량(${lost.length}): ${names(lost)}`] : []),
       ...(yet.length ? [`아직 안 뽑음(${yet.length}): ${names(yet)}`] : [])].join('\n');
     const box = $('#carCopyBox');

@@ -73,7 +73,9 @@ async function baseSmoke() {
 // ── 참가자 운전 룰렛(index.html 의 #goDrive·#driveCard, car.js) ──
 // 시나리오: 1 후보가 아니면 단추 없음·후보에게는 차량 단추 바로 아래 / 2 열리기 전 안내·돌리기 막힘 / 3 후보 1명(룰렛 없이 모두 ○○○)
 //   4 후보 2명(갈 때 돌리면 올 때 자동·바늘이 결과에 멈춤·두 번 눌러도 한 번) / 5 후보 3명 이상(갈 때·올 때 따로·다섯 글자 이름·390px) / 6 이미 정해짐·다른 후보 화면에도 같은 결과
-//   7 같은 차 사람 화면에 갈 때·올 때 꼬리표(정해지기 전에는 아무것도 없음) / 8 오류 문구 여섯 개가 그대로 보이고 단추가 되살아남·실제 오류 / 9 움직임 줄이기면 바로 결과
+//   7 같은 차 사람 화면에 갈 때·올 때 꼬리표(정해지기 전에는 아무것도 없음) / 8 오류 문구 일곱 개가 그대로 보이고 단추가 되살아남·실제 오류 / 9 움직임 줄이기면 1~2초 돌다 같은 칸에 멈춤
+//   10 차량 뽑기는 마감 없음 / 11 후보 전원이 차량을 뽑기 전에는 룰렛은 보이되 돌리기 잠금(n/m 안내)·뽑는 대로 풀림 / 12 운전자·명단에 없는 후보는 셈에서 빠짐 / 13 실제 속도(시간 줄이지 않음): 5~7초·빠르게 돌다 느려짐·바늘 튕김·이름 똑바름
+// 후보 전원이 (어느 차량이든) 차량을 가진 상태여야 돌릴 수 있다 → setup 의 ride 에 후보를 모두 넣는다(후보 아닌 사람은 더 타도 됨).
 // 후보·차량 규칙은 DB(config car_drive_pool)에 직접 넣고, 열리는 시각은 car_drive_open_at() 을 바꿔 정한다(setDriveOpen). 이름은 모두 견본 명단.
 const OPEN = '2020-01-01 00:00:00+09';     // 이미 열림
 const SHUT = '2099-12-17 09:30:00+09';     // 아직 안 열림(한국 시간 2099-12-17 09:30)
@@ -84,6 +86,7 @@ const shutText = () => { // 화면이 한국 시간으로 서식한 것과 같�
 const ERRORS = [
   '운전 룰렛은 12월 17일(목) 0시부터 열려요.', '운전 룰렛은 해당 차량에 탄 운전 후보만 돌릴 수 있어요.', '먼저 갈 때 운전자를 정해 주세요.',
   '운전 룰렛 설정이 없거나 틀려요. 진행자에게 말해 주세요.', '보낸 내용이 올바르지 않아요. 새로고침한 뒤 다시 해 주세요.', '명단에 없는 부서·이름이에요.',
+  '운전 후보 5명 중 4명이 차량을 뽑았어요. 모두 뽑으면 돌릴 수 있어요.',
 ];
 
 async function driveScenarios(only) {
@@ -91,7 +94,7 @@ async function driveScenarios(only) {
   const server = await startServer({ port: 0 });
   const env = await openTestBrowser(server.url);
   const results = [];
-  const R = scenarioRunner({ only: only.map(String), results });
+  const R = scenarioRunner({ only: only.map(String), results, realTime: new Set(['13']) }); // 13: 시간을 줄이지 않고 실제 속도로 잼
   const sp = () => server.calls.filter((c) => c.fn === 'car_drive_spin'); // 룰렛 호출 기록
   // 후보 pool 이 car2 에 탐(ride 는 pool 말고 더 탄 사람). 차량 목록은 견본(car1 운전자 id 29). open: 열리는 시각
   async function setup({ pool, ride = pool, open = OPEN, rename = {} }) {
@@ -117,11 +120,22 @@ async function driveScenarios(only) {
   const enterDrive = async (page) => { await page.locator('#goDrive').click(); await page.locator('#driveCard').waitFor({ state: 'visible' }); };
   const settle = (page) => waitFn(page, () => !document.querySelector('#driveBtn').disabled || document.querySelector('#driveBtn').hidden, null, 15000);
   const labels = (page) => page.locator('#driveWheel .dw-lab').allInnerTexts();
-  // 바늘(위쪽 가운데) 아래에 멈춘 칸의 이름: 룰렛이 rot 도 돌았으면 바늘이 가리키는 룰렛 각도는 -rot
+  // 바늘(위쪽 가운데) 아래에 멈춘 칸의 이름: 룰렛이 rot 도 돌았으면 바늘이 가리키는 룰렛 각도는 -rot (DOM 의 data-rot 로 계산 — 화면이 말하는 data-stop-id 와는 따로 센다)
   const needle = (page) => page.evaluate(() => {
-    const w = document.querySelector('#driveWheel'), labs = [...w.children], seg = 360 / labs.length;
+    const w = document.querySelector('#driveWheel'), labs = [...w.querySelectorAll('.dw-lab')], seg = 360 / labs.length;
     return labs[Math.floor((((-Number(w.dataset.rot || 0)) % 360) + 360) % 360 / seg)].textContent;
   });
+  // 화면이 표시한 멈춘 칸(data-stop-id = 사람 id)의 이름 / 바늘이 지금 가리키는 칸(data-at)의 이름 / 칸 안에서 바늘이 선 자리(0=아래쪽 경계, 1=위쪽 경계. 경계에서 15% 이상 안쪽이어야 함)
+  const stopName = (page) => page.evaluate(() => { const w = document.querySelector('#driveWheel'); const l = w.dataset.stopId && w.querySelector(`.dw-lab[data-id="${w.dataset.stopId}"]`); return l ? l.textContent : null; });
+  const stopPos = (page) => page.evaluate(() => { const w = document.querySelector('#driveWheel'), seg = 360 / w.querySelectorAll('.dw-lab').length; return (((-Number(w.dataset.rot)) % seg) + seg) % seg / seg; });
+  // 모든 이름 글자가 화면에서 똑바로(회전 합이 0°) 서 있는가: 이름 칸부터 룰렛 상자까지 transform 의 회전을 곱함
+  const upright = (page) => page.evaluate(() => [...document.querySelectorAll('#driveWheel .dw-lab > span')].map((sp) => {
+    let m = new DOMMatrix();
+    for (let e = sp; e && e !== document.querySelector('#driveCard'); e = e.parentElement) { const t = getComputedStyle(e).transform; if (t && t !== 'none') m = new DOMMatrix(t).multiply(m); }
+    const a = Math.atan2(m.b, m.a) * 180 / Math.PI;
+    return Math.min(Math.abs(a), 360 - Math.abs(a));
+  }));
+  const savedName = async (key) => (await who((await saved())[key])).name;
   const rows = (page) => page.locator('#driveResult li').evaluateAll((l) => l.map((e) => [e.querySelector('.drive-lab').textContent, e.querySelector('b') ? e.querySelector('b').textContent : null]));
   const saved = async () => JSON.parse((await db.query("select value from public.config where key = 'car_drive'")).rows[0]?.value || 'null');
 
@@ -142,8 +156,12 @@ async function driveScenarios(only) {
       await page.locator('#goDrive').waitFor({ state: 'visible' });
       s.eq(await page.evaluate(() => document.querySelector('#goCar').nextElementSibling.id), 'goDrive', '후보: 차량 뽑기 단추 바로 아래에 단추가 있음');
       s.ok(/2호차 운전 정하기/.test(await text(page, '#goDrive .mb-title')), `후보 단추 제목에 차량 이름: ${await text(page, '#goDrive .mb-title')}`);
-      s.ok(!/후보/.test(await text(page, '#homeCard')), '후보에게도 "후보"라는 말은 보이지 않음');
-      s.ok(/갈 때 운전자를 정해요/.test(await text(page, '#stDrive')), '열린 뒤 아직이면 "갈 때 운전자를 정해요"');
+      s.ok(/🔒 운전 후보 3\/4명이 차량을 뽑았어요/.test(await text(page, '#stDrive')), `후보 7 이 아직 안 뽑았으면 잠금 안내: ${await text(page, '#stDrive')}`);
+      await db.query("update public.people set car = 'car1', car_at = now() where id = 7"); // 7 이 (다른) 차량을 뽑음: 어느 차량이든 뽑은 것으로 셈
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await waitFn(page, () => /갈 때 운전자를 정해요/.test(document.querySelector('#stDrive').textContent), null, 15000);
+      s.ok(true, '모두 뽑으면 "갈 때 운전자를 정해요"');
+      s.ok(!/후보/.test(await text(page, '#homeCard')), '열린 뒤에는 후보에게도 "후보"라는 말이 보이지 않음');
       s.ok(!(await text(page, '#homeLeft')).includes('운전'), '"남은 것"에는 세지 않음');
     });
 
@@ -208,6 +226,13 @@ async function driveScenarios(only) {
       s.eq(sp().length, 1, '두 번 눌러도 룰렛 호출 1건');
       s.eq(sp()[0].args.p_step, 'go', '호출은 갈 때(go) 한 번');
       s.eq(await needle(page), r[0][1], '바늘이 DB 가 정한 갈 때 운전자 칸에 멈춤');
+      s.eq(await stopName(page), r[0][1], '화면이 표시한 멈춘 칸(data-stop-id) = 갈 때 운전자');
+      s.eq(await stopName(page), await savedName('go'), '멈춘 칸 = DB(car_drive_spin 이 저장한) 갈 때 운전자');
+      s.eq(await page.locator('#driveWheel').getAttribute('data-at'), String((await saved()).go), '바늘이 가리키는 칸(data-at)도 같은 사람');
+      const pos = await stopPos(page);
+      s.ok(pos >= 0.14 && pos <= 0.86, `멈춘 자리는 칸 경계에서 안쪽(칸 안 ${(pos * 100).toFixed(0)}% 지점)`);
+      s.ok((await upright(page)).every((a) => a < 1), `멈춘 뒤 이름 글자가 모두 똑바로 서 있음(기울기 ${(await upright(page)).map((a) => a.toFixed(1))}°)`);
+      s.ok(await page.locator('#driveWheelBox .dw-pointer').evaluate((e) => e.style.transform === ''), '멈춘 뒤 바늘이 제자리로 돌아옴');
       s.ok(await page.locator('#driveWheelBox').isVisible(), '다 정해진 뒤에도 멈춘 룰렛이 보임');
       const sv = await saved();
       const nm = async (id) => (await who(id)).name;
@@ -231,6 +256,7 @@ async function driveScenarios(only) {
       });
       s.ok(fit.inView && fit.w > 200, `390px 폭에서 룰렛이 화면 안에 들어옴(폭 ${Math.round(fit.w)}px)`);
       s.eq(fit.clipped, [], '이름이 잘리지 않음(다섯 글자 포함)');
+      s.ok((await upright(page)).every((a) => a < 1), '돌기 전에도 이름 글자가 똑바로 서 있음');
       await page.locator('#driveBtn').click();
       await waitFn(page, () => /올 때 운전 돌리기/.test(document.querySelector('#driveBtn').textContent) && !document.querySelector('#driveBtn').disabled, null, 15000);
       const go = (await rows(page))[0][1];
@@ -244,6 +270,8 @@ async function driveScenarios(only) {
       const r = await rows(page);
       s.ok(r[1][1] && r[1][1] !== go && ['가나다라마', '견본나', '견본다', '견본라'].includes(r[1][1]), `올 때 ${r[1][1]} ≠ 갈 때 ${go}`);
       s.eq(await needle(page), r[1][1], '바늘이 올 때 운전자 칸에 멈춤');
+      s.eq(await stopName(page), r[1][1], '화면이 표시한 멈춘 칸 = 올 때 운전자');
+      s.eq(await stopName(page), await savedName('back'), '멈춘 칸 = DB 의 올 때 운전자');
       s.eq(sp().map((c) => c.args.p_step), ['go', 'back'], '호출은 go, back 한 번씩');
       const sv = await saved();
       s.ok(sv.go !== sv.back && sv.go && sv.back, 'DB: 갈 때 ≠ 올 때');
@@ -354,19 +382,36 @@ async function driveScenarios(only) {
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
       await waitFn(page, () => !document.querySelector('#driveBtn').disabled, null, 15000);
       s.ok(true, '다시 열리면 단추가 살아남');
+      // 경쟁 상태: 화면은 열림인데 그사이 후보 3 이 차량을 비움 → 서버의 거절 문구가 그대로 보이고, 새로 받아 잠금 모습으로 바뀜
+      await db.query('update public.people set car = null, car_at = null where id = 3');
+      await page.locator('#driveBtn').click();
+      await waitFn(page, () => document.querySelector('#error').textContent === '운전 후보 3명 중 2명이 차량을 뽑았어요. 모두 뽑으면 돌릴 수 있어요.', null, 15000);
+      s.ok(true, '서버의 "운전 후보 3명 중 2명이…" 문구가 그대로 보임');
+      await waitFn(page, () => document.querySelector('#driveBtn').disabled && /2\/3명/.test(document.querySelector('#driveText').textContent), null, 15000);
+      s.ok(await page.locator('#driveHomeBtn').isEnabled() && (await saved()) === null, '새로 받아 잠금 안내(2/3명)로 바뀌고 메인으로 돌아가기는 됨(DB 에는 저장 안 됨)');
+      await db.query("update public.people set car = 'car2', car_at = now() + interval '30 seconds' where id = 3");
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await waitFn(page, () => !document.querySelector('#driveBtn').disabled, null, 15000);
+      s.ok(true, '전원이 다시 뽑으면 단추가 풀림');
     });
 
-    await R.scenario(9, '움직임 줄이기: 바로 결과', async (s) => {
+    await R.scenario(9, '움직임 줄이기: 1~2초 짧게 돌다 같은 칸에 멈춤(바늘 튕김 없음)', async (s) => {
       await setup({ pool: [1, 2], ride: [1, 2] });
       const page = await login(s, 1, { reducedMotion: 'reduce' });
       await enterDrive(page);
-      const t0 = Date.now();
+      const rot0 = await page.locator('#driveWheel').getAttribute('data-rot'), t0 = Date.now();
       await page.locator('#driveBtn').click();
+      await waitFn(page, (r0) => document.querySelector('#driveWheel').dataset.rot !== r0, rot0, 5000);
+      s.ok(await page.locator('#driveResult li').count() === 0, '돌아가는 동안에는 결과 줄이 아직 없음(갑자기 뜨지 않음)');
+      await waitFn(page, () => !!document.querySelector('#driveWheel').dataset.stopId, null, 5000);
+      const took = Date.now() - t0;
+      s.ok(took >= 1000 && took <= 2300, `1~2초 안에 멈춤(${took}ms)`);
       await waitFn(page, () => document.querySelectorAll('#driveResult li').length === 2, null, 5000);
       const r = await rows(page);
-      s.ok(Date.now() - t0 < 1200, `연출 없이 바로 결과(${Date.now() - t0}ms)`);
-      s.eq(await needle(page), r[0][1], '룰렛도 결과 자리에 바로 서 있음');
-      s.ok(await page.locator('#driveWheel').evaluate((w) => getComputedStyle(w).transitionDuration === '0s'), '룰렛 전환 시간 0');
+      s.eq(await needle(page), r[0][1], '룰렛이 DB 가 정한 결과 칸에 서 있음');
+      s.eq(await stopName(page), await savedName('go'), '멈춘 칸 = DB 의 갈 때 운전자');
+      s.ok((await page.locator('#driveWheel').evaluate((w) => Number(w.dataset.rot))) - Number(rot0) >= 360, '한 바퀴 넘게 돌았음');
+      s.ok(await page.locator('#driveWheelBox .dw-pointer').evaluate((e) => e.style.transform === ''), '바늘 튕김 없음');
     });
 
     await R.scenario(10, '차량 뽑기는 마감 시각이 지나도 뽑을 수 있음(점심·아침 메뉴·자유시간은 마감 모습)', async (s) => {
@@ -390,6 +435,95 @@ async function driveScenarios(only) {
       await waitFn(page, () => /에 타요|운전해요/.test(document.querySelector('#carText').textContent), null, 15000);
       const left = await db.query('select car from public.people where id = 5');
       s.ok(!!left.rows[0].car, '마감 시각이 지나도 DB 에 차량이 정해짐');
+    });
+    await R.scenario(11, '후보 전원이 차량을 뽑기 전: 룰렛은 보이되 돌리기 잠금(n/m 안내) · 뽑는 대로 풀림 · 돌면 DB 결과 칸에 멈춤', async (s) => {
+      await setup({ pool: [1, 2, 3, 4, 5], ride: [1, 2, 3] });
+      const page = await login(s, 1);
+      await page.locator('#goDrive').waitFor({ state: 'visible' });
+      s.ok((await text(page, '#stDrive')).includes('🔒 운전 후보 3/5명이 차량을 뽑았어요 · 모두 뽑으면 돌릴 수 있어요'), `메인 단추 안내: ${await text(page, '#stDrive')}`);
+      s.ok(!(await page.locator('#goDrive').isDisabled()), '잠겨도 단추는 눌려서 룰렛 화면을 볼 수 있음');
+      await enterDrive(page);
+      s.ok(await page.locator('#driveWheelBox').isVisible(), '룰렛 원판은 보임');
+      s.eq((await labels(page)).sort(), ['견본가', '견본나', '견본다'], '원판에 차량에 탄 후보 이름(셋)이 그려져 있음');
+      s.ok((await text(page, '#driveText')).includes('🔒 운전 후보 3/5명이 차량을 뽑았어요') && (await text(page, '#driveText')).includes('모두 뽑으면 돌릴 수 있어요'), `룰렛 화면 안내(picked/total): ${await text(page, '#driveText')}`);
+      s.ok(await page.locator('#driveBtn').isVisible() && await page.locator('#driveBtn').isDisabled(), '돌리기 단추는 보이되 비활성');
+      const rot0 = await page.locator('#driveWheel').getAttribute('data-rot');
+      await page.locator('#driveBtn').click({ force: true, timeout: 1000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      s.eq(sp().length, 0, '잠금 중 눌러도 룰렛 호출 0건');
+      s.eq(await page.locator('#driveWheel').getAttribute('data-rot'), rot0, '원판이 돌지 않음');
+      s.ok(await page.locator('#driveHomeBtn').isEnabled(), '메인으로 돌아가기는 됨');
+      // 후보 4 가 룰렛 차량을 뽑음 → 새로 받으면 4/5, 원판에 한 칸 늘어남
+      await db.query("update public.people set car = 'car2', car_at = now() + interval '40 seconds' where id = 4");
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await waitFn(page, () => document.querySelector('#driveText').textContent.includes('4/5명'), null, 15000);
+      s.eq((await labels(page)).length, 4, '새로 받으면 4/5명, 원판 칸 4개');
+      s.ok(await page.locator('#driveBtn').isDisabled(), '아직 잠금');
+      // 후보 5 가 다른 차량(car1)을 뽑음: 어느 차량이든 뽑은 것 → 전원이라 열림(원판은 룰렛 차량에 탄 4명)
+      await db.query("update public.people set car = 'car1', car_at = now() where id = 5");
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await waitFn(page, () => !document.querySelector('#driveBtn').disabled, null, 15000);
+      s.ok(/갈 때 운전자를 룰렛으로 정해요/.test(await text(page, '#driveText')) && !/🔒/.test(await text(page, '#driveText')), `전원이 뽑으면 열림: ${await text(page, '#driveText')}`);
+      s.eq((await labels(page)).length, 4, '원판 칸은 룰렛 차량에 탄 후보 4명');
+      await page.locator('#driveBtn').click();
+      await waitFn(page, () => !!document.querySelector('#driveWheel').dataset.stopId, null, 15000);
+      const stop = await stopName(page), at = await needle(page); // (후보가 3명 이상이면 결과가 반영되며 다음 단계 원판으로 바뀌니, 멈추자마자 읽음)
+      s.eq(sp().length, 1, '룰렛 호출 한 번');
+      s.eq(stop, await savedName('go'), '멈춘 칸 = DB(car_drive_spin) 가 저장한 갈 때 운전자');
+      s.eq(at, stop, '바늘 각도 계산으로도 같은 칸');
+      await waitFn(page, () => document.querySelectorAll('#driveResult li').length >= 1, null, 15000);
+      s.eq((await rows(page))[0][1], stop, '결과 줄의 갈 때 운전자 = 멈춘 칸');
+    });
+
+    await R.scenario(12, '운전자·명단에 없는 후보는 셈에서 빠져 열림', async (s) => {
+      // 29(1호차 운전자)와 99(명단에 없는 번호)는 후보 설정에 있어도 셈에 안 듦 → 3/3 이라 잠기지 않음
+      await setup({ pool: [1, 2, 3, 29, 99], ride: [1, 2, 3] });
+      const page = await login(s, 1);
+      await page.locator('#goDrive').waitFor({ state: 'visible' });
+      s.ok(!/🔒/.test(await text(page, '#stDrive')) && /갈 때 운전자를 정해요/.test(await text(page, '#stDrive')), `메인 단추: 잠금 없음: ${await text(page, '#stDrive')}`);
+      await enterDrive(page);
+      s.ok(await page.locator('#driveBtn').isEnabled(), '돌리기 단추 활성');
+      s.ok(!/\/\d+명이 차량을/.test(await text(page, '#driveText')), '잠금 안내 없음');
+      // 후보 한 명(운전자 아닌 사람)이 안 뽑으면 그때부터 잠금
+      await setup({ pool: [1, 2, 3, 29, 99], ride: [1, 2] });
+      const lock = await login(s, 1);
+      await lock.locator('#goDrive').waitFor({ state: 'visible' });
+      s.ok((await text(lock, '#stDrive')).includes('🔒 운전 후보 2/3명이 차량을 뽑았어요'), `운전자·없는 번호를 뺀 2/3: ${await text(lock, '#stDrive')}`);
+    });
+
+    await R.scenario(13, '실제 속도(시간 줄이지 않음): 5~7초 · 빠르게 돌다 느려지며 칸이 하나씩 넘어감 · 바늘 튕김 · 이름 똑바로', async (s) => {
+      await setup({ pool: [1, 2, 3, 4], ride: [1, 2, 3, 4], rename: { 1: '가나다라마' } });
+      const page = await login(s, 1);
+      await enterDrive(page);
+      await page.evaluate(() => { // 돌아가는 동안: 바늘이 가리키는 칸(data-at)이 바뀐 때, 바늘 각도, 이름 기울기를 모음
+        const w = document.querySelector('#driveWheel'), ptr = document.querySelector('#driveWheelBox .dw-pointer'), R = window.__rec = { at: [], ang: [], tilt: [], t0: 0 };
+        new MutationObserver(() => R.at.push(performance.now())).observe(w, { attributes: true, attributeFilter: ['data-at'] });
+        const loop = () => {
+          const m = /rotate\((-?[\d.e-]+)deg\)/.exec(ptr.style.transform); R.ang.push(m ? Number(m[1]) : 0);
+          const sp = document.querySelector('#driveWheel .dw-lab > span');
+          let mm = new DOMMatrix(); for (let e = sp; e && e.id !== 'driveCard'; e = e.parentElement) { const t = getComputedStyle(e).transform; if (t && t !== 'none') mm = new DOMMatrix(t).multiply(mm); }
+          const a = Math.abs(Math.atan2(mm.b, mm.a) * 180 / Math.PI); R.tilt.push(Math.min(a, 360 - a));
+          requestAnimationFrame(loop);
+        };
+        requestAnimationFrame(loop);
+      });
+      const t0 = Date.now();
+      await page.locator('#driveBtn').click();
+      await waitFn(page, () => !!document.querySelector('#driveWheel').dataset.stopId, null, 12000);
+      const took = Date.now() - t0, stop = await stopName(page);
+      s.ok(took >= 5000 && took <= 8000, `누른 때부터 멈출 때까지 5~8초(동시에 돌 때 여유)(${(took / 1000).toFixed(2)}초)`);
+      const rec = await page.evaluate(() => { const R = window.__rec; return { at: R.at.map((x) => Math.round(x)), ang: R.ang, tilt: R.tilt }; });
+      const gaps = rec.at.slice(1).map((x, i) => x - rec.at[i]);
+      s.ok(gaps.length >= 12, `돌아가는 동안 칸이 ${gaps.length + 1}번 넘어감(여러 바퀴)`);
+      s.ok(gaps.slice(1, 4).every((g) => g < 160), `처음엔 빠름(칸 넘김 간격 ${gaps.slice(1, 4).map(Math.round)}ms)`);
+      const last = gaps.slice(-3);
+      s.ok(last[2] >= 350 && last[2] > last[0], `마지막으로 갈수록 느려져 칸이 하나씩 넘어감(끝쪽 간격 ${last.map(Math.round)}ms)`);
+      s.ok(Math.min(...rec.ang) <= -8, `바늘이 핀에 밀려 휘었다가 돌아옴(가장 많이 휜 각도 ${Math.min(...rec.ang).toFixed(1)}°)`);
+      s.ok(rec.ang.filter((a) => a < -2).length > 5 && rec.ang.slice(-1)[0] > -1, '여러 번 휘었고 끝에는 제자리');
+      s.ok(Math.max(...rec.tilt) < 1, `도는 내내 이름 글자가 똑바로(최대 기울기 ${Math.max(...rec.tilt).toFixed(2)}°)`);
+      s.eq(stop, await savedName('go'), '멈춘 칸 = DB 의 갈 때 운전자');
+      const fit = await page.evaluate(() => [...document.querySelectorAll('#driveWheel .dw-lab > span')].map((e) => e.scrollWidth <= e.clientWidth + 1));
+      s.ok(fit.every(Boolean), '이름이 잘리지 않음');
     });
   } finally {
     await env.close();
