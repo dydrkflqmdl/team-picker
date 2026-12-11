@@ -52,7 +52,7 @@
     .scores .col .count { font-variant-numeric: tabular-nums; }
     .scores .col h3 { align-items: baseline; }
     #scoreMsg.err { color: var(--danger); }
-    #resetMsg.err, #quickMsg.err, #addMsg.err, #pasteMsg.err, #teamMsg.err, #roomMsg.err { color: var(--danger); }
+    #resetMsg.err, #addMsg.err, #pasteMsg.err, #teamMsg.err, #roomMsg.err { color: var(--danger); }
     .columns { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
     @media (max-width: 900px) { .columns { grid-template-columns: repeat(2, 1fr); } }
     @media (max-width: 480px) { .columns { grid-template-columns: 1fr; } }
@@ -192,11 +192,13 @@
     button.chip.who:hover { text-decoration: none; filter: brightness(.95); }
     .col li.recent { border: 3px solid var(--accent); border-radius: 8px; padding: 1px 8px; margin: 2px 0 2px -8px; } /* 움직임 없이도 보이는 강조 */
     .now { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--accent); color: var(--accent-text); font-size: 12px; font-weight: 700; vertical-align: 1px; }
+    .pin { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: var(--chip); color: var(--muted); font-size: 11px; font-weight: 600; vertical-align: 1px; }
+    .people td select[name="team"] { min-width: 0; max-width: 100%; }
     .teamwarn { margin-bottom: 16px; padding: 12px 14px; border-radius: 12px; border: 2px solid var(--danger); font-weight: 600;
                 background: var(--card); background: color-mix(in srgb, var(--danger) 10%, var(--card)); }
     .teamwarn[hidden] { display: none; }
     .teamwarn small { display: block; margin-top: 4px; font-weight: 400; color: var(--muted); font-size: 13px; }
-    /* 늦게 온 사람 빠른 추가 */
+    /* 사람 추가 폼(명단 관리) */
     .quick { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line); gap: 8px; }
     .quick input, .quick select { flex: 1 1 140px; min-width: 0; max-width: 360px; margin: 0; padding: 10px 12px; }
     .quick select { flex: 0 1 110px; }
@@ -401,6 +403,8 @@
       <p class="msg hint-line" id="carDeadline"></p><!-- 마감 안내: 내용은 아래 스크립트의 syncDeadline 이 마감 전·후에 맞게 채움 -->
       <p class="msg hint-line" id="carNote">운전자는 뽑지 않고 차량이 정해져 있어요. 나머지 전원은 차량 수대로 반씩 나눠 타요. <span id="carNoteTail"></span></p>
       <div class="teamwarn" id="carWarn" role="alert" hidden></div>
+      <p class="teamwarn" id="carFixedErr" role="alert" hidden>차량 고정 설정(car_fixed) 형식이 틀려 고정이 아무도 적용되지 않았어요</p>
+      <p class="teamwarn" id="carPoolErr" role="alert" hidden>운전 후보 설정(car_drive_pool) 형식이 틀려 후보 규칙과 운전 룰렛이 적용되지 않았어요</p>
       <div class="cars" id="carView"></div>
       <!-- 칸 아래 도구 줄: 맨 앞 두 단추는 자동 섞기(팀·객실표·탑승 차량 세 칸이 같은 이름·자리·확인 — 아래 스크립트의 SHUFFLE · runShuffle) -->
       <div class="row tools2">
@@ -480,7 +484,7 @@
       <p class="msg" id="roomMsg" role="status"></p>
     </details>
 
-    <!-- 팀: 팀 열 + 팀을 아직 안 뽑은 사람 + 늦게 온 사람 빠른 추가. 프로젝터 보기에서도 보이는 칸(그때는 늘 펼치고 제목 줄 없이 맨 위에)
+    <!-- 팀: 팀 열 + 팀을 아직 안 뽑은 사람. 프로젝터 보기에서도 보이는 칸(그때는 늘 펼치고 제목 줄 없이 맨 위에)
          팀은 참가자가 뽑지 않고 현장에서 진행자가 발표용 뽑기 화면으로 뽑음(안내 줄은 진행자용이라 프로젝터 보기에서는 숨김) -->
     <details class="card" id="teamCard">
       <summary><span class="sum-t">팀</span> <small class="sum-n" id="teamCount"></small></summary>
@@ -494,9 +498,7 @@
         <!-- 팀 뽑기에서 빠진 사람(준비팀 등. DB 설정 team_exclude): 있을 때만. 방·차량·명단에는 그대로 나옴 -->
         <p class="hint" id="teamExcluded" data-testid="team-excluded" hidden></p>
         <p class="teamwarn admin-only" id="teamExcludeErr" role="alert" hidden>팀 제외 설정 형식이 틀려 아무도 빠지지 않았어요</p>
-        <!-- 늦게 온 사람 빠른 추가: 이름·성별·부서 세 칸(칸은 아래 스크립트의 personFormHtml 로 채움, admin_add 를 그대로 씀) -->
-        <form class="row quick admin-only" id="quickAdd" data-prefix="quick"></form>
-        <p class="msg admin-only" id="quickMsg" role="status"></p>
+        <p class="teamwarn admin-only" id="teamFixedErr" role="alert" hidden>팀 직접 지정 설정 형식이 틀려 아무도 직접 지정으로 보이지 않아요</p>
       </section>
       <div class="row tools2 admin-only">
         <button class="sm" id="teamFill" type="button" data-shuffle="team" data-mode="fill">팀 자동 섞기 · 안 뽑은 사람만</button>
@@ -570,7 +572,7 @@
     </details>
 
     <!-- 초기화: 참가자가 뽑거나 고른 결과(팀·방·아침 메뉴·점심·자유시간·탑승 차량)와 팀 점수를 비움. 명단·일정표·차량 목록(운전자 지정 포함)은 그대로.
-         전체 초기화와 항목별 초기화 일곱 개를 이 한곳에 둠. 누르면 무엇이 몇 명분 지워지는지 한 번 확인한 뒤 바로 실행(백업 단계 없음). 기능은 아래 스크립트의 resetItems -->
+         전체 초기화와 항목별 초기화 여덟 개를 이 한곳에 둠. 누르면 무엇이 몇 명분 지워지는지 한 번 확인한 뒤 바로 실행(백업 단계 없음). 기능은 아래 스크립트의 resetItems -->
     <details class="card admin-only" id="resetCard">
       <summary><span class="sum-t">초기화</span> <small class="sum-n" id="resetCount"></small></summary>
       <div class="danger-zone reset-zone">
@@ -586,6 +588,7 @@
           <button class="danger sm" id="resetLunch" type="button" data-reset-item="lunch">점심 초기화</button>
           <button class="danger sm" id="resetAct" type="button" data-reset-item="activity">자유시간 초기화</button>
           <button class="danger sm" id="resetCar" type="button" data-reset-item="car">탑승 차량 초기화</button>
+          <button class="danger sm" id="resetDrive" type="button" data-reset-item="drive">쏠라티 운전 초기화</button>
           <button class="danger sm" id="resetScore" type="button" data-reset-item="score">점수 초기화</button>
         </div>
         <p class="msg" id="resetMsg" role="status"></p>
@@ -619,6 +622,13 @@
   let code = store.get(CODE_KEY);
   let people = [];
   let teamExcludeError = false; // board_state 의 team_exclude_error: 팀 제외 설정 형식이 틀려 아무도 안 빠진 상태(예전 DB 는 필드 없음 = false)
+  let carFixedError = false; // board_state 의 car_fixed_error: 차량 고정 설정(config car_fixed) 형식이 틀린 상태(예전 DB 는 필드 없음 = false)
+  let carPoolError = false; // board_state 의 car_drive_pool_error: 운전 후보 설정(config car_drive_pool) 형식이 틀린 상태(예전 DB 는 필드 없음 = false)
+  let teamFixedError = false; // board_state 의 team_fixed_error: 팀 직접 지정 설정(config team_fixed) 형식이 틀린 상태(예전 DB 는 필드 없음 = false)
+  // 팀 방식(수정 줄의 팀 칸): 직접 지정 'fixed:red' · 제외 'exclude' · 자동 'auto'. team_fixed 는 예전 DB 에는 없음(= 자동·제외만)
+  const isFixed = (p) => !!p.team_fixed && !!p.team;
+  const teamMode = (p) => (isFixed(p) ? `fixed:${p.team}` : p.team_excluded ? 'exclude' : 'auto');
+  const pinTag = (p) => (isFixed(p) ? '<small class="pin" title="진행자가 직접 지정한 팀">직접</small>' : '');
   // 팀 뽑기에서 빠진 사람 = DB 가 team_excluded 로 표시했고 팀이 없는 사람. 팀이 있으면(예전 결과·진행자가 직접 넣음) 그 팀에 그대로 보임
   const teamOut = (p) => !!p.team_excluded && !p.team;
   let conf = { schedule: '' }; // 일정표 글
@@ -657,13 +667,14 @@
     // 팀 인원 점검: 어느 팀이 올림(N/4)을 넘으면 이미 어긋남이 정해진 것이고, 모두 뽑았는데 최대-최소가 2 이상이어도 어긋난 것. 뽑는 중 정상 범위면 알리지 않음
     const goal = teamGoal(teamN);
     const counts = TEAM_KEYS.map((t) => picked.filter((p) => p.team === t).length);
+    const fixedN = picked.filter(isFixed).length;
     const over = teamN > 0 && counts.some((c) => c > goal.hi);
     const spread = teamN > 0 && picked.length === teamN && Math.max(...counts) - Math.min(...counts) >= 2;
     const goalText = teamN ? (goal.lo === goal.hi ? `${goal.hi}명` : `${goal.lo}~${goal.hi}명`) : '';
     const warn = $('#teamWarn');
     warn.hidden = !(over || spread);
     warn.innerHTML = (over || spread)
-      ? `팀 인원이 어긋났어요. 안 온 사람이 명단에 남아 있는지 확인하고, 인원이 많은 팀의 한 명을 다시 뽑기 하세요.<small>지금 ${TEAM_KEYS.map((t, i) => `${TEAMS[t]} ${counts[i]}명`).join(' · ')} (팀마다 ${goalText}이 알맞아요). 팀 열의 이름을 누르면 다시 뽑기를 고를 수 있어요.</small>`
+      ? `팀 인원이 어긋났어요. 안 온 사람이 명단에 남아 있는지 확인하고, 인원이 많은 팀의 한 명을 다시 뽑기 하세요.<small>지금 ${TEAM_KEYS.map((t, i) => `${TEAMS[t]} ${counts[i]}명`).join(' · ')} (팀마다 ${goalText}이 알맞아요). 팀 열의 이름을 누르면 다시 뽑기를 고를 수 있어요.${fixedN ? ` 직접 지정한 ${fixedN}명은 그 팀 그대로라 인원이 고르지 않을 수 있어요.` : ''}</small>`
       : '';
     // 팀 칸 제목 줄(접어 두어도 보임): "12/29명 뽑음", 인원이 어긋났으면 덧붙임
     $('#teamCount').textContent = `${picked.length}/${teamN}명 뽑음${over || spread ? ' · ⚠ 인원 어긋남' : ''}`;
@@ -681,7 +692,7 @@
         <div class="col">
           <h3 class="team-${t}"><span>${TEAMS[t]}</span><span class="count${counts[i] > goal.hi ? ' over' : ''}">${list.length}<small>명</small></span></h3>
           <div class="mix">${goalText ? `목표 ${goalText} · ` : ''}임원 ${execs} · 여성 ${women}</div>
-          <ol>${shownList.map((p) => `<li class="${seen && !seen.has(`${p.id}:${p.team}`) ? 'new' : ''}${recent.has(p.id) ? ' recent' : ''}">${nameBtn(p, `${esc(p.name)} <span class="hint">${p.title ? esc(p.title) + ' · ' : ''}${esc(p.dept)}</span>`)}${recent.has(p.id) ? '<b class="now">방금</b>' : ''}</li>`).join('')}</ol>
+          <ol>${shownList.map((p) => `<li class="${seen && !seen.has(`${p.id}:${p.team}`) ? 'new' : ''}${recent.has(p.id) ? ' recent' : ''}">${nameBtn(p, `${esc(p.name)} <span class="hint">${p.title ? esc(p.title) + ' · ' : ''}${esc(p.dept)}</span>`)}${pinTag(p)}${recent.has(p.id) ? '<b class="now">방금</b>' : ''}</li>`).join('')}</ol>
         </div>`;
     }).join('');
     seen = new Set(picked.map((p) => `${p.id}:${p.team}`));
@@ -697,6 +708,9 @@
     $('#teamExcluded').hidden = !out.length;
     $('#teamExcluded').textContent = out.length ? `팀 뽑기에서 빠진 사람: ${out.map((p) => p.name).join(' · ')}` : '';
     $('#teamExcludeErr').hidden = !teamExcludeError;
+    $('#teamFixedErr').hidden = !teamFixedError;
+    $('#carFixedErr').hidden = !carFixedError;
+    $('#carPoolErr').hidden = !carPoolError;
 
     $('#totalCount').textContent = `총 ${people.length}명`;
     if (editing != null && !people.some((p) => p.id === editing)) { // 고치던 사람이 그사이 명단에서 빠짐: 줄을 닫고 그 사실을 알림
@@ -767,7 +781,7 @@
         <td>${lunchOf(p) ? esc(LUNCHES[p.lunch]) : yet}</td>
         <td>${ACTS[p.activity] ? esc(ACTS[p.activity]) + (p.activity === 'ski' ? ' <span class="nodrink">술 금지</span>' : '') : yet}</td>
         <td>${ROOMS[p.room] ? esc(ROOMS[p.room]) : yet}</td>
-        <td>${p.team ? `<span class="dot team-${p.team}">${TEAMS[p.team]}</span>` : teamOut(p) ? '<span class="hint">뽑기 제외</span>' : yet}</td>
+        <td>${p.team ? `<span class="dot team-${p.team}">${TEAMS[p.team]}</span>${pinTag(p)}` : teamOut(p) ? '<span class="hint">뽑기 제외</span>' : yet}</td>
       </tr>`).join('') || `<tr><td colspan="8" class="empty">명단이 비어 있어요.</td></tr>`;
     const sig = sum + '|' + rows;
     if (sig !== glanceSig) { // 내용이 같으면 다시 그리지 않음
@@ -915,14 +929,18 @@
     const old = $('#peopleBody tr.editing');
     const kept = old && Number(old.dataset.id) === editing ? old : null;
     const ep = kept && people.find((p) => p.id === editing);
-    const team = (p) => (p.team ? `<span class="dot team-${p.team}">${TEAMS[p.team]}</span>` : `<span class="hint">${teamOut(p) ? '뽑기 제외' : '-'}</span>`);
+    const team = (p) => (p.team ? `<span class="dot team-${p.team}">${TEAMS[p.team]}</span>${pinTag(p)}` : `<span class="hint">${teamOut(p) ? '뽑기 제외' : '-'}</span>`);
+    // 수정 줄의 팀 칸: 지금 팀(자동으로 뽑힌 팀만 점으로) + 팀 방식 고르는 칸(자동 뽑기 · 팀 뽑기 제외 · ○팀 직접 지정)
+    const tdot = (p) => (p.team && !isFixed(p) ? `<span class="dot team-${p.team}">${TEAMS[p.team]}</span> ` : '');
+    const modeSel = (p) => `<select name="team" aria-label="팀" data-was="${teamMode(p)}">${[['auto', '자동 뽑기'], ['exclude', '팀 뽑기 제외'], ...TEAM_KEYS.map((t) => [`fixed:${t}`, `${TEAMS[t]}팀 직접 지정`])]
+      .map(([v, l]) => `<option value="${v}"${teamMode(p) === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
     const rows = shown.map((p) => p.id === editing && kept ? '<tr data-slot></tr>' : p.id === editing ? `
       <tr class="editing" data-id="${p.id}">
         <td><input name="dept" value="${esc(p.dept)}" maxlength="50" list="deptList" aria-label="부서" /></td>
         <td><input name="name" value="${esc(p.name)}" maxlength="50" aria-label="이름" /></td>
         <td><input name="title" value="${esc(p.title || '')}" maxlength="30" placeholder="없음" aria-label="직급" /></td>
         <td><select name="gender" aria-label="성별">${['', '남', '여'].map((g) => `<option value="${g}"${(p.gender || '') === g ? ' selected' : ''}>${g || '-'}</option>`).join('')}</select></td>
-        <td>${team(p)}</td>
+        <td><span data-tdot>${tdot(p)}</span>${modeSel(p)}</td>
         <td><select name="menu" aria-label="아침 메뉴" data-was="${esc(p.menu || '')}">${['', ...MENU_KEYS].map((m) => `<option value="${m}"${(p.menu || '') === m ? ' selected' : ''}>${MENUS[m] || '-'}</option>`).join('')}</select></td>
         <td><button class="link" data-save>저장</button> · <button class="link" data-cancel>취소</button></td>
       </tr>` : `
@@ -935,11 +953,11 @@
         <td>${MENUS[p.menu] || '<span class="hint">-</span>'}</td>
         <td>
           <button class="link" data-edit="${p.id}">수정</button> ·
-          ${p.team ? `<button class="link" data-reset="${p.id}" data-name="${esc(p.name)}">다시 뽑기</button> · ` : teamOut(p) ? '' : `<button class="link" data-proxy="${p.id}">팀 대신 정하기</button> · `}
+          ${isFixed(p) ? '' : p.team ? `<button class="link" data-reset="${p.id}" data-name="${esc(p.name)}">다시 뽑기</button> · ` : teamOut(p) ? '' : `<button class="link" data-proxy="${p.id}">팀 대신 정하기</button> · `}
           <button class="link danger" data-remove="${p.id}" data-name="${esc(p.name)}">삭제</button>
         </td>
       </tr>`).join('') || `<tr><td colspan="7" class="empty">${people.length ? '조건에 맞는 사람이 없어요.' : '명단이 비어 있어요. 아래 명단 추가에 붙여넣어 주세요.'}</td></tr>`;
-    const sig = rows + (ep ? '|' + (ep.team || '') : '');
+    const sig = rows + (ep ? '|' + teamMode(ep) + (ep.team || '') : '');
     if (sig === tableSig) return;
     tableSig = sig;
     // 다시 그리기 전에 수정 줄의 초점(몇 번째 칸인지)과 커서 위치, 표의 스크롤을 적어 둠
@@ -950,7 +968,7 @@
     $('#peopleBody').innerHTML = rows;
     if (kept) {
       $('#peopleBody [data-slot]').replaceWith(kept);
-      if (ep) kept.children[4].innerHTML = team(ep); // 팀 칸만 새 값으로(입력하던 칸은 그대로)
+      if (ep) kept.querySelector('[data-tdot]').innerHTML = tdot(ep); // 지금 팀 점만 새 값으로(입력하던 칸·고른 팀 방식은 그대로)
       if (fi >= 0) {
         els[fi].focus({ preventScroll: true });
         if (caret) { try { els[fi].setSelectionRange(caret.s, caret.e, caret.d); } catch {} }
@@ -987,8 +1005,10 @@
     const cell = (v) => `"${String(v ?? '').replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
     // 탑승 차량 칸: car-board.js 가 받아 둔 차량(운전자는 "1호차(운전)"). 받기 전이거나 car-board.js 가 없으면 빈칸
     const carOf = (p) => (window.carBoard ? window.carBoard.carText(p.id) : '');
-    const lines = [['부서', '이름', '직급', '성별', '구분', '탑승 차량', '아침 메뉴', '점심', '자유시간', '객실', '팀'],
-      ...list.map((p) => [p.dept, p.name, p.title, p.gender, p.is_exec ? '임원' : '직원', carOf(p), MENUS[p.menu], LUNCHES[lunchOf(p)], ACTS[p.activity], ROOMS[p.room], TEAMS[p.team]])];
+    // 운전 룰렛 설정이 있는 DB 면 맨 끝에 "운전 룰렛" 열(후보인 사람만 값이 있음)을 더함. 없으면 예전 열 그대로
+    const drv = window.carBoard && window.carBoard.hasDrive();
+    const lines = [['부서', '이름', '직급', '성별', '구분', '탑승 차량', '아침 메뉴', '점심', '자유시간', '객실', '팀', ...(drv ? ['운전 룰렛'] : [])],
+      ...list.map((p) => [p.dept, p.name, p.title, p.gender, p.is_exec ? '임원' : '직원', carOf(p), MENUS[p.menu], LUNCHES[lunchOf(p)], ACTS[p.activity], ROOMS[p.room], TEAMS[p.team], ...(drv ? [window.carBoard.driveText(p.id)] : [])])];
     return String.fromCharCode(0xFEFF) + lines.map((r) => r.map(cell).join(',')).join('\r\n'); // 맨 앞의 U+FEFF(BOM): 엑셀이 한글을 깨뜨리지 않게
   }
   // 글을 파일로 내려받으려고 시도함. 인앱 브라우저·다운로드 차단에서는 받아지지 않아도 오류가 나지 않을 수 있으므로 호출한 쪽이 사람에게 확인을 받아야 함
@@ -1115,6 +1135,10 @@
       const warn = rosterWarnings([{ name: v('name'), dept: v('dept') }], id);
       if (warn.length && !confirm(`${was.name} 님의 부서를 "${normDept(v('dept'))}"(으)로 바꾸기 전에 확인해 주세요.\n${warn.join('\n')}\n\n그대로 저장할까요?`)) return;
     }
+    // 팀 방식을 바꾸는 저장: 지금 정해진 팀이 비워지는 경우만 한 번 확인(제외로 바꿈 · 직접 지정을 자동으로 풂)
+    const mode = v('team'), modeWas = row.querySelector('[name="team"]').dataset.was;
+    if (mode !== modeWas && was && was.team && (mode === 'exclude' || (mode === 'auto' && modeWas.startsWith('fixed:'))) && !confirm(
+      `${was.name} 님의 ${mode === 'exclude' ? '팀 뽑기 제외' : '자동 뽑기'} 저장: 지금 정해진 ${TEAMS[was.team]}팀이 비워져요.\n\n그대로 저장할까요?`)) return;
     const controls = row.querySelectorAll('input, select, button');
     controls.forEach((el) => { el.disabled = true; });
     const p_row = { dept: v('dept'), name: v('name'), title: v('title'), gender: v('gender') };
@@ -1124,6 +1148,15 @@
     $('#peopleBody').classList.add('busy');
     try {
       await rpc('admin_update', { p_code: code, p_id: id, p_row });
+      if (mode !== modeWas) { // 팀 방식은 따로 저장(팀이 비워지는 것도 DB 가 함 — 아래 reload 가 새로 받아 보여 줌)
+        try {
+          await rpc('admin_set_team', { p_code: code, p_id: id, p_mode: mode === 'auto' || mode === 'exclude' ? mode : 'fixed', p_team: mode.startsWith('fixed:') ? mode.slice(6) : null });
+        } catch (e) { // 이름 등은 이미 저장됨: 줄을 닫고 새로 받은 뒤 팀만 못 바꿨다고 알림
+          editing = null;
+          await reload();
+          throw new Error(`이름·부서 등은 저장됐지만 팀 설정은 저장하지 못했어요. ${e.code === 'PGRST202' ? 'DB가 아직 새 버전이 아니에요. 진행자(개발 담당)에게 supabase.sql을 다시 적용해 달라고 해 주세요.' : `(이유: ${e.message})`}`);
+        }
+      }
       editing = null; // 저장에 성공했으니 수정 줄을 닫음(실패하면 위에서 던져져 줄이 그대로 남음)
       await reload();
       if (document.activeElement === document.body) $(`#peopleBody [data-edit="${id}"]`)?.focus(); // 저장한 줄의 "수정" 단추로
@@ -1441,6 +1474,9 @@ Day 3 · 12/19(토) — 함께 만드는 내년
       latestMs = latest;
       people = data.people;
       teamExcludeError = !!data.team_exclude_error;
+      teamFixedError = !!data.team_fixed_error;
+      carFixedError = !!data.car_fixed_error;
+      carPoolError = !!data.car_drive_pool_error;
       conf = { schedule: data.schedule || '' };
       render();
     } catch (e) {
@@ -1712,14 +1748,25 @@ Day 3 · 12/19(토) — 함께 만드는 내년
     if (scoreDb === 'old') throw new Error('DB가 아직 새 버전이 아니라 점수를 비우지 못했어요. 진행자(개발 담당)에게 supabase.sql을 다시 적용해 달라고 해 주세요.');
     return rpc('admin_clear', { p_code: code, p_what: 'score' });
   }
-  const RESET_ORDER = ['team', 'room', 'menu', 'lunch', 'activity', 'car', 'score'];
+  const OLD_DRIVE_DB = (e) => e.code === 'PGRST202' || (e.code === 'P0001' && e.message.includes('바꿀 수 없는 항목'));
+  async function clearDrive() {
+    try {
+      return await rpc('admin_clear', { p_code: code, p_what: 'car_drive' });
+    } catch (e) {
+      if (OLD_DRIVE_DB(e)) throw new Error('DB가 아직 새 버전이 아니라 쏠라티 운전을 비우지 못했어요. 진행자(개발 담당)에게 supabase.sql을 다시 적용해 달라고 해 주세요.');
+      throw e;
+    }
+  }
+  const RESET_ORDER = ['team', 'room', 'menu', 'lunch', 'activity', 'car', 'drive', 'score'];
   const RESET_ITEMS = { // n(): 지금 화면 명단에서 지워질 인원(탑승 차량은 car-board.js 에서 새로 받아 셈)
-    team: { label: '팀', n: () => people.filter((p) => p.team).length, run: () => rpc('admin_reset', { p_code: code, p_id: null }) }, // 팀·뽑은 시각만(아침 메뉴는 그대로)
+    team: { label: '팀', n: () => people.filter((p) => p.team && !isFixed(p)).length, run: () => rpc('admin_reset', { p_code: code, p_id: null }) }, // 팀·뽑은 시각만(아침 메뉴는 그대로)
     room: { label: '방', n: () => people.filter((p) => p.room).length, run: () => rpc('admin_clear', { p_code: code, p_what: 'room' }) },
     menu: { label: '아침 메뉴', n: () => people.filter((p) => p.menu).length, run: clearMenus },
     lunch: { label: '점심', n: () => people.filter((p) => p.lunch).length, run: () => rpc('admin_clear', { p_code: code, p_what: 'lunch' }) },
     activity: { label: '자유시간', n: () => people.filter((p) => p.activity).length, run: () => rpc('admin_clear', { p_code: code, p_what: 'activity' }) },
     car: { label: '탑승 차량', n: () => null, run: () => rpc('admin_clear_cars', { p_code: code }) }, // 손님만 비움(운전자 지정·차량 목록은 그대로)
+    // 쏠라티 운전: 저장된 갈 때·올 때 운전자 결과만 지움(후보·고정 설정은 그대로). 예전 DB 는 이 항목을 몰라 '바꿀 수 없는 항목'으로 거절(PGRST202 도 같게 봄)
+    drive: { label: '쏠라티 운전', n: () => null, run: clearDrive },
     // 팀 점수: 네 팀 점수를 0으로(점수가 0이 아닌 팀 수를 셈. 점수를 아직 못 받았으면 null)
     score: { label: '점수', n: () => (scores ? TEAM_KEYS.filter((t) => scores[t] !== 0).length : null), run: clearScores },
   };
@@ -1753,15 +1800,21 @@ Day 3 · 12/19(토) — 함께 만드는 내년
     await refresh(true); // 지워질 인원을 지금 것으로
     if (keys.includes('score')) await scoreP; // 점수 팀 수도 지금 것으로(명단 그리기는 점수를 기다리지 않으므로 여기서만 기다림)
     const carN = keys.includes('car') && window.carBoard && window.carBoard.riders ? await window.carBoard.riders() : null;
+    const driveN = keys.includes('drive') && window.carBoard && window.carBoard.driveSaved ? await window.carBoard.driveSaved() : null;
     const count = (k) => {
+      if (k === 'drive') return driveN == null ? `${RESET_ITEMS[k].label}(결과 확인 못 함)` : `${RESET_ITEMS[k].label} 결과 ${driveN}건`; // 갈 때·올 때 중 정해진 것
       if (k === 'car') return carN == null ? `${RESET_ITEMS[k].label}(인원 확인 못 함)` : `${RESET_ITEMS[k].label} ${carN}명`;
       if (k === 'score') { const n = RESET_ITEMS.score.n(); return n == null ? `${RESET_ITEMS[k].label}(확인 못 함)` : `${RESET_ITEMS[k].label} ${n}팀`; } // 점수는 사람이 아니라 팀 수
       return `${RESET_ITEMS[k].label} ${RESET_ITEMS[k].n()}명`;
     };
     const kept = keys.length > 1 ? '명단·일정표·차량 목록(운전자 지정 포함)은 그대로 남아요.'
-      : (keys.includes('car') ? '다른 항목과 명단·일정표·차량 목록(운전자 지정 포함)은 그대로 남아요.' : '다른 항목과 명단·일정표는 그대로 남아요.');
-    const keptOut = keys.includes('team') && people.some((p) => p.team_excluded) ? ' 팀 뽑기에서 빠진 사람 설정도 그대로예요(DB 설정이라 초기화로 안 지워져요).' : '';
-    if (!confirm(`${title}: ${RESET_ORDER.filter((k) => keys.includes(k)).map(count).join(' · ')}의 기록을 지울까요?\n${resetNote(keys).join('\n')}\n${kept}${keptOut} 되돌릴 수 없어요.`)) return;
+      : (keys.includes('car') || keys.includes('drive') ? '다른 항목과 명단·일정표·차량 목록(운전자 지정 포함)은 그대로 남아요.' : '다른 항목과 명단·일정표는 그대로 남아요.');
+    const keptRule = keys.some((k) => k === 'car' || k === 'drive')
+      ? (keys.includes('drive') ? ' 저장된 갈 때·올 때 운전자만 지우고 차량 고정·운전 후보 설정은 그대로라 룰렛을 다시 돌릴 수 있어요.'
+        : ' 저장된 쏠라티 운전(갈 때·올 때 운전자) 결과도 함께 지워지고, 차량 고정·운전 후보 설정은 지우지 않아요.') : '';
+    const keptOut = (keys.includes('team') && people.some((p) => p.team_excluded) ? ' 팀 뽑기에서 빠진 사람 설정도 그대로예요(DB 설정이라 초기화로 안 지워져요).' : '')
+      + (keys.includes('team') && people.some(isFixed) ? ' 팀을 직접 지정한 사람의 팀은 그대로 남아요.' : '');
+    if (!confirm(`${title}: ${RESET_ORDER.filter((k) => keys.includes(k)).map(count).join(' · ')}의 기록을 지울까요?\n${resetNote(keys).join('\n')}\n${kept}${keptRule}${keptOut} 되돌릴 수 없어요.`)) return;
     const btns = [...document.querySelectorAll('#resetCard button')];
     btns.forEach((b) => { b.disabled = true; });
     const done = [];
@@ -1784,7 +1837,7 @@ Day 3 · 12/19(토) — 함께 만드는 내년
         if (done.includes(k)) { $(sel).textContent = ''; $(sel).classList.remove('err'); }
       }
       try { await reload(); } catch {} // 비밀번호가 바뀐 경우는 refresh 가 입력 화면으로 돌려 놓음
-      if (done.includes('car') && window.carBoard) await window.carBoard.refresh();
+      if ((done.includes('car') || done.includes('drive')) && window.carBoard) await window.carBoard.refresh();
     }
     const closedDue = Date.now() >= CHOICE_DEADLINE && keys.some((k) => DEADLINE_ITEMS.includes(k));
     const cleared = keys.filter((k) => !skipped.includes(k));
@@ -1792,7 +1845,7 @@ Day 3 · 12/19(토) — 함께 만드는 내년
   }
   // 전체 초기화: 팀·아침 메뉴는 한 번에 지우는 admin_reset_all, 나머지는 항목별 함수를 차례로(모두 여섯 번 부름).
   // 점수는 점수 함수가 없는 예전 DB 에서는 비울 것이 없으므로 그 단계만 그냥 지나감
-  $('#resetEvery').addEventListener('click', hold($('#resetEvery'), () => resetItems(RESET_ORDER, '전체 초기화', [
+  $('#resetEvery').addEventListener('click', hold($('#resetEvery'), () => resetItems(RESET_ORDER.filter((k) => k !== 'drive'), '전체 초기화', [ // 쏠라티 운전 결과는 admin_reset_all·admin_clear_cars 가 DB 에서 함께 지움(따로 부르지 않음)
     { keys: ['team', 'menu'], run: () => rpc('admin_reset_all', { p_code: code }) },
     ...['room', 'lunch', 'activity', 'car'].map((k) => ({ keys: [k], run: RESET_ITEMS[k].run })),
     { keys: ['score'], run: () => (scoreDb === 'old' ? SKIP : clearScores()) },
@@ -1834,7 +1887,8 @@ Day 3 · 12/19(토) — 함께 만드는 내년
   // 지금 화면이 가진 최신 명단(+ 차량 자료)으로 셈: have = 지금 기록이 있는 사람, todo = 이번에 정할 사람, skip = 넣지 못할 사람(이유와 함께)
   function shuffleCount(what, mode) {
     const all = mode === 'all';
-    if (what === 'team') return { have: people.filter((p) => p.team).length, todo: people.filter((p) => !p.team_excluded && (all || !p.team)).length, skip: [] }; // 팀 뽑기에서 빠진 사람은 안 정함
+    // 팀 뽑기에서 빠진 사람은 안 정함. 직접 지정한 사람은 '전부 새로'에서도 팀이 그대로라 지울 기록·새로 정할 사람에서 뺌
+    if (what === 'team') return { have: people.filter((p) => p.team && !(all && isFixed(p))).length, todo: people.filter((p) => !p.team_excluded && !isFixed(p) && (all || !p.team)).length, skip: [] };
     if (what === 'room') {
       const cand = people.filter((p) => all || !p.room);
       return { have: people.filter((p) => p.room).length, todo: cand.filter((p) => p.gender).length, skip: cand.filter((p) => !p.gender).map((p) => ({ ...p, reason: 'no_gender' })) };
@@ -1865,6 +1919,8 @@ Day 3 · 12/19(토) — 함께 만드는 내년
     if (drivers) lines.push(`운전자 ${drivers}명은 차량이 정해져 있어 따로 정하지 않아요.`);
     const outN = what === 'team' ? people.filter((p) => p.team_excluded).length : 0;
     if (outN) lines.push(`팀 뽑기에서 빠진 사람 ${outN}명은 따로 정하지 않아요.`);
+    const fixedN = what === 'team' ? people.filter(isFixed).length : 0;
+    if (fixedN) lines.push(`팀을 직접 지정한 ${fixedN}명은 지금 팀 그대로예요.`);
     const outHad = what === 'team' && mode === 'all' ? people.filter((p) => p.team_excluded && p.team).length : 0; // 전부 새로 섞기는 팀이 있는 제외 대상의 예전 팀도 지움
     if (outHad) lines.push(`빠진 사람 ${outHad}명의 예전 팀은 비워져요.`);
     if (c.room != null && c.todo > c.room) lines.push(`⚠️ 빈자리가 ${c.room}개뿐이라 ${c.todo - c.room}명은 넣지 못해요(차량 목록 고치기에서 정원을 늘릴 수 있어요).`);
@@ -1983,7 +2039,7 @@ Day 3 · 12/19(토) — 함께 만드는 내년
           + (s.err ? `<p class="err" role="alert">${esc(s.err)}</p>` : '')
           + `<div class="acts two"><button type="button" class="primary" data-sa="go"${off}>${s.busy ? '정하는 중…' : '팀 정하기'}</button><button type="button" data-sa="back"${off}>취소</button></div>`);
     } else {
-      html = head(p.name, `${esc(p.dept)} · ${p.team ? TEAMS[p.team] + '팀' : teamOut(p) ? '팀 뽑기 제외' : '팀 아직 안 뽑음'}`) + (p.team ? '' : teamOut(p) ? '<p class="hint">팀 뽑기에서 빠진 사람이에요.</p>' : '<p class="hint">팀은 원래 발표용 뽑기 화면에서 뽑아요.</p>') + `<div class="acts">${p.team
+      html = head(p.name, `${esc(p.dept)} · ${p.team ? TEAMS[p.team] + '팀' + (isFixed(p) ? ' · 직접 지정' : '') : teamOut(p) ? '팀 뽑기 제외' : '팀 아직 안 뽑음'}`) + (isFixed(p) ? '<p class="hint">진행자가 직접 지정한 팀이에요. 바꾸려면 수정에서 팀을 골라 주세요.</p>' : p.team ? '' : teamOut(p) ? '<p class="hint">팀 뽑기에서 빠진 사람이에요.</p>' : '<p class="hint">팀은 원래 발표용 뽑기 화면에서 뽑아요.</p>') + `<div class="acts">${isFixed(p) ? '<button type="button" class="primary" data-sa="edit">수정</button>' : p.team
         ? `<button type="button" data-sa="reset">${p.team_excluded ? '팀 비우기' : '다시 뽑기'}</button><button type="button" data-sa="edit">수정</button>`
         : teamOut(p) ? '<button type="button" class="primary" data-sa="edit">수정</button><button type="button" class="danger" data-sa="remove">삭제</button>'
         : '<button type="button" class="primary" data-sa="proxy">팀 대신 정하기</button><button type="button" data-sa="edit">수정</button><button type="button" class="danger" data-sa="remove">삭제</button>'}</div>`;
@@ -2055,7 +2111,7 @@ Day 3 · 12/19(토) — 함께 만드는 내년
   window.addEventListener('scroll', () => { if (sheet && !narrow()) closeSheet(); }, { passive: true }); // 넓은 화면: 이름에서 멀어지면 닫음
   window.addEventListener('resize', () => { if (sheet) renderSheet(); });
 
-  // ── 사람 추가 폼(명단 관리 #addForm · 팀 칸 빠른 추가 #quickAdd 가 같이 씀): 이름 · 성별(꼭 고름) · 부서 → admin_add ──
+  // ── 사람 추가 폼(명단 관리 #addForm): 이름 · 성별(꼭 고름) · 부서 → admin_add ──
   // 칸 id: <prefix>Name · <prefix>Gender · <prefix>Dept, 단추 <prefix>Btn. 비어 있으면 무엇이 비었는지 알리고 보내지 않음.
   // 실패 이유는 맨 위 #error 가 아니라 칸 바로 아래 #<prefix>Msg 에 보임. 비밀번호 오류만은 입력 화면으로 돌아가며 위쪽 오류 문구가 알림
   const personFormHtml = (pre) => `
@@ -2064,7 +2120,7 @@ Day 3 · 12/19(토) — 함께 만드는 내년
     <input id="${pre}Dept" maxlength="50" list="deptList" autocomplete="off" enterkeyhint="done" placeholder="부서" aria-label="부서" />
     <button class="primary" id="${pre}Btn" type="submit">추가</button>`;
   function personFormInit(pre, msgId) {
-    const form = $(`#${pre}Form`) || $('#quickAdd');
+    const form = $(`#${pre}Form`);
     form.innerHTML = personFormHtml(pre);
     const msg = (text, bad) => { $(msgId).textContent = text; $(msgId).classList.toggle('err', !!bad); };
     const go = hold($(`#${pre}Btn`), async () => {
@@ -2093,7 +2149,6 @@ Day 3 · 12/19(토) — 함께 만드는 내년
     $(`#${pre}Name`).focus();
   }
   personFormInit('add', '#addMsg');
-  personFormInit('quick', '#quickMsg');
 
   // ── 아침 메뉴·점심 인원 복사: 칸마다 따로 쓰는 안내줄(msg)·직접 복사 상자(box)·타이머가 있어 서로 섞이지 않음 ──
   const copyTimers = new Map();
@@ -2246,6 +2301,6 @@ Day 3 · 12/19(토) — 함께 만드는 내년
     autoRefresh();
   });
 </script>
-<script src="car-board.js?v=10"></script>
+<script src="car-board.js?v=11"></script>
 </body>
 </html>

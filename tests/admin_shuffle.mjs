@@ -6,6 +6,7 @@
 //   6) 진행 중 단추 잠금(느린 응답 + 5초 자동 새로 받기와 겹침)   7) 실패하면 "아무것도 바뀌지 않았어요"
 //   8) 함수 없는 예전 DB(대리 서버가 admin_shuffle 에 404 PGRST202): 방은 예전 방식으로 대신, 팀·차량은 안내만
 //   9) 아침 메뉴 초기화 = admin_clear('menu') 한 번, 예전 DB(그 항목 거절)에서는 예전 방식으로 대신   10) 390px·1280px·프로젝터 보기
+//   11) 팀 뽑기 제외(config team_exclude) 표시  12) 명단 관리 수정 줄의 팀 칸(자동 뽑기 · 팀 뽑기 제외 · ○팀 직접 지정 → admin_set_team): 저장·제외로 팀 비움·자동으로 풂·섞기와 초기화 뒤에도 유지·오류 문구
 // 사용: node run.mjs shuffle   (DB 올리기 → 시험 → DB 끄기). 운영 DB 에는 닿지 않음(helpers.mjs 의 guardNetwork).
 // 견본 이름은 seed.mjs 의 지어낸 이름('견본○'), 관리자 비밀번호는 시험용 값.
 import { ADMIN_CODE, connect } from './db.mjs';
@@ -77,7 +78,7 @@ export async function shuffleTests() {
       }
       eq(await page.locator('#menuCard [data-shuffle], #lunchCard [data-shuffle], #actCard [data-shuffle], #resetCard [data-shuffle], summary [data-shuffle]').count(), 0, '[자리] 고르는 칸(아침 메뉴·점심·자유시간)·초기화 칸·제목 줄에는 자동 섞기 없음');
       ok((await page.locator('#resetCard .reset-zone > p:first-child').textContent()).replace(/\s+/g, ' ').includes('자동 섞기는 각 칸(팀·객실표·탑승 차량) 아래 도구 줄에 있어요'), '[자리] 초기화 칸 설명에 "자동 섞기는 각 칸에 있어요"');
-      eq(await page.locator('#resetCard .reset-items button').allTextContents(), ['팀 초기화', '방 초기화', '아침 메뉴 초기화', '점심 초기화', '자유시간 초기화', '탑승 차량 초기화', '점수 초기화'], '[자리] 항목별 초기화 단추는 그대로(맨 끝에 점수 초기화가 더해짐)');
+      eq(await page.locator('#resetCard .reset-items button').allTextContents(), ['팀 초기화', '방 초기화', '아침 메뉴 초기화', '점심 초기화', '자유시간 초기화', '탑승 차량 초기화', '쏠라티 운전 초기화', '점수 초기화'], '[자리] 항목별 초기화 단추는 그대로(맨 끝에 점수 초기화가 더해짐)');
       await page.close();
     }
 
@@ -495,6 +496,156 @@ export async function shuffleTests() {
       eq(await page.locator('#peopleBody [data-proxy]').count() > 0, true, '[팀 제외·팀 있음] 제외가 아닌 팀 없는 사람에게는 "팀 대신 정하기"가 그대로');
       await setEx(null);
       await page.close();
+    }
+
+    // ── 12. 명단 관리 수정 줄의 팀 칸: 자동 뽑기(기본) · 팀 뽑기 제외 · ○팀 직접 지정(admin_set_team) ──
+    {
+      const OUT = [13, 20, 25]; // 11 과 같은 지어낸 견본 3명(config team_exclude)
+      const ID = 14;            // 팀 없는 자동 뽑기 대상(fill 이 팀을 넣는 1~12 밖)
+      const cfg = async (k) => (await db.query('select value from public.config where key = $1', [k])).rows[0]?.value ?? null;
+      const team = async (id) => (await rows(db)).find((p) => Number(p.id) === id).team;
+      const setCfg = (k, v) => (v == null ? db.query('delete from public.config where key = $1', [k]) : db.query('insert into public.config (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value', [k, v]));
+      const sel = (p) => p.locator('#peopleBody tr.editing select[name="team"]');
+      const openEdit = async (p, id) => {
+        await openCard(p, 'admin');
+        await p.locator(`#peopleBody [data-edit="${id}"]`).click();
+        await p.locator('#peopleBody tr.editing select[name="team"]').waitFor();
+      };
+      // 저장을 누르고 수정 줄이 닫히거나(성공) 위쪽에 오류가 뜰 때(실패)까지 기다림
+      const save = async (p) => {
+        await p.locator('#peopleBody tr.editing [data-save]').click();
+        await p.waitForFunction(() => !document.querySelector('#peopleBody tr.editing') || document.querySelector('#error').textContent, null, { timeout: 15000 });
+        await p.waitForTimeout(200);
+      };
+      const teamCell = (p, id) => p.locator(`#peopleBody tr:has([data-edit="${id}"]) td`).nth(4);
+
+      await fill(db);
+      await setCfg('team_exclude', JSON.stringify(OUT));
+      let { page, d } = await openBoard();
+      await openCard(page, 'teamCard');
+      // 선택지·처음 값: 자동 뽑기 / 팀 뽑기 제외 / 네 팀 직접 지정, 제외 3명은 "팀 뽑기 제외", 나머지는 "자동 뽑기"
+      await openEdit(page, ID);
+      eq(await sel(page).locator('option').allTextContents(), ['자동 뽑기', '팀 뽑기 제외', '빨강팀 직접 지정', '파랑팀 직접 지정', '노랑팀 직접 지정', '초록팀 직접 지정'], '[팀 칸] 수정 줄의 팀 선택: 자동 뽑기 · 팀 뽑기 제외 · 네 팀 직접 지정(드롭다운)');
+      eq(await sel(page).inputValue(), 'auto', '[팀 칸] 기본은 자동 뽑기');
+      await page.locator('#peopleBody tr.editing [data-cancel]').click();
+      for (const id of OUT) {
+        await openEdit(page, id);
+        eq(await sel(page).inputValue(), 'exclude', `[팀 칸] 제외 대상 ${R[id - 1].name} 은 "팀 뽑기 제외"로 선택돼 있음`);
+        await page.locator('#peopleBody tr.editing [data-cancel]').click();
+      }
+      await openEdit(page, 3); // 자동으로 뽑혀 팀이 있는 사람은 자동 뽑기 그대로
+      eq(await sel(page).inputValue(), 'auto', '[팀 칸] 자동으로 뽑힌 사람(팀 있음)도 자동 뽑기');
+      // 팀 칸만 바꾼 저장은 취소(Esc)해도 아무것도 안 보냄
+      await page.locator('#peopleBody tr.editing [data-cancel]').click();
+
+      // 직접 지정 저장 → 팀 칸·열·DB 에 반영, 직접 배지
+      let c0 = server.calls.length;
+      await openEdit(page, ID);
+      await sel(page).selectOption('fixed:green');
+      await save(page);
+      eq(writes(c0), ['admin_update', 'admin_set_team'], '[직접 지정] 저장 단추 한 번에 admin_update 와 admin_set_team 이 함께 저장됨');
+      eq(server.calls.slice(c0).find((c) => c.fn === 'admin_set_team').args, { p_code: ADMIN_CODE, p_id: ID, p_mode: 'fixed', p_team: 'green' }, '[직접 지정] admin_set_team 인자');
+      eq([await team(ID), await cfg('team_fixed')], ['green', JSON.stringify({ [ID]: 'green' }).replace(/:/, ': ')], '[직접 지정] DB: 팀 green · config team_fixed');
+      eq(await text(page, `#peopleBody tr:has([data-edit="${ID}"]) td:nth-child(5)`), '초록직접', '[직접 지정] 명단 표 팀 칸: 초록 + "직접" 배지');
+      eq(await page.locator(`#peopleBody [data-reset="${ID}"]`).count(), 0, '[직접 지정] 직접 지정한 사람에게는 "다시 뽑기" 단추 없음(DB 가 안 지움)');
+      ok((await text(page, '#columns .col:nth-child(4)')).includes(R[ID - 1].name) && (await text(page, '#columns .col:nth-child(4)')).includes('직접'), '[직접 지정] 초록 팀 열에 이름과 "직접" 배지');
+      eq(await text(page, '#teamCount'), '13/26명 뽑음', '[직접 지정] 팀 칸 제목 줄 13/26명 뽑음');
+      eq(await text(page, `#glanceBody tr:has-text("${R[ID - 1].name}") td:nth-child(8)`), '초록직접', '[직접 지정] 한눈에 보기 팀 칸에도 배지');
+      await openEdit(page, ID);
+      eq(await sel(page).inputValue(), 'fixed:green', '[직접 지정] 다시 열면 "초록팀 직접 지정"이 선택돼 있음');
+      await page.locator('#peopleBody tr.editing [data-cancel]').click();
+
+      // 섞기·초기화 뒤에도 그 팀 유지
+      await openCard(page, 'teamCard');
+      let seen = await press(page, d, '#teamAuto', true);
+      ok(seen[0].msg.includes('팀을 직접 지정한 1명은 지금 팀 그대로예요') && seen[0].msg.includes('전원(25명)'), `[직접 지정·전부 새로 섞기] 확인 문구: ${seen[0].msg.split('\n').join(' / ')}`);
+      eq(await team(ID), 'green', '[직접 지정] 전부 새로 섞기 뒤에도 초록 팀 유지');
+      eq((await rows(db)).filter((p) => p.team).length, 26, '[직접 지정] 전부 새로 섞기: 직접 지정 1명 + 새로 섞인 25명 = 26명');
+      await openCard(page, 'resetCard');
+      seen = await press(page, d, '#resetTeam', true);
+      ok(seen[0].msg.includes('팀을 직접 지정한 사람의 팀은 그대로 남아요') && /팀 25명/.test(seen[0].msg), `[직접 지정·팀 초기화] 확인에 직접 지정은 그대로 + 지울 25명: ${seen[0].msg.split('\n')[0]}`);
+      await page.waitForFunction(() => /마쳤어요/.test(document.querySelector('#resetMsg').textContent), null, { timeout: 15000 });
+      eq([await team(ID), (await rows(db)).filter((p) => p.team).length], ['green', 1], '[직접 지정] 팀 초기화 뒤에도 초록 팀 유지(나머지는 비워짐)');
+      seen = await press(page, d, '#resetEvery', true);
+      ok(seen[0].msg.includes('팀을 직접 지정한 사람의 팀은 그대로 남아요'), '[직접 지정·전체 초기화] 확인에도 같은 안내');
+      await page.waitForFunction(() => /마쳤어요/.test(document.querySelector('#resetMsg').textContent), null, { timeout: 20000 });
+      eq([await team(ID), await cfg('team_fixed'), await cfg('team_exclude')], ['green', JSON.stringify({ [ID]: 'green' }).replace(/:/, ': '), JSON.stringify(OUT)], '[직접 지정] 전체 초기화 뒤에도 초록 팀·직접 지정·제외 설정 유지');
+
+      // 직접 지정 → 제외: 확인 한 번 + 팀 비움(화면이 새로 받아 보임)
+      c0 = server.calls.length;
+      await openEdit(page, ID);
+      await sel(page).selectOption('exclude');
+      d.plan(false);
+      let n0 = d.seen.length;
+      await page.locator('#peopleBody tr.editing [data-save]').click();
+      await page.waitForTimeout(300);
+      ok(d.seen.slice(n0)[0].msg.includes('초록팀이 비워져요'), `[제외로 바꿈] 확인 한 줄: ${d.seen.slice(n0)[0].msg.split('\n')[0]}`);
+      eq([writes(c0), await team(ID), await page.locator('#peopleBody tr.editing').count()], [[], 'green', 1], '[제외로 바꿈] 취소하면 요청 0건·팀 그대로·수정 줄 그대로');
+      d.plan(true);
+      await save(page);
+      eq(writes(c0), ['admin_update', 'admin_set_team'], '[제외로 바꿈] 확인하면 저장');
+      eq([await team(ID), await cfg('team_fixed'), JSON.parse(await cfg('team_exclude'))], [null, '{}', [...OUT, ID].sort((a, b) => a - b)], '[제외로 바꿈] DB: 팀 비움 · 직접 지정 풀림 · 제외에 들어감');
+      eq(await text(page, `#peopleBody tr:has([data-edit="${ID}"]) td:nth-child(5)`), '뽑기 제외', '[제외로 바꿈] 명단 표 팀 칸 "뽑기 제외"');
+      ok((await text(page, '#teamExcluded')).includes(R[ID - 1].name), '[제외로 바꿈] 팀 칸의 "빠진 사람" 줄에 들어감');
+      eq(await page.locator('#columns .col').locator(`text=${R[ID - 1].name}`).count(), 0, '[제외로 바꿈] 팀 열에서 사라짐');
+      await openEdit(page, ID);
+      eq(await sel(page).inputValue(), 'exclude', '[제외로 바꿈] 다시 열면 "팀 뽑기 제외"');
+
+      // 제외 → 자동: 확인 없이 풀림, 안 뽑은 사람 대기에 나타남
+      c0 = server.calls.length;
+      n0 = d.seen.length;
+      await sel(page).selectOption('auto');
+      await save(page);
+      eq([d.seen.length - n0, writes(c0)], [0, ['admin_update', 'admin_set_team']], '[자동으로] 팀이 없는 제외 → 자동은 확인 없이 저장');
+      eq([await team(ID), JSON.parse(await cfg('team_exclude'))], [null, OUT], '[자동으로] DB: 제외에서 빠짐');
+      ok((await text(page, '#waiting')).includes(R[ID - 1].name), '[자동으로] 팀 아직 안 뽑은 사람에 다시 나타남');
+
+      // 직접 지정 → 자동: 팀이 비워짐(확인), 제외 대상 → 직접 지정: 제외에서 빠지고 그 팀
+      await openEdit(page, ID);
+      await sel(page).selectOption('fixed:red');
+      await save(page);
+      eq(await team(ID), 'red', '[직접 지정] 다시 빨강으로 지정');
+      await openEdit(page, ID);
+      await sel(page).selectOption('auto');
+      d.plan(true);
+      n0 = d.seen.length;
+      await save(page);
+      ok(d.seen.slice(n0)[0].msg.includes('자동 뽑기 저장') && d.seen.slice(n0)[0].msg.includes('빨강팀이 비워져요'), '[자동으로] 직접 지정을 풀면 팀이 비워진다는 확인');
+      eq([await team(ID), await cfg('team_fixed')], [null, '{}'], '[자동으로] DB: 직접 지정 풀림 · 팀 비워져 다시 뽑게 됨');
+      await openEdit(page, OUT[0]);
+      await sel(page).selectOption('fixed:blue');
+      await save(page);
+      eq([await team(OUT[0]), JSON.parse(await cfg('team_exclude'))], ['blue', OUT.slice(1)], '[제외 → 직접 지정] 제외에서 빠지고 파랑 팀으로');
+
+      // 오류: 설정 형식이 틀리면 DB 문구 그대로, 예전 DB(함수 없음)는 안내 문구, 다른 칸은 먼저 저장됨
+      await setCfg('team_fixed', 'abc');
+      await openEdit(page, ID);
+      await sel(page).selectOption('fixed:yellow');
+      await page.locator('#peopleBody tr.editing input[name="title"]').fill('시험직급');
+      await save(page);
+      eq(await text(page, '#error'), '이름·부서 등은 저장됐지만 팀 설정은 저장하지 못했어요. (이유: 팀 설정(team_exclude·team_fixed)의 형식이 틀려요. 먼저 SQL Editor 에서 고쳐 주세요.)', '[오류·형식] 형식이 틀리면 DB 문구를 이유로 보여 줌');
+      eq([(await db.query('select title from public.people where id = $1', [ID])).rows[0].title, await team(ID), await page.locator('#peopleBody tr.editing').count()], ['시험직급', null, 0], '[오류·형식] 직급은 저장·팀은 그대로·수정 줄은 닫힘');
+      await page.waitForFunction(() => !document.querySelector('#teamFixedErr').hidden, null, { timeout: 10000 });
+      ok(await page.locator('#teamFixedErr').isVisible() && (await text(page, '#teamFixedErr')).includes('팀 직접 지정 설정 형식이 틀려'), '[오류·형식] 팀 칸에 직접 지정 설정 오류 경고(team_fixed_error)');
+      await setCfg('team_fixed', null);
+      server.missing.add('admin_set_team');
+      await page.reload();
+      await page.locator('#glanceBody tr').nth(28).waitFor({ timeout: 10000 });
+      await openEdit(page, ID);
+      await sel(page).selectOption('fixed:yellow');
+      await save(page);
+      eq(await text(page, '#error'), `이름·부서 등은 저장됐지만 팀 설정은 저장하지 못했어요. ${OLD_DB}`, '[오류·예전 DB] 함수가 없으면(PGRST202) DB 새 버전 안내');
+      eq(await team(ID), null, '[오류·예전 DB] 팀은 안 바뀜');
+      // 예전 DB 에서도 팀 칸을 안 건드린 저장은 그대로 됨
+      await openEdit(page, ID);
+      await page.locator('#peopleBody tr.editing input[name="title"]').fill('사원');
+      c0 = server.calls.length;
+      await save(page);
+      eq(writes(c0), ['admin_update'], '[예전 DB] 팀 칸을 안 바꾼 저장은 admin_update 만(admin_set_team 안 부름)');
+      server.missing.delete('admin_set_team');
+      await page.close();
+      await setCfg('team_exclude', null);
+      await setCfg('team_fixed', null);
     }
 
     eq(errors, [], '페이지 오류 없음');

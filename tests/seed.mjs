@@ -19,7 +19,8 @@ export function roster({ noGender = false } = {}) {
 /** 명단을 비우고(되돌리기 기록 포함, id 도 1부터) 견본 29명을 다시 넣는다 */
 export async function resetRoster(c, opts = {}) {
   await c.query('truncate public.people, public.people_log restart identity');
-  await c.query("delete from public.config where key in ('schedule', 'team_exclude')");
+  await c.query("delete from public.config where key in ('schedule', 'team_exclude', 'team_fixed', 'car_fixed', 'car_drive_pool', 'car_drive')");
+  if (driveOpenChanged) await setDriveOpen(c); // 운전 룰렛이 열리는 시각도 원래대로(시험이 바꿨을 수 있음)
   const rows = roster(opts);
   for (const p of rows) {
     await c.query('insert into public.people (dept, name, title, gender) values ($1,$2,$3,$4)', [p.dept, p.name, p.title, p.gender]);
@@ -52,11 +53,23 @@ export async function fillWithCars(c, opts = {}) {
   await c.query("update public.people set car = case when id % 2 = 0 then 'car1' else 'car2' end, car_at = now() - (10 - id) * interval '1 second' where id <= 5");
 }
 
+/** 차량 규칙 설정(config car_fixed·car_drive_pool)과 운전 룰렛 결과(car_drive): value 는 문자열(틀린 형식 시험용)이나 객체, null 이면 지움 */
+export async function setCarRule(c, key, value) {
+  if (value == null) { await c.query('delete from public.config where key = $1', [key]); return; }
+  await c.query('insert into public.config (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value', [key, typeof value === 'string' ? value : JSON.stringify(value)]);
+}
+/** 운전 룰렛이 열리는 시각을 바꿈(예: '2099-01-05 09:30:00+09'). 인자가 없으면 supabase.sql 의 원래 시각(2026-12-17 00:00 한국 시간)으로 되돌림 */
+let driveOpenChanged = false;
+export async function setDriveOpen(c, at = '2026-12-17 00:00:00+09') {
+  driveOpenChanged = at !== '2026-12-17 00:00:00+09';
+  await c.query(`create or replace function public.car_drive_open_at() returns timestamptz language sql stable as $$ select timestamptz '${at.replace(/[^0-9 :+-]/g, '')}' $$`);
+}
+
 /** 명단 전체(칸별 비교용) / 시험이 건드리면 안 되는 설정 / 칸이 채워진 사람 수 / 두 명단의 차이(ignore 칸은 보지 않음, 같으면 []) */
 export const peopleRows = async (c) => (await c.query(
   `select id, dept, name, title, gender, is_exec, team, picked_at::text, menu, room, activity, lunch, car, car_at::text from public.people order by id`)).rows;
 export const configRows = async (c) => Object.fromEntries((await c.query(
-  `select key, value from public.config where key in ('cars', 'schedule', 'admin_code', 'team_exclude') order by key`)).rows.map((r) => [r.key, r.value]));
+  `select key, value from public.config where key in ('cars', 'schedule', 'admin_code', 'team_exclude', 'team_fixed', 'car_fixed', 'car_drive_pool') order by key`)).rows.map((r) => [r.key, r.value]));
 export const filled = (rs, cols) => rs.filter((r) => cols.some((k) => r[k] != null)).length;
 export function diff(a, b, ignore = []) {
   const out = [];

@@ -66,7 +66,41 @@
 .car-svg .cs-label { fill: var(--muted); font-size: 15px; font-weight: 800; text-anchor: middle; }
 .car-svg .cs-label.sm { font-size: 11px; font-weight: 700; }
 .car-svg .cs-empty-text { fill: var(--muted); font-size: 12px; font-weight: 500; text-anchor: middle; }
+.car-svg .cs-when { fill: var(--accent); font-size: 11px; font-weight: 800; text-anchor: middle; }
 .car-svg .cs-me-tag { fill: var(--accent); }
 .car-svg .cs-me-text { fill: var(--accent-text); font-size: 10px; font-weight: 800; text-anchor: middle; }
 @media (prefers-color-scheme: dark) { .car-svg .cs-glass { fill: #3d5a70; } .car-svg .cs-tire { fill: #4b5260; } }
 @media (prefers-reduced-motion: reduce) { .car-stage * { animation: none !important; transition: none !important; } }
+
+/* 운전 룰렛(car.js 의 paintDrive·driveSpin): 바늘은 위쪽 가운데에 고정, 칸(.dw)이 돎. 이름은 가운데에서 바깥쪽으로 읽힘(다섯 글자까지 들어감) */
+#driveBtn { margin-bottom: 12px; }
+#driveHomeBtn { min-height: 56px; }
+.dw-box[hidden] { display: none; }
+.dw-box { --d: min(300px, 76vw); position: relative; width: var(--d); height: var(--d); margin: 18px auto 20px; }
+.dw { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 5px var(--card), 0 0 0 7px var(--line), 0 6px 18px rgb(0 0 0 / .18); overflow: hidden; transition: transform var(--spin, 4.2s) cubic-bezier(.12, .55, .12, 1); }
+.dw-box[data-state="spin"] { animation: dw-wait .22s linear infinite; }
+.dw-box[data-state="spin"] .dw { transition: none; }
+@keyframes dw-wait { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+.dw-lab { position: absolute; left: 50%; top: 50%; width: calc(var(--d) / 2); height: 0; display: flex; align-items: center; justify-content: flex-end; box-sizing: border-box; padding-right: calc(var(--d) * .05);
+  transform-origin: 0 0; transform: rotate(calc(var(--a) - 90deg)); color: #fff; font-size: clamp(12px, calc(var(--d) * .055), 17px); font-weight: 800; text-shadow: 0 1px 2px rgb(0 0 0 / .45); white-space: nowrap; }
+.dw-lab > span { max-width: calc(var(--d) * .37); overflow: hidden; text-overflow: ellipsis; }
+.dw-lab.flip > span { transform: rotate(180deg); } /* 왼쪽 절반의 이름도 바로 읽히게 */
+.dw-lab.win > span { padding: 1px 6px; border-radius: 8px; background: rgb(0 0 0 / .35); }
+.dw-pointer { position: absolute; z-index: 2; top: -12px; left: 50%; width: 0; height: 0; margin-left: -12px; border: 12px solid transparent; border-top: 22px solid var(--text); border-bottom: 0; filter: drop-shadow(0 1px 1px rgb(0 0 0 / .3)); }
+.dw-hub { position: absolute; z-index: 1; left: 50%; top: 50%; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%; background: var(--card); box-shadow: 0 0 0 3px var(--line); }
+.drive-result { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
+.drive-result[hidden] { display: none; }
+.drive-result li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 10px 14px; border-radius: 12px; background: var(--chip); line-height: 1.35; }
+.drive-result b { font-size: 20px; font-weight: 900; overflow-wrap: anywhere; }
+.drive-result small { color: var(--muted); font-size: 12px; }
+.drive-lab { padding: 2px 10px; border-radius: 999px; background: var(--text); color: var(--card); font-size: 12px; font-weight: 800; white-space: nowrap; }
+.drive-note { flex-basis: 100%; }
+
+/* 룰렛 차량에 탄 사람 누구에게나: 정해진 운전자 옆 꼬리표, 차량 문구 줄 아래 한 줄 */
+.mb-when, .crew .when-tag { padding: 0 7px; border-radius: 999px; background: rgb(79 70 229 / .14); background: color-mix(in srgb, var(--accent) 16%, var(--card)); color: var(--accent); font-size: 11px; font-weight: 800; white-space: nowrap; vertical-align: 1px; }
+.crew .when-tag { margin-left: 4px; vertical-align: 2px; }
+.car-drive { display: block; margin-top: 6px; color: var(--muted); font-size: 15px; font-weight: 700; }
+.car-drive b { color: var(--text); font-size: 17px; }
+.mbtn .mb-state b { font-size: 16px; font-weight: 900; color: var(--text); }
+.mbtn.is-todo .mb-state b { color: var(--text); }
+@media (prefers-reduced-motion: reduce) { .dw-box, .dw { animation: none !important; transition: none !important; } }

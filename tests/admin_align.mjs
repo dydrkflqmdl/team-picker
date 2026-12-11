@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { ADMIN_CODE, connect } from './db.mjs';
-import { fillWithCars } from './seed.mjs';
+import { fillWithCars, setCarRule, setDriveOpen } from './seed.mjs';
 import { startServer } from './server.mjs';
 import { dialogs, guardedContext, openTestBrowser, participantLogin, passCounter, rememberAdmin } from './helpers.mjs';
 
@@ -445,11 +445,12 @@ export async function adminAlignTests() {
       // 5초 새로고침: 열린 칸·입력하던 값·초점이 그대로이고, 접힌 칸의 제목 줄 숫자는 바뀜
       await openCard(page, 'teamCard');
       await openCard(page, 'planCard');
+      await openCard(page, 'admin');
       await page.locator('#planEditBtn').click();
       await page.locator('#planInput').fill('적던 일정 10:00 출발');
       await page.locator('#q').fill('견본');
-      await page.locator('#quickName').fill('견본늦');
-      await page.locator('#quickDept').fill('시험영업부');
+      await page.locator('#addName').fill('견본늦');
+      await page.locator('#addDept').fill('시험영업부');
       await page.locator('#pasteBox > summary').click();
       await page.locator('#rosterInput').fill('견본새\t사원\t남\t시험영업부');
       const openBefore = await openIds();
@@ -462,12 +463,12 @@ export async function adminAlignTests() {
       eq(await page.evaluate(() => [document.getElementById('actCard').open, document.getElementById('carCard').open]), [false, false], '[5초] 자유시간·탑승 차량 칸은 접힌 채로 제목 줄 숫자만 바뀜(7/29명)');
       ok(/자유시간 7\/29/.test(await page.locator('#glanceSum').innerText()) && /차량 7\/29/.test((await page.locator('#glanceSum').innerText()).replace(/\s+/g, ' ')), '[5초] 맨 위 타일도 바뀜(자유시간·차량 7/29)');
       eq(await openIds(), openBefore, '[5초] 열어 둔 칸이 그대로');
-      eq(await page.evaluate(() => ['#planInput', '#q', '#quickName', '#quickDept', '#rosterInput'].map((s) => document.querySelector(s).value).concat(document.activeElement.id, String(document.getElementById('planEdit').hidden))),
+      eq(await page.evaluate(() => ['#planInput', '#q', '#addName', '#addDept', '#rosterInput'].map((s) => document.querySelector(s).value).concat(document.activeElement.id, String(document.getElementById('planEdit').hidden))),
         ['적던 일정 10:00 출발', '견본', '견본늦', '시험영업부', '견본새\t사원\t남\t시험영업부', 'rosterInput', 'false'], '[5초] 입력하던 값·초점·일정 고치기 상자가 그대로');
       await page.locator('#planCancel').click();
       await page.locator('#q').fill('');
-      await page.locator('#quickName').fill('');
-      await page.locator('#quickDept').fill('');
+      await page.locator('#addName').fill('');
+      await page.locator('#addDept').fill('');
       await page.locator('#rosterInput').fill('');
       await page.locator('#pasteBox > summary').click(); // 붙여넣기 칸 다시 접음
 
@@ -600,7 +601,8 @@ export async function adminAlignTests() {
       await openCard(p, 'carCard');
       await openCard(p, 'lunchCard');
       await openCard(p, 'teamCard');
-      await p.locator('#quickName').fill('적던 이름');
+      await openCard(p, 'admin');
+      await p.locator('#addName').fill('적던 이름');
       await p.locator('#lunchMove').check();
       const openBefore = await p.evaluate(() => [...document.querySelectorAll('#boardView > details.card')].filter((d) => d.open).map((d) => d.id));
       await p.clock.fastForward(61 * 60 * 1000); // 14:00 → 15:01
@@ -608,7 +610,7 @@ export async function adminAlignTests() {
       for (const [name, sel] of DEADLINE_SPEC) ok(CLOSED_RE.test(await textOf(p, sel)), `[마감 넘김] 화면을 연 채 마감을 넘기면 ${name} 안내가 바뀜: ${await textOf(p, sel)}`);
       ok(/참가자는 다시 뽑을 수 없어서 진행자가 직접 넣어요\.$/.test(await textOf(p, '#carNote')), '[마감 넘김] 탑승 차량의 마감 전 전용 문장도 바뀜');
       eq(await p.evaluate(() => [...document.querySelectorAll('#boardView > details.card')].filter((d) => d.open).map((d) => d.id)), openBefore, '[마감 넘김] 열어 둔 칸이 그대로(열림 상태가 풀리지 않음)');
-      eq(await p.evaluate(() => [document.querySelector('#quickName').value, document.querySelector('#lunchMove').checked]), ['적던 이름', true], '[마감 넘김] 입력하던 값·체크도 그대로');
+      eq(await p.evaluate(() => [document.querySelector('#addName').value, document.querySelector('#lunchMove').checked]), ['적던 이름', true], '[마감 넘김] 입력하던 값·체크도 그대로');
       await p.close();
     }
 
@@ -700,29 +702,29 @@ export async function adminAlignTests() {
       await page.close();
     }
 
-    // ── 14. 늦게 온 사람 빠른 추가: 오류는 맨 위 #error 가 아니라 입력칸 아래 #quickMsg 에 보임 ──
+    // ── 14. 명단 관리 사람 추가: 오류는 맨 위 #error 가 아니라 입력칸 아래 #addMsg 에 보임 ──
     {
       await fill();
       const { page } = await openBoard({ width: 390 });
-      await openCard(page, 'teamCard');
-      const quickFill = async (n, g, d) => { await page.locator('#quickName').fill(n); await page.locator('#quickGender').selectOption(g); await page.locator('#quickDept').fill(d); };
-      await quickFill('견본가', '남', '시험영업부'); // 이미 있는 사람
-      await page.locator('#quickBtn').click();
-      await page.waitForFunction(() => document.querySelector('#quickMsg').textContent, null, { timeout: 5000 });
-      eq((await page.locator('#quickMsg').innerText()).trim(), '시험영업부의 견본가 님은 이미 명단에 있어요.', '[빠른 추가·오류] 같은 이름·부서 오류가 입력칸 아래 안내줄에 나옴');
-      eq(await page.locator('#error').innerText(), '', '[빠른 추가·오류] 맨 위 #error 에는 안 나옴');
-      ok(await page.locator('#quickMsg').isVisible() && await page.locator('#quickMsg').evaluate((e) => e.classList.contains('err') && getComputedStyle(e).color === getComputedStyle(document.querySelector('.error')).color), '[빠른 추가·오류] 안내줄이 보이고 오류 색(빨강)');
-      eq(await page.locator('#quickName').inputValue(), '견본가', '[빠른 추가·오류] 입력칸은 그대로 둠');
-      await quickFill('견본가', '', '시험영업부');
-      await page.locator('#quickBtn').click();
-      await page.waitForFunction(() => /성별을 골라/.test(document.querySelector('#quickMsg').textContent), null, { timeout: 5000 });
-      eq(await page.locator('#error').innerText(), '', '[빠른 추가·오류] 형식 오류도 #quickMsg(#error 는 비어 있음)');
+      await openCard(page, 'admin');
+      const addFill = async (n, g, d) => { await page.locator('#addName').fill(n); await page.locator('#addGender').selectOption(g); await page.locator('#addDept').fill(d); };
+      await addFill('견본가', '남', '시험영업부'); // 이미 있는 사람
+      await page.locator('#addBtn').click();
+      await page.waitForFunction(() => document.querySelector('#addMsg').textContent, null, { timeout: 5000 });
+      eq((await page.locator('#addMsg').innerText()).trim(), '시험영업부의 견본가 님은 이미 명단에 있어요.', '[명단 추가·오류] 같은 이름·부서 오류가 입력칸 아래 안내줄에 나옴');
+      eq(await page.locator('#error').innerText(), '', '[명단 추가·오류] 맨 위 #error 에는 안 나옴');
+      ok(await page.locator('#addMsg').isVisible() && await page.locator('#addMsg').evaluate((e) => e.classList.contains('err') && getComputedStyle(e).color === getComputedStyle(document.querySelector('.error')).color), '[명단 추가·오류] 안내줄이 보이고 오류 색(빨강)');
+      eq(await page.locator('#addName').inputValue(), '견본가', '[명단 추가·오류] 입력칸은 그대로 둠');
+      await addFill('견본가', '', '시험영업부');
+      await page.locator('#addBtn').click();
+      await page.waitForFunction(() => /성별을 골라/.test(document.querySelector('#addMsg').textContent), null, { timeout: 5000 });
+      eq(await page.locator('#error').innerText(), '', '[명단 추가·오류] 형식 오류도 #addMsg(#error 는 비어 있음)');
       // 성공하면 같은 자리에 성공 문구(빨강 아님)
-      await quickFill('견본신', '여', '시험영업부');
-      await page.locator('#quickBtn').click();
-      await page.waitForFunction(() => /추가했어요/.test(document.querySelector('#quickMsg').textContent), null, { timeout: 5000 });
-      ok(!(await page.locator('#quickMsg').evaluate((e) => e.classList.contains('err'))) && (await people()).length === 30, '[빠른 추가·성공] 추가되고 성공 문구는 오류 색이 아님');
-      eq(await page.locator('#error').innerText(), '', '[빠른 추가·성공] #error 는 비어 있음');
+      await addFill('견본신', '여', '시험영업부');
+      await page.locator('#addBtn').click();
+      await page.waitForFunction(() => /추가했어요/.test(document.querySelector('#addMsg').textContent), null, { timeout: 5000 });
+      ok(!(await page.locator('#addMsg').evaluate((e) => e.classList.contains('err'))) && (await people()).length === 30, '[명단 추가·성공] 추가되고 성공 문구는 오류 색이 아님');
+      eq(await page.locator('#error').innerText(), '', '[명단 추가·성공] #error 는 비어 있음');
       await page.close();
       await fill(); // 시험용으로 넣은 사람 정리
     }
@@ -1136,7 +1138,7 @@ export async function adminAlignTests() {
       await pctx.close();
     }
 
-    // ── 16. 사람 추가 폼(이름·성별·부서 세 칸): 명단 관리 #addForm 과 팀 칸 빠른 추가 #quickAdd, 붙여넣기 #pasteBox ──
+    // ── 16. 사람 추가 폼(이름·성별·부서 세 칸): 명단 관리 #addForm, 붙여넣기 #pasteBox ──
     {
       await fill();
       let yes = false; // 확인창에 답할 값(새 부서 등)
@@ -1145,7 +1147,7 @@ export async function adminAlignTests() {
       await openCard(page, 'teamCard');
       const byName = async (n) => (await db.query('select name, dept, gender, title from public.people where name = $1', [n])).rows;
       const count = async () => (await people()).length;
-      for (const [pre, msgSel, label] of [['add', '#addMsg', '명단 추가'], ['quick', '#quickMsg', '빠른 추가']]) {
+      for (const [pre, msgSel, label] of [['add', '#addMsg', '명단 추가']]) {
         const F = (n, g, d) => async () => { await page.locator(`#${pre}Name`).fill(n); await page.locator(`#${pre}Gender`).selectOption(g); await page.locator(`#${pre}Dept`).fill(d); };
         const msg = () => page.locator(msgSel).innerText().then((t) => t.trim());
         const submit = async () => { await page.locator(`#${pre}Btn`).click(); await page.waitForTimeout(400); };
@@ -1245,6 +1247,98 @@ export async function adminAlignTests() {
       eq((await state(page)).links, [false, false, false, false], '[링크 숨김] 프로젝터 보기에서는 열린 뒤에도 링크 4개가 안 보임(admin-only)');
       g.assertClean();
       await ctx.close();
+    }
+
+    // ── 25. 탑승 차량 칸의 "운전 룰렛" 줄(쏠라티 대신 임의 차량 car2): 후보 · 열리기 전 안내(한국 시간) · 미정 · 갈 때/올 때 · 후보 한 명 · 복사 글 · 엑셀 열 · 설정 오류 경고 · 예전 DB ──
+    {
+      const POOL = { people: [1, 3, 7], car: 'car2' }; // id 1·3 은 car2 손님(견본가·견본다), 7 은 차량 없음 → 후보는 1·3
+      const roulText = (page) => page.locator('#carView .car-roul').innerText().then((t) => t.replace(/\s+/g, ' ').trim());
+      const waitRoul = (page, text) => page.waitForFunction((t) => { const e = document.querySelector('#carView .car-roul'); return !!e && e.textContent.replace(/\s+/g, ' ').includes(t); }, text, { timeout: 15000 });
+      try {
+        await fill();
+        // (가) 설정이 없으면 줄도 경고도 없음
+        let { page } = await openBoard();
+        await openCard(page, 'carCard');
+        await page.waitForFunction(() => document.querySelectorAll('#carView .room').length >= 2, null, { timeout: 10000 });
+        eq([await page.locator('#carView .car-roul').count(), await page.locator('#carFixedErr').isHidden(), await page.locator('#carPoolErr').isHidden()], [0, true, true], '[운전 룰렛·설정 없음] 줄도 경고도 없음');
+        // (나) 열리기 전(먼 미래 한국 시간 2099-01-05 09:30): 후보 이름(부서) + 열리는 시각
+        await setCarRule(db, 'car_drive_pool', POOL);
+        await setDriveOpen(db, '2099-01-05 09:30:00+09');
+        await waitRoul(page, '갈 때');
+        let t = await roulText(page);
+        ok(t.startsWith('운전 룰렛: 후보 ') && t.includes('견본가(시험영업부)') && t.includes('견본다(시험생산부)') && !t.includes('견본마'), `[운전 룰렛·후보] 후보 이름(부서)만(차량에 탄 후보 둘): ${t}`);
+        ok(t.endsWith('갈 때 1/5(월) 9시 30분부터 · 올 때 1/5(월) 9시 30분부터'), `[운전 룰렛·열리기 전] 열리는 시각을 한국 시간으로: ${t}`);
+        eq(await page.locator('#carView .room').filter({ has: page.locator('.car-roul') }).locator('h3').innerText().then((x) => x.trim().startsWith('2호차')), true, '[운전 룰렛·자리] 룰렛 차량(2호차) 상자에만 있음');
+        eq(await page.locator('#carView .car-roul').count(), 1, '[운전 룰렛·자리] 다른 차량 상자에는 없음');
+        // (다) 열린 뒤 아직 안 정함
+        await setDriveOpen(db, '2020-01-01 00:00:00+09');
+        await waitRoul(page, '갈 때 아직 안 정했어요 · 올 때 아직 안 정했어요');
+        ok(true, '[운전 룰렛·미정] 열렸는데 안 정했으면 "아직 안 정했어요"');
+        // (라) 갈 때만 정해짐 → 이름(부서), 올 때는 아직
+        await setCarRule(db, 'car_drive', { pool: [1, 3], go: 1, back: null });
+        await waitRoul(page, '갈 때 견본가(시험영업부) · 올 때 아직 안 정했어요');
+        ok(true, '[운전 룰렛·갈 때] 갈 때 운전자 이름(부서), 올 때는 아직');
+        // (마) 둘 다 정해짐 + 복사 글 + 엑셀 마지막 열
+        await setCarRule(db, 'car_drive', { pool: [1, 3], go: 1, back: 3 });
+        await waitRoul(page, '갈 때 견본가(시험영업부) · 올 때 견본다(시험생산부)');
+        ok(true, '[운전 룰렛·둘 다] 갈 때·올 때 이름(부서)');
+        await page.locator('#carCopy').click();
+        await page.waitForFunction(() => /운전 룰렛/.test(document.querySelector('#carCopyBox').value), null, { timeout: 5000 });
+        const cp = (await page.locator('#carCopyBox').inputValue()).split('\n');
+        ok(cp.length === 4 && /^1호차 · 견본 문구\(운전 견본고 · /.test(cp[0]) && /^2호차\(/.test(cp[1]) && /^2호차 운전 룰렛\(후보 .+\): 갈 때 견본가\(시험영업부\) · 올 때 견본다\(시험생산부\)$/.test(cp[2]) && cp[3].startsWith('아직 안 뽑음('), `[운전 룰렛·복사 글] 차량 줄은 그대로, 차량 줄 바로 뒤에 운전 룰렛 줄: ${cp.join(' ‖ ')}`);
+        await openCard(page, 'admin');
+        const dl = page.waitForEvent('download');
+        await page.locator('#exportBtn').click();
+        const rows = parseCsv(fs.readFileSync(await (await dl).path(), 'utf8'));
+        eq(rows[0], [...CSV_HEAD, '운전 룰렛'], '[운전 룰렛·엑셀] 기존 열은 그대로, 맨 끝에 "운전 룰렛" 열');
+        eq(['견본가', '견본다', '견본마', '견본고'].map((n) => rows.find((r) => r[1] === n)[11]), ['갈 때 운전', '올 때 운전', '', ''], '[운전 룰렛·엑셀] 후보만 갈 때/올 때 운전 표시(타고 있지만 후보 아님·운전자는 빈칸)');
+        // (바) 후보 한 명이고 둘 다 정해짐 → "갈 때·올 때 모두"
+        await setCarRule(db, 'car_drive_pool', { people: [1, 7], car: 'car2' });
+        await setCarRule(db, 'car_drive', { pool: [1], go: 1, back: 1 });
+        await waitRoul(page, '갈 때·올 때 모두 견본가(시험영업부)');
+        t = await roulText(page);
+        ok(!t.includes('올 때 아직') && !t.includes('견본다'), `[운전 룰렛·후보 한 명] "갈 때·올 때 모두 ○○○": ${t}`);
+        // (사) 후보 설정이 틀리면: 줄이 사라지고 경고(차량 칸 안), 고정 설정도 같은 방식
+        await setCarRule(db, 'car_drive_pool', 'abc');
+        await setCarRule(db, 'car_fixed', 'abc');
+        await page.waitForFunction(() => !document.querySelector('#carView .car-roul') && !document.querySelector('#carPoolErr').hidden && !document.querySelector('#carFixedErr').hidden, null, { timeout: 15000 });
+        ok(await page.locator('#carCard #carPoolErr').isVisible() && (await page.locator('#carPoolErr').innerText()).includes('운전 후보 설정') && (await page.locator('#carFixedErr').innerText()).includes('차량 고정 설정'), '[운전 룰렛·경고] car_drive_pool_error·car_fixed_error 경고가 탑승 차량 칸 안에 보임');
+        await setCarRule(db, 'car_drive_pool', null);
+        await setCarRule(db, 'car_fixed', null);
+        await page.waitForFunction(() => document.querySelector('#carPoolErr').hidden && document.querySelector('#carFixedErr').hidden, null, { timeout: 15000 });
+        ok(true, '[운전 룰렛·경고] 설정을 고치면(없애면) 경고가 사라짐');
+        await page.close();
+
+        // (아) 예전 DB(board_cars 에 drive 가 없고 board_state 에 car_*_error 가 없음): 줄·엑셀 열·복사 글의 룰렛 줄이 없고 칸은 멀쩡
+        await setCarRule(db, 'car_drive_pool', POOL);
+        await setCarRule(db, 'car_drive', { pool: [1, 3], go: 1, back: 3 });
+        ({ page } = await openBoard());
+        await page.route('**/rest/v1/rpc/board_cars', async (route) => {
+          const r = await fetch(`${server.url}/rest/v1/rpc/board_cars`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: route.request().postData() }); // 로컬 대리 서버
+          const j = await r.json();
+          delete j.drive;
+          await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(j) });
+        });
+        await page.reload();
+        await page.locator('#glanceBody tr').nth(28).waitFor({ timeout: 10000 });
+        await openCard(page, 'carCard');
+        await page.waitForFunction(() => document.querySelectorAll('#carView .room').length >= 2, null, { timeout: 10000 });
+        eq(await page.locator('#carView .car-roul').count(), 0, '[예전 DB] drive 가 없으면 운전 룰렛 줄이 없음');
+        eq(await page.locator('#carView .room h3').first().innerText().then((x) => /1호차/.test(x)), true, '[예전 DB] 차량 상자는 그대로 그려짐');
+        await page.locator('#carCopy').click();
+        await page.waitForFunction(() => /1호차/.test(document.querySelector('#carCopyBox').value), null, { timeout: 5000 });
+        ok(!/운전 룰렛/.test(await page.locator('#carCopyBox').inputValue()), '[예전 DB] 복사 글에 룰렛 줄 없음');
+        await openCard(page, 'admin');
+        const dl2 = page.waitForEvent('download');
+        await page.locator('#exportBtn').click();
+        eq(parseCsv(fs.readFileSync(await (await dl2).path(), 'utf8'))[0], CSV_HEAD, '[예전 DB] 엑셀 열은 예전 그대로(운전 룰렛 열 없음)');
+        await page.close();
+      } finally {
+        await setCarRule(db, 'car_drive_pool', null);
+        await setCarRule(db, 'car_fixed', null);
+        await setCarRule(db, 'car_drive', null);
+        await setDriveOpen(db);
+      }
     }
 
     eq(errors, [], '페이지 오류 없음');
