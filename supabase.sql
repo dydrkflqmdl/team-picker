@@ -2417,3 +2417,170 @@ grant execute on function
   public.open_visit_update(bigint, jsonb), public.open_visit_title_set(text)
   to anon, authenticated;
 notify pgrst, 'reload schema';  -- Supabase API(PostgREST)가 새 함수를 바로 알게 함
+
+-- ── 초성 게임 ──────────────────────────────────────────────
+-- 관리자 페이지의 '초성 게임' 칸에서 문제(정답 예: 김밥 / 힌트 예: 음식)를 넣으면, 비밀번호 없이 여는 초성 화면(chosung.html)이 초성(ㄱㅂ)을 보여 준다.
+-- 먼저 supabase.sql 이 한 번은 적용돼 있어야 한다: config 표와 check_admin·visit_trim 함수를 쓴다(아래쪽 '사전 답사' 구역).
+-- 여러 번 Run 해도 안전하다: 표는 없을 때만 만들고 함수는 새로 덮어쓰므로, 적어 둔 문제는 그대로 남는다.
+-- 참가자 화면은 이 표를 읽지도 쓰지도 못한다.
+--   chosung_list / chosung_add / chosung_update / chosung_delete / chosung_move  ← 진행자용 (관리자 비밀번호 필요)
+--   open_chosung_list  ← 비밀번호 없이 여는 초성 화면용(누구나). 읽기 전용. 쓰는 open_ 함수는 없다
+-- 전체 초기화(admin_reset_all)·admin_clear 는 이 데이터를 건드리지 않는다.
+-- 문제 지우기(chosung_delete)는 실제로 지운다(사전 답사와 다름).
+
+create table if not exists public.chosung_quiz (
+  id         bigint generated always as identity primary key,
+  sort_no    integer not null,                                           -- 순서
+  answer     text not null check (char_length(answer) between 1 and 30), -- 정답
+  hint       text not null default '' check (char_length(hint) <= 60),   -- 힌트(비어도 됨)
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table public.chosung_quiz enable row level security;
+revoke all on public.chosung_quiz from anon, authenticated;
+revoke all on sequence public.chosung_quiz_id_seq from anon, authenticated;
+
+-- 문제 한 줄을 화면이 받는 모양(JSON)으로. 안쪽 함수라 화면이 직접 부르지 못한다.
+create or replace function public.chosung_item_json(r public.chosung_quiz) returns json
+language sql stable set search_path = public as $$
+  select json_build_object('id', r.id, 'answer', r.answer, 'hint', r.hint, 'sort_no', r.sort_no)
+$$;
+
+-- 문제 전부(sort_no, id 순): [{"id", "answer", "hint", "sort_no"}, …]. 없으면 [].
+create or replace function public.chosung_list(p_code text) returns json
+language plpgsql security definer set search_path = public as $$
+begin
+  perform check_admin(p_code);
+  return coalesce((select json_agg(chosung_item_json(q) order by q.sort_no, q.id) from chosung_quiz q), '[]'::json);
+end $$;
+
+-- 문제 하나 더하기(맨 뒤에). 정답은 비울 수 없다. 새 문제를 chosung_list 의 한 줄과 같은 모양으로 돌려준다.
+-- 동시에 여럿이 더해도 순서 번호가 겹치지 않게, 추가·순서 옮기기는 한 명씩 차례로 처리한다.
+create or replace function public.chosung_add(p_code text, p_answer text, p_hint text default '') returns json
+language plpgsql security definer set search_path = public as $$
+declare
+  v_answer text := visit_trim(p_answer);
+  v_hint   text := visit_trim(p_hint);
+  r chosung_quiz%rowtype;
+begin
+  perform check_admin(p_code);
+  if v_answer = '' then raise exception '정답을 적어 주세요.'; end if;
+  if char_length(v_answer) > 30 then raise exception '정답은 30자까지 적을 수 있어요.'; end if;
+  if char_length(v_hint) > 60 then raise exception '힌트는 60자까지 적을 수 있어요.'; end if;
+  perform pg_advisory_xact_lock(hashtext('chosung_quiz_order'));
+  insert into chosung_quiz (answer, hint, sort_no)
+  values (v_answer, v_hint, coalesce((select max(sort_no) from chosung_quiz), 0) + 1)
+  returning * into r;
+  return chosung_item_json(r);
+end $$;
+
+-- 문제 고치기: p_row 에 들어 있는 키(answer·hint)만 고치고 나머지 칸은 그대로 둔다. 고친 문제를 돌려준다.
+-- 모르는 키, 없는 문제는 오류.
+create or replace function public.chosung_update(p_code text, p_id bigint, p_row jsonb) returns json
+language plpgsql security definer set search_path = public as $$
+declare
+  v_key    text;
+  v_answer text;
+  v_hint   text;
+  r chosung_quiz%rowtype;
+begin
+  perform check_admin(p_code);
+  if p_row is null or jsonb_typeof(p_row) <> 'object' then
+    raise exception '보낸 내용이 올바르지 않아요. 새로고침한 뒤 다시 해 주세요.';
+  end if;
+  for v_key in select jsonb_object_keys(p_row) loop
+    if v_key not in ('answer', 'hint') then
+      raise exception '보낸 내용이 올바르지 않아요. 새로고침한 뒤 다시 해 주세요.';
+    end if;
+  end loop;
+  if p_row ? 'answer' then
+    if jsonb_typeof(p_row->'answer') <> 'string' then raise exception '정답을 적어 주세요.'; end if;
+    v_answer := visit_trim(p_row->>'answer');
+    if v_answer = '' then raise exception '정답을 적어 주세요.'; end if;
+    if char_length(v_answer) > 30 then raise exception '정답은 30자까지 적을 수 있어요.'; end if;
+  end if;
+  if p_row ? 'hint' then
+    if jsonb_typeof(p_row->'hint') not in ('string', 'null') then
+      raise exception '보낸 내용이 올바르지 않아요. 새로고침한 뒤 다시 해 주세요.';
+    end if;
+    v_hint := visit_trim(p_row->>'hint');
+    if char_length(v_hint) > 60 then raise exception '힌트는 60자까지 적을 수 있어요.'; end if;
+  end if;
+  update chosung_quiz set
+    answer = case when p_row ? 'answer' then v_answer else answer end,
+    hint   = case when p_row ? 'hint'   then v_hint   else hint   end,
+    updated_at = now()
+  where id = p_id
+  returning * into r;
+  if not found then
+    raise exception '그 문제를 찾을 수 없어요. 새로고침해 주세요.';
+  end if;
+  return chosung_item_json(r);
+end $$;
+
+-- 문제 지우기(실제로 지운다). 없는 문제는 오류.
+create or replace function public.chosung_delete(p_code text, p_id bigint) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform check_admin(p_code);
+  delete from chosung_quiz where id = p_id;
+  if not found then
+    raise exception '그 문제를 찾을 수 없어요. 새로고침해 주세요.';
+  end if;
+end $$;
+
+-- 순서 옮기기: p_dir 'up' = 한 칸 위로, 'down' = 한 칸 아래로(이웃과 sort_no 를 맞바꿈). 바뀐 뒤의 전체 목록(chosung_list 와 같은 모양)을 돌려준다.
+-- 맨 위에서 up·맨 아래에서 down 은 오류 없이 그대로 둔다. 없는 문제, 'up'·'down' 이 아닌 방향은 오류.
+create or replace function public.chosung_move(p_code text, p_id bigint, p_dir text) returns json
+language plpgsql security definer set search_path = public as $$
+declare
+  me chosung_quiz%rowtype;
+  nb chosung_quiz%rowtype;
+begin
+  perform check_admin(p_code);
+  if p_dir is null or p_dir not in ('up', 'down') then
+    raise exception '옮길 방향이 올바르지 않아요. 새로고침한 뒤 다시 해 주세요.';
+  end if;
+  perform pg_advisory_xact_lock(hashtext('chosung_quiz_order'));
+  select * into me from chosung_quiz where id = p_id;
+  if not found then
+    raise exception '그 문제를 찾을 수 없어요. 새로고침해 주세요.';
+  end if;
+  if p_dir = 'up' then
+    select * into nb from chosung_quiz q where (q.sort_no, q.id) < (me.sort_no, me.id) order by q.sort_no desc, q.id desc limit 1;
+  else
+    select * into nb from chosung_quiz q where (q.sort_no, q.id) > (me.sort_no, me.id) order by q.sort_no, q.id limit 1;
+  end if;
+  if found then
+    -- 번호가 같은 이웃(예전 데이터)이어도 순서가 바뀌게, 번호가 같으면 한쪽만 한 칸 민다
+    if nb.sort_no = me.sort_no then
+      update chosung_quiz set sort_no = sort_no + case when p_dir = 'up' then -1 else 1 end where id = me.id;
+    else
+      update chosung_quiz set sort_no = case when id = me.id then nb.sort_no else me.sort_no end, updated_at = now()
+      where id in (me.id, nb.id);
+    end if;
+  end if;
+  return chosung_list(p_code);
+end $$;
+
+revoke all on function public.chosung_item_json(public.chosung_quiz) from public, anon, authenticated;
+revoke all on function
+  public.chosung_list(text), public.chosung_add(text, text, text), public.chosung_update(text, bigint, jsonb),
+  public.chosung_delete(text, bigint), public.chosung_move(text, bigint, text)
+  from public;
+grant execute on function
+  public.chosung_list(text), public.chosung_add(text, text, text), public.chosung_update(text, bigint, jsonb),
+  public.chosung_delete(text, bigint), public.chosung_move(text, bigint, text)
+  to anon, authenticated;
+notify pgrst, 'reload schema';  -- Supabase API(PostgREST)가 새 함수를 바로 알게 함
+
+-- 비밀번호 없이 여는 초성 화면용(누구나): 위 chosung_list 와 같은 검사·같은 꼴. 읽기 전용(쓰는 open_ 함수는 없다).
+-- config 의 관리자 비밀번호를 안에서 읽어 그 함수를 그대로 부른다(비밀번호는 밖으로 나가지 않음. 설정 전이면 그 함수처럼 거절).
+create or replace function public.open_chosung_list() returns json
+language sql security definer set search_path = public as $$
+  select chosung_list((select value from config where key = 'admin_code'))
+$$;
+
+revoke all on function public.open_chosung_list() from public;
+grant execute on function public.open_chosung_list() to anon, authenticated;
+notify pgrst, 'reload schema';  -- Supabase API(PostgREST)가 새 함수를 바로 알게 함

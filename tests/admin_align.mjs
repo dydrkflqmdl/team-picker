@@ -19,8 +19,8 @@ const DEADLINE_SPEC = [ // [칸 이름, 안내 id, 방법에 들어 있어야 �
   ['아침 메뉴', '#menuDeadline', '직접 고치기'], ['점심', '#lunchDeadline', '직접 고치기'], ['자유시간', '#actDeadline', '직접 고치기']
 ];
 const OPEN_KEY = 'team-picker-board-open'; // 관리자 페이지 칸 열림 기억(helpers.mjs rememberAdmin 이 지우는 키와 같음)
-// 칸(모두 details.card) 순서: 한눈에 보기 → 참가자 메인 순서(일정·차량·아침·점심·자유시간) → 현장 뽑기(객실표·팀) → 관리용(명단 관리·초기화)
-const CARD_ORDER = ['glanceCard', 'planCard', 'carCard', 'menuCard', 'lunchCard', 'actCard', 'roomCard', 'teamCard', 'scoreCard', 'admin', 'resetCard'];
+// 칸(모두 details.card) 순서: 한눈에 보기 → 참가자 메인 순서(일정·차량·아침·점심·자유시간) → 현장 뽑기(객실표·팀·팀 점수) → 초성 게임 → 관리용(명단 관리·초기화)
+const CARD_ORDER = ['glanceCard', 'planCard', 'carCard', 'menuCard', 'lunchCard', 'actCard', 'roomCard', 'teamCard', 'scoreCard', 'chosungCard', 'admin', 'resetCard'];
 const CSV_HEAD = ['부서', '이름', '직급', '성별', '구분', '탑승 차량', '아침 메뉴', '점심', '자유시간', '객실', '팀'];
 
 // 확인 상자가 n개 뜰 때까지 기다림(고정 대기 대신 — 확인 전에 새로 받기 왕복이 들어가 느린 환경에서도 안 흔들리게). 취소가 끝난 뒤 잠깐 더 둠
@@ -407,7 +407,7 @@ export async function adminAlignTests() {
             return [c.fontSize, c.fontWeight, c.lineHeight, c.paddingRight, c.display, c.cursor, a.borderRightWidth, a.width, a.right, k.borderRadius, k.paddingTop, k.marginBottom, getComputedStyle(s.querySelector('small')).fontSize].join(' '); }),
         };
       });
-      eq(st.ids, CARD_ORDER, '[칸] 순서: 한눈에 보기 → 일정표 → 탑승 차량 → 아침 메뉴 → 점심 → 자유시간 → 객실표 → 팀 → 팀 점수 → 명단 관리 → 초기화');
+      eq(st.ids, CARD_ORDER, '[칸] 순서: 한눈에 보기 → 일정표 → 탑승 차량 → 아침 메뉴 → 점심 → 자유시간 → 객실표 → 팀 → 팀 점수 → 초성 게임 → 명단 관리 → 초기화');
       ok(st.tags.every((t) => /^DETAILS\.card( admin-only)?$/.test(t)), `[칸] 모두 접고 펴는 칸(details.card): ${st.tags.join(', ')}`);
       eq(st.h2, 0, '[칸] 늘 펼쳐진 칸(h2 제목)이 남아 있지 않음');
       ok(st.sums.every((x) => /^SPAN\.sum-t SMALL\.sum-n#\w+Count 단추0$/.test(x)), `[칸] 제목 줄 구성 같음(제목 + 숫자, 단추 없음): ${[...new Set(st.sums.map((x) => x.replace(/#\w+/, '#…')))].join(' | ')}`);
@@ -1345,6 +1345,152 @@ export async function adminAlignTests() {
         await setCarRule(db, 'car_drive', null);
         await setDriveOpen(db);
       }
+    }
+
+    // ── 26. 초성 게임: 맨 위 링크(숨김·모양) · 칸(추가·고치기·지우기·순서·초성 미리보기·빈 정답 거절·길이 제한·힌트 비움) · 390px · 참가자 화면에는 링크 없음 ──
+    {
+      await fill();
+      await db.query('delete from public.chosung_quiz');
+      const quiz = async () => (await db.query('select answer, hint from public.chosung_quiz order by sort_no, id')).rows.map((r) => [r.answer, r.hint]);
+      const writes = (from) => server.calls.slice(from).filter((c) => /^chosung_/.test(c.fn) && c.fn !== 'chosung_list').map((c) => c.fn);
+      // (가) 링크: 비밀번호 화면에서는 숨김 · 풀면 다른 링크와 같은 모양으로 · 프로젝터 보기에서는 숨김
+      {
+        const { ctx, guard: g } = await guardedContext(env.browser, server.url);
+        const page = await ctx.newPage();
+        page.on('pageerror', (e) => errors.push(e.message));
+        await page.goto(`${server.url}/board.html`);
+        await page.locator('#code').waitFor({ state: 'visible', timeout: 10000 });
+        await page.waitForTimeout(400);
+        eq(await page.locator('#chosungLink').evaluate((e) => e.getClientRects().length), 0, '[초성·링크] 비밀번호 화면에서는 안 보임');
+        await page.locator('#code').focus();
+        const hit = [];
+        for (let i = 0; i < 8; i++) { await page.keyboard.press('Tab'); hit.push(await page.evaluate(() => document.activeElement?.id || '')); }
+        ok(!hit.includes('chosungLink'), `[초성·링크] 비밀번호 칸에서 Tab 을 눌러도 링크에 안 닿음: ${hit.join(',')}`);
+        await page.locator('#code').fill(ADMIN_CODE);
+        await page.locator('#codeForm button[type=submit]').click();
+        await page.locator('#bar').waitFor({ state: 'visible', timeout: 10000 });
+        const look = (sel) => page.locator(sel).evaluate((e) => { const c = getComputedStyle(e); return { cls: e.className, parent: e.parentNode.id, fs: c.fontSize, br: c.borderRadius, h: Math.round(e.getBoundingClientRect().height), bd: c.borderTopWidth, bg: c.backgroundColor, col: c.color, vis: e.getClientRects().length > 0, href: e.getAttribute('href') }; });
+        const mine = await look('#chosungLink'), other = await look('#timerLink');
+        ok(mine.vis && mine.href === 'chosung.html' && /초성 게임/.test(await page.locator('#chosungLink').innerText()), `[초성·링크] 풀면 맨 위 링크 줄에 보이고 href=chosung.html: ${JSON.stringify(mine)}`);
+        eq({ ...mine, href: 0 }, { ...other, href: 0 }, '[초성·링크] 스톱워치 링크와 같은 모양(클래스·묶음·글자·모서리·높이·색)');
+        await page.goto(`${server.url}/board.html?tv=1`);
+        await page.locator('#bar').waitFor({ state: 'visible', timeout: 10000 });
+        eq(await page.locator('#chosungLink').evaluate((e) => e.getClientRects().length), 0, '[초성·링크] 프로젝터 보기에서는 안 보임');
+        g.assertClean();
+        await ctx.close();
+      }
+      // (나) 칸
+      let yes = false;
+      const { page, seen } = await openBoard({ answer: () => yes });
+      const names = () => page.locator('#chosungList .cs-row .cs-ans').allInnerTexts();
+      const inis = () => page.locator('#chosungList .cs-row .cs-ini').allInnerTexts();
+      const msg = () => page.locator('#chosungMsg').innerText();
+      const add = async (a, h) => { await page.locator('#chosungAnswer').fill(a); await page.locator('#chosungHint').fill(h); await page.locator('#chosungAdd button[type=submit]').click(); };
+      await page.waitForFunction(() => document.querySelector('#chosungCount').textContent === '0문제', null, { timeout: 10000 });
+      ok(await page.locator('#chosungCount').isVisible(), '[초성] 접힌 채 제목 줄 숫자 "0문제"가 보임');
+      await openCard(page, 'chosungCard');
+      ok(/아직 문제가 없어요/.test(await page.locator('#chosungList').innerText()), '[초성] 문제가 없으면 "아직 문제가 없어요" 안내');
+      eq(await page.locator('#chosungLinkCard').getAttribute('href'), 'chosung.html', '[초성] 칸 안에 초성 게임 화면 링크');
+      eq(await page.locator('#chosungLinkCard').innerText(), '초성 게임 화면 열기', '[초성] 링크 이름');
+      eq(await page.evaluate(() => [document.querySelector('#chosungAnswer').maxLength, document.querySelector('#chosungHint').maxLength]), [30, 60], '[초성] 입력칸 길이 제한 30·60');
+      // 정답 비움 거절(서버에 안 보냄) · 공백만도 거절
+      let c0 = server.calls.length;
+      await add('', '음식');
+      ok(/정답을 적어 주세요/.test(await msg()) && await page.locator('#chosungMsg.err').count() === 1, `[초성·빈 정답] 거절 문구가 빨갛게: ${await msg()}`);
+      await add('   ', '');
+      eq([writes(c0), await quiz()], [[], []], '[초성·빈 정답] 공백만 적어도 서버에 안 보내고 DB 그대로');
+      // 길이 제한: 31자를 쳐도 30자까지만 들어감
+      await page.locator('#chosungAnswer').fill('');
+      await page.locator('#chosungAnswer').pressSequentially('가'.repeat(31));
+      await page.locator('#chosungHint').pressSequentially('나'.repeat(61));
+      eq(await page.evaluate(() => [document.querySelector('#chosungAnswer').value.length, document.querySelector('#chosungHint').value.length]), [30, 60], '[초성·길이] 정답 31자·힌트 61자를 쳐도 30자·60자까지만');
+      // 추가: 김밥/음식, 떡볶이/분식 → 초성 미리보기
+      await add('김밥', '음식');
+      await page.waitForFunction(() => document.querySelectorAll('#chosungList .cs-row').length === 1, null, { timeout: 10000 });
+      await add('떡볶이', '분식');
+      await page.waitForFunction(() => document.querySelectorAll('#chosungList .cs-row').length === 2, null, { timeout: 10000 });
+      eq([await names(), await inis()], [['김밥', '떡볶이'], ['ㄱㅂ', 'ㄸㅂㅇ']], '[초성·추가] 목록에 정답 옆 초성(ㄱㅂ·ㄸㅂㅇ)');
+      eq(await page.locator('#chosungList .cs-row .cs-hint').allInnerTexts(), ['음식', '분식'], '[초성·추가] 힌트도 줄에 보임');
+      eq(await page.locator('#chosungList .cs-row .cs-no').allInnerTexts(), ['1', '2'], '[초성·추가] 번호 1·2');
+      eq(await quiz(), [['김밥', '음식'], ['떡볶이', '분식']], '[초성·추가] DB 에 들어감');
+      eq([await page.locator('#chosungAnswer').inputValue(), await page.locator('#chosungHint').inputValue(), await page.locator('#chosungCount').innerText()], ['', '', '2문제'], '[초성·추가] 입력칸이 비워지고 제목 줄 숫자는 "2문제"');
+      // 힌트 비워도 추가됨. 영문·숫자·공백·기호는 초성 미리보기에서 그대로
+      await add('비빔밥 2인분!', '');
+      await page.waitForFunction(() => document.querySelectorAll('#chosungList .cs-row').length === 3, null, { timeout: 10000 });
+      eq([(await quiz())[2], (await inis())[2]], [['비빔밥 2인분!', ''], 'ㅂㅂㅂ 2ㅇㅂ!'], '[초성·힌트 비움] 힌트가 빈 채로 저장되고 초성 미리보기는 공백·숫자·기호를 그대로 둠');
+      // 순서: 아래로·위로, 맨 위 위로·맨 아래 아래로는 막힘
+      const edge = () => page.evaluate(() => { const r = [...document.querySelectorAll('#chosungList .cs-row')]; return [r[0].querySelector('[data-cs=up]').disabled, r[r.length - 1].querySelector('[data-cs=down]').disabled, r[0].querySelector('[data-cs=down]').disabled]; });
+      eq(await edge(), [true, true, false], '[초성·순서] 맨 위는 위로, 맨 아래는 아래로가 막힘');
+      c0 = server.calls.length;
+      await page.locator('#chosungList .cs-row').nth(0).locator('[data-cs=down]').click();
+      await page.waitForFunction(() => document.querySelector('#chosungList .cs-ans').textContent === '떡볶이', null, { timeout: 10000 });
+      eq([await names(), (await quiz()).map((r) => r[0]), writes(c0)], [['떡볶이', '김밥', '비빔밥 2인분!'], ['떡볶이', '김밥', '비빔밥 2인분!'], ['chosung_move']], '[초성·순서] 아래로: 화면과 DB 가 함께 바뀜(chosung_move 한 번)');
+      await page.locator('#chosungList .cs-row').nth(2).locator('[data-cs=up]').click();
+      await page.waitForFunction(() => document.querySelectorAll('#chosungList .cs-ans')[1].textContent === '비빔밥 2인분!', null, { timeout: 10000 });
+      eq(await names(), ['떡볶이', '비빔밥 2인분!', '김밥'], '[초성·순서] 위로');
+      // 새로 고쳐도 순서·내용 그대로(DB 에서 읽음), 칸 열림도 기억
+      await page.reload();
+      await page.waitForFunction(() => document.querySelector('#chosungCount').textContent === '3문제', null, { timeout: 10000 });
+      eq([await page.locator('#chosungCard').evaluate((d) => d.open), await names()], [true, ['떡볶이', '비빔밥 2인분!', '김밥']], '[초성·새로고침] 열림·순서 그대로');
+      // 고치기: 취소하면 그대로 · 5초 새로고침이 입력을 안 건드림 · 정답 비우면 거절 · 저장하면 바뀜
+      const row = (i) => page.locator('#chosungList .cs-row').nth(i);
+      await row(2).locator('[data-cs=edit]').click();
+      eq(await page.evaluate(() => [document.querySelector('#chosungList .cs-a').value, document.querySelector('#chosungList .cs-h').value, document.querySelector('#chosungList .cs-a').maxLength, document.querySelector('#chosungList .cs-h').maxLength]), ['김밥', '음식', 30, 60], '[초성·고치기] 줄이 입력칸으로 바뀌고 지금 값이 들어 있음(길이 제한 30·60)');
+      await page.locator('#chosungList .cs-a').fill('김치찌개');
+      await page.waitForTimeout(5600);
+      eq(await page.locator('#chosungList .cs-a').inputValue(), '김치찌개', '[초성·고치기] 5초 새로고침이 적던 값을 안 지움');
+      await page.locator('#chosungList [data-cs=cancel]').click();
+      eq([await names(), await quiz().then((q) => q[2])], [['떡볶이', '비빔밥 2인분!', '김밥'], ['김밥', '음식']], '[초성·고치기] 취소하면 그대로');
+      await row(2).locator('[data-cs=edit]').click();
+      c0 = server.calls.length;
+      await page.locator('#chosungList .cs-a').fill('  ');
+      await page.locator('#chosungList [data-cs=save]').click();
+      ok(/정답을 적어 주세요/.test(await msg()) && writes(c0).length === 0 && await page.locator('#chosungList .cs-a').isVisible(), `[초성·고치기] 정답을 비우면 저장 거절(서버에 안 보냄, 입력칸 그대로): ${await msg()}`);
+      await page.locator('#chosungList .cs-a').fill('김치찌개');
+      await page.locator('#chosungList .cs-h').fill('');
+      await page.locator('#chosungList [data-cs=save]').click();
+      await page.waitForFunction(() => !document.querySelector('#chosungList .cs-a') && document.querySelectorAll('#chosungList .cs-ans')[2].textContent === '김치찌개', null, { timeout: 10000 });
+      eq([await inis(), await page.locator('#chosungList .cs-hint').allInnerTexts(), (await quiz())[2]], [['ㄸㅂㅇ', 'ㅂㅂㅂ 2ㅇㅂ!', 'ㄱㅊㅉㄱ'], ['분식', '', ''], ['김치찌개', '']], '[초성·고치기] 저장하면 정답·초성이 바뀌고, 힌트를 비워도 저장됨');
+      // 지우기: 확인에서 취소하면 그대로, 확인하면 실제로 지워짐
+      seen.length = 0; yes = false; c0 = server.calls.length;
+      await row(1).locator('[data-cs=del]').click();
+      await waitDialogs(page, seen);
+      ok(seen.length === 1 && seen[0].type === 'confirm' && seen[0].msg.includes('비빔밥 2인분!') && writes(c0).length === 0 && (await quiz()).length === 3, `[초성·지우기] 먼저 확인 상자(취소하면 그대로): ${seen[0] && seen[0].msg}`);
+      yes = true;
+      await row(1).locator('[data-cs=del]').click();
+      await page.waitForFunction(() => document.querySelectorAll('#chosungList .cs-row').length === 2, null, { timeout: 10000 });
+      eq([await names(), await page.locator('#chosungCount').innerText(), (await quiz()).map((r) => r[0])], [['떡볶이', '김치찌개'], '2문제', ['떡볶이', '김치찌개']], '[초성·지우기] 확인하면 목록·DB 에서 사라짐');
+      // 서버가 거절하면(여기서는 추가 요청을 가로채 오류로 바꿈) 그 이유를 이 칸 아래에 보임
+      await page.route('**/rest/v1/rpc/chosung_add', (r) => r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ message: '정답은 30자까지만 쓸 수 있어요.', code: 'P0001', details: null, hint: null }) }));
+      await add('시험', '');
+      await page.waitForFunction(() => /30자까지/.test(document.querySelector('#chosungMsg').textContent), null, { timeout: 5000 });
+      ok(await page.locator('#chosungMsg.err').count() === 1 && (await page.locator('#chosungAnswer').inputValue()) === '시험', '[초성·서버 오류] 서버의 한국어 안내가 칸 아래에 빨갛게 보이고 적은 글은 그대로');
+      await page.unroute('**/rest/v1/rpc/chosung_add');
+      // 휴대폰(390px): 긴 정답·힌트·고치는 줄까지 가로로 안 넘침
+      await db.query("insert into public.chosung_quiz (sort_no, answer, hint) values (99, $1, $2)", ['가나다라마바사아자차카타파하가나다라마바사아자차카타파하가나', '긴 힌트 '.repeat(9)]);
+      await page.setViewportSize({ width: 390, height: 900 });
+      await page.locator('#chosungCard > summary').click(); await page.locator('#chosungCard > summary').click(); // 접었다 펴면 목록을 다시 받음
+      await page.waitForFunction(() => document.querySelectorAll('#chosungList .cs-row').length === 3, null, { timeout: 10000 });
+      const fits = () => page.evaluate(() => ({ doc: document.documentElement.scrollWidth <= document.documentElement.clientWidth, out: [...document.querySelectorAll('#chosungCard *')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().right > innerWidth + 1).map((e) => e.className || e.tagName) }));
+      eq(await fits(), { doc: true, out: [] }, '[초성·390px] 긴 정답·힌트가 있어도 칸이 가로로 안 넘침');
+      await row(2).locator('[data-cs=edit]').click();
+      eq(await fits(), { doc: true, out: [] }, '[초성·390px] 고치는 줄도 안 넘침');
+      ok(await page.evaluate(() => [...document.querySelectorAll('#chosungCard button, #chosungCard a.btn')].filter((b) => b.getClientRects().length).every((b) => b.getBoundingClientRect().height >= 39.5)), '[초성·390px] 단추 높이 40px 이상');
+      await page.close();
+      // (다) 참가자 화면(index.html)에는 초성 게임 링크가 없음(로그인 전·후)
+      {
+        const p2 = await env.newPage();
+        p2.on('pageerror', (e) => errors.push(e.message));
+        await p2.goto(`${server.url}/index.html`);
+        await p2.locator('#dept option').first().waitFor({ state: 'attached', timeout: 10000 });
+        const has = () => p2.evaluate(() => ({ link: !!document.querySelector('a[href*="chosung"]'), text: /초성/.test(document.body.textContent) }));
+        eq(await has(), { link: false, text: false }, '[초성·참가자] 로그인 전 참가자 화면에 초성 게임 링크·글이 없음');
+        const who = (await db.query('select dept, name from public.people order by id limit 1')).rows[0];
+        await participantLogin(p2, who);
+        eq(await has(), { link: false, text: false }, '[초성·참가자] 로그인 뒤에도 없음');
+        await p2.close();
+      }
+      await db.query('delete from public.chosung_quiz');
     }
 
     eq(errors, [], '페이지 오류 없음');

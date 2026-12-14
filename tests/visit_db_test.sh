@@ -70,7 +70,8 @@ awk -v m="$MARK" 'index($0, m) == 1 { exit } { print }' "$OUT/full.sql" >"$OUT/b
 title "파일 모양"
 eq "supabase.sql 에 사전 답사 구역이 한 번만 있음" "1" "$(grep -c -F -- "$MARK" "$SQL_FILE")"
 # supabase.sql 의 사전 답사 구역(표시 줄부터 맨 끝까지)과 적용용 파일이 글자 그대로 같은지
-awk -v m="$MARK" 'index($0, m) == 1 { on = 1 } on { print }' "$SQL_FILE" >"$OUT/section.sql"
+# (사전 답사 구역은 뒤에 이어 붙은 '초성 게임' 구역 앞까지)
+awk -v m="$MARK" 'index($0, m) == 1 { on = 1 } index($0, "-- ── 초성 게임 ──") == 1 { on = 0 } on { if ($0 == "") b++; else { for (; b > 0; b--) print ""; print } }' "$SQL_FILE" >"$OUT/section.sql"
 if cmp -s "$OUT/section.sql" "$APPLY_FILE"; then ok "supabase.sql 의 사전 답사 구역 = supabase_site_visit.sql (글자 그대로)"; else ng "구역과 적용용 파일이 다름" "$(diff "$OUT/section.sql" "$APPLY_FILE" | head -5)"; fi
 eq "적용용 파일은 표시 줄로 시작" "1" "$(head -n 1 "$APPLY_FILE" | awk -v m="$MARK" '{ print index($0, m) }')"
 eq "구역을 뺀 supabase.sql 에는 visit_ 코드가 없음(맨 위 설명 주석 제외)" "0" "$(grep -v '^ *--' "$OUT/before.sql" | grep -c 'visit_')"

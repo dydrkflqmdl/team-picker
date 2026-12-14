@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>초성 게임</title>
+  <meta name="robots" content="noindex" />
+  <meta name="color-scheme" content="dark" />
+  <!-- 레크리에이션 때 프로젝터에 띄우는 초성 게임 화면. 비밀번호 없이 바로 열림. 문제(정답·힌트)는 관리자 페이지에서 넣고, 여기서는 공개 DB 함수 open_chosung_list 로 읽기만 함.
+       style.css·common.js·chosung.css·chosung.js 를 고치면 아래 v 숫자를 올린다(style.css·common.js 는 timer.html·visit.html 등과 같은 숫자로) -->
+  <link rel="stylesheet" href="style.css?v=6" />
+  <link rel="stylesheet" href="chosung.css?v=1" />
+  <script src="supabase.js?v=2.117.3" integrity="sha384-BWcjm9OdFth9TbhCxZPdm+gAOUMAzQy9nmTs12ioXdCcbVnJaPMn+fMUoQCLt60R"></script>
+  <script src="common.js?v=16"></script>
+</head>
+<body class="chosungpage" data-phase="loading">
+<div class="stage" id="stage" data-view="loading">
+  <p class="error" id="error" role="alert" data-testid="chosung-page-error"></p>
+
+  <header class="top" data-testid="chosung-top">
+    <h1 id="title">초성 게임</h1>
+    <div class="top-r">
+      <a class="btn ghost" id="toBoard" href="board.html" data-testid="chosung-to-board">관리자 페이지</a>
+    </div>
+  </header>
+
+  <main class="body" id="csApp" data-testid="chosung-app">
+    <!-- 문제 화면 -->
+    <section class="card" id="csCard" aria-label="초성 문제" data-testid="chosung-card" hidden>
+      <p class="count" id="csCount" data-testid="chosung-count"></p>
+      <p class="cs-initials" id="csInitials" aria-live="polite" data-testid="chosung-initials"></p>
+      <p class="cs-hint" id="csHint" aria-live="polite" data-testid="chosung-hint"></p>
+      <p class="cs-answer" id="csAnswer" aria-live="polite" data-testid="chosung-answer"></p>
+      <div class="row">
+        <button class="btn lg" id="csHintBtn" type="button" data-testid="chosung-hint-btn">힌트</button>
+        <button class="btn primary lg" id="csAnswerBtn" type="button" data-testid="chosung-answer-btn">정답 확인</button>
+      </div>
+      <div class="row">
+        <button class="btn lg" id="csPrev" type="button" data-testid="chosung-prev">← 이전</button>
+        <button class="btn lg" id="csNext" type="button" data-testid="chosung-next">다음 →</button>
+      </div>
+    </section>
+
+    <!-- 불러오는 중·문제 없음·읽기 실패 -->
+    <section class="card" id="csState" hidden data-testid="chosung-state">
+      <p class="cs-msg" id="csMsg" role="status" data-testid="chosung-msg"></p>
+      <div class="row">
+        <a class="btn primary lg" id="csToBoard" href="board.html" data-testid="chosung-empty-link">관리자 페이지</a>
+        <button class="btn lg" id="csReload" type="button" data-testid="chosung-reload">다시 불러오기</button>
+      </div>
+    </section>
+  </main>
+</div>
+<canvas id="csFx" data-testid="chosung-fireworks" data-active="0" aria-hidden="true"></canvas>
+<script src="chosung.js?v=1"></script>
+</body>
+</html>
