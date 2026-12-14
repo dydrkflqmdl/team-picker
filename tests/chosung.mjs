@@ -1,8 +1,11 @@
 // 초성 게임 화면(chosung.html + chosung.js + chosung.css) 시험. 비밀번호 없이 열리고, 문제 목록은 공개 함수 open_chosung_list 로 읽기만 한다.
 // 사용: node run.mjs chosung [시나리오 번호 ...]   (DB 올리기 → 시나리오 → DB 끄기). 운영 DB 에는 닿지 않음(모든 브라우저 context 에 guardNetwork).
 // 시험 문제는 지어낸 것만(김밥/음식, 떡볶이/분식 …). 시나리오마다 chosung_quiz 를 비우고 다시 채워 서로 독립이다.
+// 처음 열면 카테고리 고르기 화면이고 문제 순서는 고를 때마다 섞이므로, 순서가 필요한 시나리오는 난수를 0.999999 로 고정해(Fisher–Yates 가 원래 순서를 그대로 둠) 돌리고, 섞기 시험(10)만 실제 난수를 쓴다.
 // 시나리오: 1 초성 변환(Node 단위) / 2 진행(초성만→힌트→정답이 초성 자리에서 채워짐+폭죽→넘기면 가려짐·키보드·번호·끝 막힘·힌트 없는 문제) / 3 문제 없음 / 4 화면 크기(가로 넘침 없음) / 5 움직임 줄이기(바로 바뀜) / 6 읽기 실패·다른 화면 링크 없음 /
-//   7 채우는 연출(차례·색·넘기면 취소·힌트가 안 끊음·정답 전엔 DOM 에 정답 없음) / 8 채우는 동안 자리·크기 안 변함(3 화면 크기)
+//   7 채우는 연출(차례·색·넘기면 취소·힌트가 안 끊음·정답 전엔 DOM 에 정답 없음) / 8 채우는 동안 자리·크기 안 변함(3 화면 크기) /
+//   9 카테고리 고르기(처음 나온 순서·문제 수·그 카테고리만·돌아가기·채우는 중 돌아가기·이름은 글자로만) / 10 섞기(실제 난수: 매번 그 카테고리의 순열·여러 순서) /
+//   11 카테고리 8개·긴 이름 고르기 화면 레이아웃 / 12 실제 크기(카테고리 4개×10문제·8음절·공백 든 정답)에서 넘침 없음
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { dirname, join } from 'node:path';
@@ -12,7 +15,8 @@ import { startServer } from './server.mjs';
 import { guardedContext, openTestBrowser, passCounter, sleep, tid } from './helpers.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const SAMPLE = [['김밥', '음식'], ['떡볶이', '분식'], ['오징어게임', '']]; // 셋째는 힌트가 빈 문제
+const SAMPLE = [['김밥', '음식'], ['떡볶이', '분식'], ['오징어게임', '']]; // 셋째는 힌트가 빈 문제. 카테고리는 따로 안 주면 모두 CAT
+const CAT = '음식';
 const LONG = '가나다라마바사아자차카타파하'.repeat(3).slice(0, 30); // 정답 30자
 const SPACED = '가 나 다 라 마 바 사 아 자 차 카 타 파 하 거'; // 공백이 든 29자
 const GOLD = 'rgb(251, 191, 36)', WHITE = 'rgb(248, 250, 252)'; // --gold, --text
@@ -36,25 +40,34 @@ export async function chosungTests(only = []) {
       await sleep(25);
     }
   }
+  // [정답, 힌트, 카테고리(생략하면 CAT)] 를 차례로 넣음. 문제 id 는 1부터 넣은 순서
   async function seedQuiz(list) {
     await db.query('truncate public.chosung_quiz restart identity');
     let n = 0;
-    for (const [answer, hint] of list) await db.query('insert into public.chosung_quiz (answer, hint, sort_no) values ($1,$2,$3)', [answer, hint, ++n]);
+    for (const [answer, hint, category = CAT] of list) await db.query('insert into public.chosung_quiz (answer, hint, category, sort_no) values ($1,$2,$3,$4)', [answer, hint, category, ++n]);
   }
-  async function newCtx(opts = {}) {
+  async function newCtx({ random = false, ...opts } = {}) {
     const { ctx, guard } = await guardedContext(env.browser, server.url, opts);
+    if (!random) await ctx.addInitScript(() => { Math.random = () => 0.999999; }); // 섞어도 원래 순서 그대로
     guards.push(guard);
     ctxs.push(ctx);
     return ctx;
   }
   const watch = (page) => { page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => consoles.push(m.text())); };
-  async function open(ctx, wait = '#csCard') {
+  // 카테고리 고르기 화면에서 이름이 name 인 단추를 눌러 문제 화면으로
+  async function enter(page, name = CAT) {
+    await page.locator('#csCats').waitFor({ state: 'visible', timeout: 10000 });
+    await tid(page, 'chosung-cat-btn').filter({ has: page.locator('.cs-cat-name', { hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) }).click();
+    await page.locator('#csCard').waitFor({ state: 'visible', timeout: 10000 });
+  }
+  async function open(ctx, wait = '#csCard', cat = CAT) { // wait 가 '#csCard' 면 카테고리까지 골라서 문제 화면으로
     const page = await ctx.newPage();
     watch(page);
     await page.goto(`${server.url}/chosung.html`);
-    await page.locator(wait).waitFor({ state: 'visible', timeout: 10000 });
+    if (wait === '#csCard') await enter(page, cat); else await page.locator(wait).waitFor({ state: 'visible', timeout: 10000 });
     return page;
   }
+  const reopen = async (page, cat = CAT) => { await page.reload(); await enter(page, cat); };
   const closeAll = async () => { for (const c of ctxs.splice(0)) await c.close().catch(() => {}); };
   const txt = (page, id) => tid(page, `chosung-${id}`).innerText();
   const st = (page) => page.evaluate(() => window.__chosung.state());
@@ -77,6 +90,25 @@ export async function chosungTests(only = []) {
     for (const [a, b] of cases) eq(t(a), b, `[초성] ${JSON.stringify(a)} → ${JSON.stringify(b)}`);
     eq(t('기밥'), 'ㄱㅂ', '[초성] 풀어쓴 자모(NFD)도 NFC 로 정리한 뒤 변환');
     eq([t(null), t(undefined)], ['', ''], '[초성] null·undefined 는 빈 문자열');
+    // 섞기(Fisher–Yates) 단위 시험: 치우침·가장자리·원본 불변
+    const vctx = vm.createContext({ window: {} });
+    vm.runInContext(readFileSync(join(ROOT, 'chosung.js'), 'utf8'), vctx);
+    const shuffle = (a) => JSON.parse(JSON.stringify(vctx.window.Chosung.shuffle(a))); // vm 안 배열을 이쪽 배열로
+    const tally = {};
+    for (let i = 0; i < 6000; i++) { const k = shuffle([1, 2, 3]).join(''); tally[k] = (tally[k] || 0) + 1; }
+    eq(Object.keys(tally).sort(), ['123', '132', '213', '231', '312', '321'], '[섞기] 3개를 6000번 섞으면 6가지 순열이 다 나옴');
+    ok(Object.values(tally).every((n) => n > 800 && n < 1200), `[섞기] 6가지 순열이 대략 고르게(각 800~1200): ${JSON.stringify(tally)}`);
+    const pos = [0, 0, 0]; // 첫 자리에 원소 1 이 오는 비율도 1/3 쯤
+    for (const k of Object.keys(tally)) if (k[0] === '1') pos[0] += tally[k];
+    ok(pos[0] > 1800 && pos[0] < 2200, `[섞기] 첫 자리가 편향 없음(${pos[0]} / 6000)`);
+    eq([shuffle([]), shuffle([7])], [[], [7]], '[섞기] 빈 배열·한 개짜리 배열도 그대로 처리');
+    const src = [5, 6, 7, 8, 9], frozen = Object.freeze(src.slice());
+    const out = vctx.window.Chosung.shuffle(frozen);
+    eq([Array.from(out).sort(), Array.from(frozen), out === frozen], [[5, 6, 7, 8, 9], [5, 6, 7, 8, 9], false], '[섞기] 원본(얼린 배열)은 안 바뀌고 새 배열을 돌려줌·원소 그대로');
+    vm.runInContext('Math.random = () => 0.999999', vctx);
+    eq(shuffle([1, 2, 3, 4]), [1, 2, 3, 4], '[섞기] 난수를 0.999999 로 고정하면 원래 순서(시험이 순서를 고정하는 방법)');
+    vm.runInContext('Math.random = () => 0', vctx);
+    eq(shuffle([1, 2, 3]), [2, 3, 1], '[섞기] 난수 0 이면 Fisher–Yates 결과가 [2,3,1](끝에서부터 맨 앞과 맞바꿈)');
   };
 
   // ── 2. 진행 ──
@@ -114,7 +146,7 @@ export async function chosungTests(only = []) {
     eq([await txt(page, 'count'), await txt(page, 'initials'), await fxOn(page)], ['2 / 3', 'ㄸㅂㅇ', false], '[진행] 다음 → 2 / 3·초성만(ㄸㅂㅇ)·폭죽 바로 꺼짐');
     b = await body();
     ok(!b.includes('김밥') && !b.includes('떡볶이') && !b.includes('분식'), '[진행] 넘기면 정답·힌트가 다시 가려짐');
-    eq(await st(page), { view: 'quiz', index: 1, total: 3, hint: false, answer: false, filled: false, fireworks: false }, '[진행] 상태(__chosung)도 가려짐');
+    eq(await st(page), { view: 'quiz', category: CAT, order: [1, 2, 3], index: 1, total: 3, hint: false, answer: false, filled: false, fireworks: false }, '[진행] 상태(__chosung)도 가려짐');
     // 정답을 먼저 눌러도 되고(힌트 없이), 다시 누르면 폭죽 재시작
     await tid(page, 'chosung-answer-btn').click();
     await until(async () => (await txt(page, 'initials')) === '떡볶이', '정답(떡볶이)으로 채워짐');
@@ -154,7 +186,7 @@ export async function chosungTests(only = []) {
     const ms = Date.now() - t0;
     ok(ms > 1500 && ms < 6000, `[폭죽] 약 ${(ms / 1000).toFixed(1)}초 터졌다가 저절로 꺼짐(2~5초 안)`);
     // 새로 고치면 처음부터
-    await page.reload(); await page.locator('#csCard').waitFor({ state: 'visible' });
+    await reopen(page);
     eq(await txt(page, 'count'), '1 / 3', '[진행] 새로 고치면 1 / 3 부터');
   };
 
@@ -163,13 +195,13 @@ export async function chosungTests(only = []) {
     await seedQuiz([]);
     const ctx = await newCtx({});
     const page = await open(ctx, '#csState');
-    eq([await page.locator('#csCard').isVisible(), await txt(page, 'msg')], [false, '관리자 페이지에서 문제를 넣어 주세요.'], '[없음] 문제 화면 대신 안내 문구');
+    eq([await page.locator('#csCard').isVisible(), await page.locator('#csCats').isVisible(), await tid(page, 'chosung-cats-back').isVisible(), await txt(page, 'msg')], [false, false, false, '관리자 페이지에서 문제를 넣어 주세요.'], '[없음] 카테고리 고르기·문제 화면을 건너뛰고 안내 문구');
     const a = tid(page, 'chosung-empty-link');
     eq([await a.isVisible(), await a.getAttribute('href')], [true, 'board.html'], '[없음] 안내 안에 관리자 페이지 링크');
     // 문제를 넣고 "다시 불러오기"
     await seedQuiz([SAMPLE[0]]);
     await tid(page, 'chosung-reload').click();
-    await page.locator('#csCard').waitFor({ state: 'visible' });
+    await enter(page); // 다시 불러오면 카테고리 고르기부터(한 카테고리뿐이어도)
     eq([await txt(page, 'count'), await txt(page, 'initials'), await tid(page, 'chosung-prev').isDisabled(), await tid(page, 'chosung-next').isDisabled()], ['1 / 1', 'ㄱㅂ', true, true], '[없음] 다시 불러오기 → 1 / 1·이전·다음 모두 막힘');
   };
 
@@ -235,7 +267,7 @@ export async function chosungTests(only = []) {
     eq([await txt(page, 'msg'), await page.locator('#csCard').isVisible(), await tid(page, 'chosung-reload').isVisible()], ['문제를 읽지 못했어요.', false, true], '[실패] 문제 화면 대신 안내 + 다시 불러오기');
     await page.unroute('**/rest/v1/rpc/open_chosung_list');
     await tid(page, 'chosung-reload').click();
-    await page.locator('#csCard').waitFor({ state: 'visible' });
+    await enter(page);
     eq([await txt(page, 'initials'), (await txt(page, 'page-error')).trim()], ['ㄱㅂ', ''], '[실패] 다시 불러오면 복구되고 오류 문구가 사라짐');
     // 참가자 화면에는 chosung 링크가 없음
     for (const f of ['index.html']) {
@@ -288,7 +320,7 @@ export async function chosungTests(only = []) {
     eq([lh.btns, lh.count, lh.card, lh.ini, lh.fs], [l0.btns, l0.count, l0.card, l0.ini, l0.fs], '[채움] (참고) 힌트를 열어도 단추·번호·카드·초성 줄은 그대로');
     // 넘기기: 채우는 도중 → 즉시 초성만, 옛 타이머가 새 문제를 안 건드림
     for (const [how, goBack] of [['다음 단추', async () => tid(page, 'chosung-next').click()], ['→ 키', async () => page.keyboard.press('ArrowRight')]]) {
-      await page.reload(); await page.locator('#csCard').waitFor({ state: 'visible' });
+      await reopen(page);
       await tid(page, 'chosung-answer-btn').click();
       await until(async () => (await ini()) !== CHO, '채우기 시작');
       await goBack();
@@ -312,7 +344,7 @@ export async function chosungTests(only = []) {
     await sleep(700);
     eq(await ini(), 'ㄱㅂ', '[넘김] ← 뒤 옛 타이머 영향 없음');
     // 힌트를 눌러도 채우기가 끊기거나 처음으로 안 돌아감
-    await page.reload(); await page.locator('#csCard').waitFor({ state: 'visible' });
+    await reopen(page);
     await tid(page, 'chosung-answer-btn').click();
     await until(async () => { const k = prefixFilled(await ini(), ANS, CHO); return k >= 2 && k < 6; }, '채우는 중');
     const kBefore = prefixFilled(await ini(), ANS, CHO);
@@ -325,12 +357,12 @@ export async function chosungTests(only = []) {
     await sleep(300);
     eq([await ini(), await fxOn(page)], [ANS, true], '[채움] 채운 뒤 정답 확인을 또 눌러도 글자 그대로·폭죽은 켜짐');
     // 폭죽은 누르는 순간 시작
-    await page.reload(); await page.locator('#csCard').waitFor({ state: 'visible' });
+    await reopen(page);
     await tid(page, 'chosung-answer-btn').click();
     ok(await fxOn(page), '[폭죽] 정답 확인을 누르는 순간 폭죽이 켜짐(채움이 끝나기를 안 기다림)');
     // 한글이 아닌 글자(숫자·점·공백)로 시작해도 누르는 순간 첫 한글이 바로 채워짐(첫 150ms 가 비지 않음)
     await seedQuiz([['1. 김밥', '']]);
-    await page.reload(); await page.locator('#csCard').waitFor({ state: 'visible' });
+    await reopen(page);
     eq(await ini(), '1. ㄱㅂ', '[채움] 숫자·점으로 시작하는 정답도 처음엔 초성만');
     await tid(page, 'chosung-answer-btn').click();
     eq((await ini()).slice(0, 4), '1. 김', '[채움] 한글이 아닌 글자로 시작해도 클릭 직후 첫 한글이 바로 채워짐');
@@ -364,6 +396,162 @@ export async function chosungTests(only = []) {
     }
   };
   const ini0 = (page) => txt(page, 'initials');
+
+  // ── 9. 카테고리 고르기 ──
+  scenarios[9] = async () => {
+    const XSS = '<b>굵게</b>&amp;<i>';
+    await seedQuiz([['워크숍', '일정', '퀴즈'], ['대한민국', '동아시아', '나라'], ['살인의 추억', '추리 영화', '영화'], ['회식', '', '퀴즈'], ['일본', '섬나라', '나라'], ['기생충', '', '영화'], ['야유회', '', '퀴즈'], ['<u>태그</u>', '<img src=x onerror=void(0)>', XSS]]);
+    const CHOS = { 1: 'ㅇㅋㅅ', 2: 'ㄷㅎㅁㄱ', 3: 'ㅅㅇㅇ ㅊㅇ', 4: 'ㅎㅅ', 5: 'ㅇㅂ', 6: 'ㄱㅅㅊ', 7: 'ㅇㅇㅎ' };
+    const ctx = await newCtx({});
+    const page = await open(ctx, '#csCats');
+    const names = () => page.locator('.cs-cat-name').allInnerTexts(), ns = () => page.locator('.cs-cat-n').allInnerTexts();
+    eq(await names(), ['퀴즈', '나라', '영화', XSS], '[고르기] 처음엔 카테고리 고르기: 표시 순서는 목록에서 처음 나온 순서(퀴즈·나라·영화…, 가나다순 아님)');
+    eq(await ns(), ['3문제', '2문제', '2문제', '1문제'], '[고르기] 단추마다 문제 수');
+    eq([await page.locator('#csCard').isVisible(), await page.locator('#csState').isVisible(), await tid(page, 'chosung-cats-back').isVisible(), (await st(page)).view], [false, false, false, 'cats'], '[고르기] 문제 화면·안내는 숨김·"카테고리" 단추도 숨김·상태 view=cats');
+    ok(!(await page.locator('body').innerText()).match(/워크숍|대한민국|살인의 추억|동아시아|추리 영화|야유회/), '[고르기] 화면 글자에 정답·힌트가 없음');
+    eq(await page.evaluate(() => [...document.querySelectorAll('[data-testid="chosung-cat-btn"]')].map((b) => b.tagName)), ['BUTTON', 'BUTTON', 'BUTTON', 'BUTTON'], '[접근성] 카테고리 단추는 <button>');
+    eq(await page.evaluate(() => { const t = document.getElementById('csCatsTitle'); return [t.getAttribute('aria-live'), document.getElementById('csCats').getAttribute('aria-labelledby'), t.textContent]; }), ['polite', 'csCatsTitle', '카테고리를 골라 주세요'], '[접근성] 고르기 제목 aria-live=polite·구역이 제목을 가리킴');
+    eq(await page.evaluate(() => [document.querySelectorAll('.cs-cat b, .cs-cat i, .cs-cat img').length, document.querySelector('.cs-cat-name').textContent]), [0, '퀴즈'], '[고르기] 이름은 글자로만 들어감(태그가 해석되지 않음)');
+    await page.keyboard.press('ArrowRight');
+    eq((await st(page)).view, 'cats', '[고르기] 고르기 화면에서 → 키는 아무 일도 안 함');
+    // 키보드로: 포커스 → Enter
+    await tid(page, 'chosung-cat-btn').nth(1).focus();
+    ok(await page.evaluate(() => { const b = document.activeElement; return b.tagName === 'BUTTON' && getComputedStyle(b).outlineStyle !== 'none'; }), '[접근성] 포커스한 카테고리 단추에 포커스 표시가 있음');
+    await page.keyboard.press('Enter');
+    await page.locator('#csCard').waitFor({ state: 'visible' });
+    let s = await st(page);
+    eq([s.view, s.category, s.order, await txt(page, 'count'), await txt(page, 'initials')], ['quiz', '나라', [2, 5], '1 / 2', CHOS[2]], '[고르기] 나라 → 그 카테고리 문제만("1 / 2", 첫 문제 ㄷㅎㅁㄱ)');
+    eq([await tid(page, 'chosung-cats-back').isVisible(), await page.locator('#csCats').isVisible()], [true, false], '[고르기] 문제 화면에는 "카테고리" 단추가 보임');
+    await tid(page, 'chosung-next').click();
+    eq(await txt(page, 'initials'), CHOS[5], '[고르기] 다음 → 같은 카테고리의 다음 문제(일본 → ㅇㅂ)');
+    const html = await page.content();
+    ok(!/워크숍|살인의 추억|기생충|야유회|회식|일본|대한민국/.test(html), '[고르기] 다른 카테고리·이 카테고리 정답 글자가 DOM 어디에도 없음(정답 확인 전)');
+    ok(!/ㅇㅋㅅ|ㅅㅇㅇ|ㄱㅅㅊ/.test(await page.locator('body').innerText()), '[고르기] 다른 카테고리 문제의 초성도 안 보임');
+    // 힌트·정답 채우기·폭죽이 그대로
+    await tid(page, 'chosung-hint-btn').click();
+    ok((await txt(page, 'hint')).includes('섬나라'), '[고르기] 문제 화면 힌트가 그대로 동작(섬나라)');
+    await tid(page, 'chosung-answer-btn').click();
+    await until(async () => (await txt(page, 'initials')) === '일본', '정답(일본)으로 채워짐');
+    await until(() => fxOn(page), '폭죽 켜짐');
+    // 돌아가기: 폭죽 정리·고르기 화면·포커스가 제목으로
+    await tid(page, 'chosung-cats-back').click();
+    eq([(await st(page)).view, await fxOn(page), await page.locator('#csCats').isVisible(), await tid(page, 'chosung-cats-back').isVisible(), await page.locator('#csCard').isVisible()], ['cats', false, true, false, false], '[돌아가기] "카테고리" 단추 → 고르기 화면·폭죽 꺼짐·단추 숨김');
+    eq(await page.evaluate(() => document.activeElement && document.activeElement.id), 'csCatsTitle', '[접근성] 돌아가면 포커스가 고르기 제목으로(낭독기가 다시 읽음)');
+    eq(await names(), ['퀴즈', '나라', '영화', XSS], '[돌아가기] 고르기 단추 순서는 그대로');
+    // 채우는 도중 돌아가기 → 타이머 정리, 다시 고르면 초성만
+    await tid(page, 'chosung-cat-btn').nth(2).click();
+    eq([await txt(page, 'count'), await txt(page, 'initials'), (await st(page)).category], ['1 / 2', CHOS[3], '영화'], '[돌아가기] 영화를 새로 고르면 1 / 2·초성만(ㅅㅇㅇ ㅊㅇ)');
+    await tid(page, 'chosung-answer-btn').click();
+    await until(async () => (await txt(page, 'initials')) !== CHOS[3], '채우기 시작');
+    await tid(page, 'chosung-cats-back').click();
+    await sleep(900);
+    eq([(await st(page)).view, await fxOn(page)], ['cats', false], '[돌아가기] 채우는 도중 돌아가도 폭죽이 안 켜져 있음');
+    await tid(page, 'chosung-cat-btn').nth(2).click();
+    await sleep(900);
+    eq([await txt(page, 'initials'), (await st(page)).answer, await page.locator('[data-testid="chosung-initials"] span.f').count(), await page.locator('[data-testid="chosung-initials"]').getAttribute('aria-busy')], [CHOS[3], false, 0, null], '[돌아가기] 옛 채우기 타이머가 다시 고른 문제를 안 건드림(0.9초 뒤에도 초성만)');
+    await tid(page, 'chosung-cats-back').click();
+    // 한 카테고리뿐이어도 고르기 화면을 먼저
+    await seedQuiz([['김밥', '음식']]);
+    await page.reload(); await page.locator('#csCats').waitFor({ state: 'visible' });
+    eq([await names(), await ns(), await page.locator('#csCard').isVisible()], [[CAT], ['1문제'], false], '[고르기] 카테고리가 하나뿐이어도 고르기 화면을 먼저 보여 줌');
+    // 이름에 태그가 든 카테고리도 글자 그대로
+    await seedQuiz([['<u>태그</u>', '<img src=x onerror=void(0)>', XSS]]);
+    await page.reload(); await enter(page, XSS);
+    eq(await page.evaluate(() => [document.querySelectorAll('u, img').length, document.querySelector('[data-testid="chosung-initials"]').textContent]), [0, '<u>ㅌㄱ</u>'], '[고르기] 정답에 든 태그도 글자 그대로(해석 안 됨)');
+    await tid(page, 'chosung-hint-btn').click();
+    eq(await page.evaluate(() => [document.querySelectorAll('img').length, document.querySelector('[data-testid="chosung-hint"]').textContent]), [0, '<img src=x onerror=void(0)>'], '[고르기] 힌트의 태그도 글자 그대로');
+  };
+
+  // ── 10. 섞기(실제 난수) ──
+  scenarios[10] = async () => {
+    const ANS = ['김밥', '떡볶이', '오징어게임', '라면', '짜장면', '비빔밥', '삼겹살', '불고기', '냉면', '치킨'];
+    const CH = ANS.map((a) => a.replace(/./g, (c) => 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'[Math.floor((c.charCodeAt(0) - 0xAC00) / 588)]));
+    // 음식 10문제(id 1~10) + 영화 3문제(id 11~13: 섞기에 안 끼어야 함)
+    await seedQuiz([...ANS.map((a) => [a, '', '음식']), ['기생충', '', '영화'], ['올드보이', '', '영화'], ['부산행', '', '영화']]);
+    const ctx = await newCtx({ random: true });
+    const page = await open(ctx, '#csCats');
+    const orders = [];
+    for (let round = 0; round < 15; round++) {
+      if (round % 5 === 4) await page.reload(); else if (round > 0) await tid(page, 'chosung-cats-back').click(); // 15번 중 3번은 새로고침으로 다시
+      await enter(page, '음식');
+      const order = (await st(page)).order;
+      const seen = [], ids = [];
+      for (let i = 0; i < 10; i++) {
+        seen.push(await txt(page, 'initials'));
+        if (i === 0) eq(await txt(page, 'count'), '1 / 10', '[섞기] 문제 번호는 1 / 10 부터');
+        if (i < 9) await page.keyboard.press('ArrowRight');
+      }
+      eq(await txt(page, 'count'), '10 / 10', `[섞기 ${round + 1}] 끝까지 가면 10 / 10`);
+      eq(seen, order.map((id) => CH[id - 1]), `[섞기 ${round + 1}] 화면에 나온 초성 순서가 섞인 순서(state.order)와 같음`);
+      eq([...order].sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], `[섞기 ${round + 1}] 그 카테고리 문제 10개가 겹침·빠짐 없이 한 번씩(영화 문제는 안 섞임)`);
+      for (let i = 0; i < 9; i++) await page.keyboard.press('ArrowLeft');
+      eq([await txt(page, 'count'), await txt(page, 'initials')], ['1 / 10', seen[0]], `[섞기 ${round + 1}] 이전으로 되돌아가도 같은 섞인 순서`);
+      orders.push(order.join(','));
+    }
+    ok(new Set(orders).size >= 2, `[섞기] 15번 고르는 동안 서로 다른 순서가 ${new Set(orders).size}가지 나옴(둘 이상)`);
+    ok(new Set(orders).size >= 10, `[섞기] 10문제 15번이면 거의 다 다른 순서(${new Set(orders).size}가지 ≥ 10)`);
+  };
+
+  // ── 11. 카테고리 8개·긴 이름 레이아웃 ──
+  scenarios[11] = async () => {
+    const LONG20 = '가나다라마바사아자차카타파하가나다라마바'; // 공백 없는 20자
+    const SP20 = '아주 긴 카테고리 이름 공백 있음 둘'.slice(0, 20); // 공백 든 20자
+    const EN20 = 'ABCDEFGHIJKLMNOPQRST';
+    const NAMES = [LONG20, SP20, EN20, '음식', '영화', '나라', '퀴즈 모음', '가'];
+    ok(LONG20.length === 20 && SP20.length === 20 && SP20.includes(' ') && EN20.length === 20, '[고르기 크기] (준비) 이름 길이 20자·공백 든 이름 포함');
+    await seedQuiz(NAMES.flatMap((c, i) => Array.from({ length: i % 3 + 1 }, (_, k) => [`정답${k}`.replace(/\d/g, '가'), '', c])));
+    for (const [w, h] of [[1920, 1080], [1366, 768], [390, 844]]) {
+      const ctx = await newCtx({ viewport: { width: w, height: h } });
+      const page = await open(ctx, '#csCats');
+      const m = await page.evaluate(() => {
+        const R = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
+        const btns = [...document.querySelectorAll('[data-testid="chosung-cat-btn"]')];
+        return { n: btns.length, boxes: btns.map(R), over: btns.map((b) => b.scrollWidth > b.clientWidth || [...b.children].some((c) => c.scrollWidth > c.clientWidth || c.getBoundingClientRect().right > b.getBoundingClientRect().right + 0.5)),
+          fs: parseFloat(getComputedStyle(btns[0].querySelector('.cs-cat-name')).fontSize), doc: document.documentElement.scrollWidth, vw: innerWidth, dh: document.documentElement.scrollHeight, vh: innerHeight };
+      });
+      eq(m.n, 8, `[고르기 크기 ${w}×${h}] 카테고리 단추 8개`);
+      ok(m.doc <= m.vw, `[고르기 크기 ${w}×${h}] 페이지 가로 스크롤 없음(${m.doc} ≤ ${m.vw})`);
+      ok(m.over.every((o) => !o), `[고르기 크기 ${w}×${h}] 긴 이름도 단추 밖으로 안 넘침`);
+      ok(m.boxes.every((b) => b.l >= 0 && b.r <= m.vw), `[고르기 크기 ${w}×${h}] 모든 단추가 화면 가로 안`);
+      const hit = m.boxes.some((a, i) => m.boxes.some((c, j) => j > i && a.l < c.r - 0.5 && c.l < a.r - 0.5 && a.t < c.b - 0.5 && c.t < a.b - 0.5));
+      ok(!hit, `[고르기 크기 ${w}×${h}] 단추가 서로 겹치지 않음`);
+      ok(m.boxes.every((b) => b.b - b.t >= 44), `[고르기 크기 ${w}×${h}] 단추 높이 44px 이상`);
+      if (w === 1920) { ok(m.fs >= 36, `[고르기 크기 1920] 프로젝터에서 이름 글자가 큼(${Math.round(m.fs)}px ≥ 36)`); ok(m.dh <= m.vh, `[고르기 크기 1920] 8개도 한 화면에 들어옴(세로 스크롤 없음 ${m.dh} ≤ ${m.vh})`); }
+      if (w === 390) ok(m.fs >= 20, `[고르기 크기 390] 휴대폰에서 이름 글자 20px 이상(${Math.round(m.fs)}px)`);
+      // 긴 이름을 골라도 문제 화면이 정상
+      await enter(page, LONG20);
+      ok((await layout(page)).over === false && (await txt(page, 'count')) === '1 / 1', `[고르기 크기 ${w}×${h}] 20자 이름 카테고리를 골라도 문제 화면 정상`);
+      await ctx.close(); ctxs.splice(ctxs.indexOf(ctx), 1);
+    }
+  };
+
+  // ── 12. 실제 크기: 카테고리 4개 × 10문제, 8음절·공백 든 정답 ──
+  scenarios[12] = async () => {
+    const A = ['가나다라마바사아', '살인의 추억', '김밥', '쇼생크 탈출', '아이스아메리카노', '나의 해방일지', '오징어게임', '떡볶이', '대한민국', '기생충']; // 최대 8음절(공백 없는 8글자)·공백 든 정답
+    const CATS = ['음식', '영화', '나라', '퀴즈'];
+    await seedQuiz(CATS.flatMap((c, ci) => A.map((a, i) => [A[(i + ci * 3) % 10], i % 2 ? '힌트' : '', c])));
+    for (const [w, h] of [[1920, 1080], [1366, 768], [390, 844]]) {
+      const ctx = await newCtx({ viewport: { width: w, height: h }, reducedMotion: 'reduce' });
+      const page = await open(ctx, '#csCats');
+      for (const c of CATS) {
+        await enter(page, c);
+        for (let i = 0; i < 10; i++) {
+          const before = await layout(page);
+          await tid(page, 'chosung-answer-btn').click();
+          await until(async () => (await st(page)).filled, '채워짐');
+          const after = await layout(page);
+          eq(after, before, `[실제 ${w}×${h}] ${c} ${i + 1}/10 채워져도 초성 줄·카드·단추의 자리·크기 그대로·가로 안 넘침`);
+          const m = await page.evaluate(() => { const e = document.querySelector('[data-testid="chosung-initials"]'), b = e.getBoundingClientRect(); return { fine: e.scrollWidth <= e.clientWidth && b.left >= 0 && b.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth, fs: parseFloat(getComputedStyle(e).fontSize), dh: document.documentElement.scrollHeight, vh: innerHeight }; });
+          ok(m.fine, `[실제 ${w}×${h}] ${c} ${i + 1}/10 초성·정답이 가로로 안 넘침(글자 ${Math.round(m.fs)}px)`);
+          if (w >= 1366) ok(m.dh <= m.vh, `[실제 ${w}×${h}] ${c} ${i + 1}/10 세로 스크롤 없이 한 화면(${m.dh} ≤ ${m.vh})`);
+          if (w === 1920) ok(m.fs >= 100, `[실제 1920] 글자가 프로젝터에서 큼(${Math.round(m.fs)}px ≥ 100)`);
+          if (i < 9) await page.keyboard.press('ArrowRight');
+        }
+        await tid(page, 'chosung-cats-back').click();
+      }
+      await ctx.close(); ctxs.splice(ctxs.indexOf(ctx), 1);
+    }
+  };
 
   const nums = Object.keys(scenarios).map(Number);
   const picked = only.length ? only.map(Number).filter((n) => nums.includes(n)) : nums;

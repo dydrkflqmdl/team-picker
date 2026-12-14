@@ -60,6 +60,9 @@
     .cs-hint { flex: 1 1 8em; min-width: 0; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
     .cs-row input { flex: 1 1 140px; min-width: 0; margin: 0; padding: 8px 10px; }
     .cs-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip.cs-cat { border: 1px solid var(--accent); background: transparent; color: var(--accent); font-weight: 600; max-width: 100%; overflow-wrap: anywhere; }
+    .cs-row select, #chosungAdd select { flex: 1 1 140px; min-width: 0; max-width: 100%; margin: 0; padding: 8px 10px; }
+    #chosungCard [hidden] { display: none; } /* 입력칸은 전역 display:block 이라 hidden 만으로는 안 숨음 */
     #chosungAdd button { min-height: 44px; }
     #chosungMsg.err { color: var(--danger); }
     #resetMsg.err, #addMsg.err, #pasteMsg.err, #teamMsg.err, #roomMsg.err { color: var(--danger); }
@@ -315,7 +318,7 @@
     }
     /* 휴대폰에서 입력칸의 글자가 16px 보다 작으면 아이폰 Safari 가 칸을 누를 때 화면을 확대함 — 마지막에 두어 위의 14px 규칙보다 앞서게 */
     @media (max-width: 700px) {
-      .people input, .people select, .tools input, .cs-row input, .quick input, .quick select, #rosterInput, #planInput, .copybox, #code, .sheet input, .sheet select, .sheet textarea, .veil textarea { font-size: 16px; }
+      .people input, .people select, .tools input, .cs-row input, .cs-row select, .quick input, .quick select, #rosterInput, #planInput, .copybox, #code, .sheet input, .sheet select, .sheet textarea, .veil textarea { font-size: 16px; }
     }
   </style>
 </head>
@@ -526,13 +529,15 @@
       <p class="msg" id="scoreMsg" role="status"></p>
     </details>
 
-    <!-- 초성 게임 문제: 정답(예: 김밥)과 힌트(예: 음식)를 넣으면 초성 게임 화면(chosung.html)이 초성(ㄱㅂ)만 보여 줌. 문제는 명단·일정표처럼 내용이라 초기화 칸으로는 지워지지 않음.
+    <!-- 초성 게임 문제: 카테고리(예: 음식)·정답(예: 김밥)·힌트(예: 분식)를 넣으면 초성 게임 화면(chosung.html)이 초성(ㄱㅂ)만 보여 줌. 문제는 명단·일정표처럼 내용이라 초기화 칸으로는 지워지지 않음.
          문제 목록은 이 칸을 열 때와 고칠 때마다 받음(5초 새로고침에는 안 섞임). 기능은 아래 스크립트의 chosung* -->
     <details class="card admin-only" id="chosungCard">
       <summary><span class="sum-t">초성 게임</span> <small class="sum-n" id="chosungCount"></small></summary>
-      <p class="draw-ref" id="chosungNote"><span class="msg">정답과 힌트를 넣으면 초성 게임 화면에 초성만 보여요. 문제는 초기화 칸으로 지워지지 않아요.</span><a class="btn" id="chosungLinkCard" href="chosung.html">초성 게임 화면 열기</a></p>
+      <p class="draw-ref" id="chosungNote"><span class="msg">카테고리·정답·힌트를 넣으면 초성 게임 화면에 초성만 보여요. 문제는 초기화 칸으로 지워지지 않아요.</span><a class="btn" id="chosungLinkCard" href="chosung.html">초성 게임 화면 열기</a></p>
       <div id="chosungList"></div>
       <form class="row quick" id="chosungAdd">
+        <select id="chosungCat" aria-label="새 문제 카테고리"></select>
+        <input id="chosungCatNew" maxlength="20" placeholder="새 카테고리 이름" aria-label="새 카테고리 이름" autocomplete="off" hidden />
         <input id="chosungAnswer" maxlength="30" placeholder="정답 (예: 김밥)" aria-label="새 문제 정답" autocomplete="off" />
         <input id="chosungHint" maxlength="60" placeholder="힌트 (예: 음식, 비워도 돼요)" aria-label="새 문제 힌트" autocomplete="off" />
         <button class="primary" type="submit">추가</button>
@@ -1758,42 +1763,62 @@ Day 3 · 12/19(토) — 함께 만드는 내년
   // 초성 계산은 chosung.js 와 같은 규칙(한글 음절 → 초성, 나머지는 그대로)이라 둘을 같이 고친다.
   const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
   const choOf = (s) => [...String(s).normalize('NFC')].map((c) => { const n = c.charCodeAt(0) - 0xAC00; return n >= 0 && n <= 0xD7A3 - 0xAC00 ? CHO[Math.floor(n / 588)] : c; }).join('');
-  let csRows = [], csEdit = null, csLoaded = false, csOld = false;
+  // 카테고리는 따로 만드는 표가 없고 문제에 붙은 이름이 곧 목록(목록에서 처음 나온 순서). 고르는 칸의 빈 값('') = "+ 새 카테고리"(아래 입력칸에 이름)
+  let csRows = [], csEdit = null, csLoaded = false, csOld = false, csPick = null; // csPick: 추가 줄에서 사람이 고른 카테고리(없으면 마지막 문제의 것)
+  const CS_OLD = 'DB가 아직 새 버전이 아니에요. 진행자(개발 담당)에게 supabase.sql을 다시 적용해 달라고 해 주세요.';
+  const csOpts = (sel) => [...new Set(csRows.map((r) => r.category))].map((c) => `<option value="${esc(c)}"${c === sel ? ' selected' : ''}>${esc(c)}</option>`).join('') + `<option value=""${sel === '' ? ' selected' : ''}>+ 새 카테고리</option>`;
+  const csCatVal = (sel, nw) => (sel.value || nw.value).trim().replace(/\s+/g, ' '); // 서버와 같은 정리(앞뒤 공백 제거·안쪽 연속 공백 한 칸)
   const csMsg = (t, err) => { $('#chosungMsg').textContent = t || ''; $('#chosungMsg').classList.toggle('err', !!err); };
   function renderChosung() {
     $('#chosungCount').textContent = csOld ? 'DB가 아직 새 버전이 아니에요' : `${csRows.length}문제`;
+    const last = csRows.length ? csRows[csRows.length - 1].category : '', cats = csRows.map((r) => r.category);
+    const pick = csPick !== null && (csPick === '' || cats.includes(csPick)) && cats.length ? csPick : last; // 문제가 없으면 '' = 새 카테고리
+    $('#chosungCat').innerHTML = csOpts(pick);
+    $('#chosungCatNew').hidden = pick !== '';
     $('#chosungList').innerHTML = csOld ? '' : !csRows.length
-      ? '<p class="empty">아직 문제가 없어요. 아래에 정답과 힌트를 넣어 추가해 주세요.</p>'
+      ? '<p class="empty">아직 문제가 없어요. 아래에 카테고리·정답·힌트를 넣어 추가해 주세요.</p>'
       : csRows.map((r, i) => csEdit === r.id
         ? `<div class="cs-row" data-id="${r.id}"><span class="cs-no">${i + 1}</span>
+            <select class="cs-c" aria-label="카테고리">${csOpts(r.category)}</select><input class="cs-cn" maxlength="20" placeholder="새 카테고리 이름" aria-label="새 카테고리 이름" autocomplete="off" hidden />
             <input class="cs-a" maxlength="30" value="${esc(r.answer)}" aria-label="정답" /><input class="cs-h" maxlength="60" value="${esc(r.hint || '')}" aria-label="힌트" />
             <span class="cs-acts"><button class="sm primary" data-cs="save" type="button">저장</button><button class="sm" data-cs="cancel" type="button">취소</button></span></div>`
-        : `<div class="cs-row" data-id="${r.id}"><span class="cs-no">${i + 1}</span><span class="cs-ans">${esc(r.answer)}</span><span class="chip cs-ini">${esc(choOf(r.answer))}</span><span class="cs-hint">${esc(r.hint || '')}</span>
+        : `<div class="cs-row" data-id="${r.id}"><span class="cs-no">${i + 1}</span><span class="chip cs-cat">${esc(r.category)}</span><span class="cs-ans">${esc(r.answer)}</span><span class="chip cs-ini">${esc(choOf(r.answer))}</span><span class="cs-hint">${esc(r.hint || '')}</span>
             <span class="cs-acts"><button class="sm" data-cs="up" type="button"${i ? '' : ' disabled'}>위로</button><button class="sm" data-cs="down" type="button"${i < csRows.length - 1 ? '' : ' disabled'}>아래로</button><button class="sm" data-cs="edit" type="button">고치기</button><button class="sm danger" data-cs="del" type="button">지우기</button></span></div>`).join('');
   }
   async function loadChosung() {
     try {
       csRows = (await rpc('chosung_list', { p_code: code })) || [];
+      if (csRows.some((r) => typeof r.category !== 'string')) throw Object.assign(new Error(CS_OLD), { code: 'PGRST202' }); // 카테고리가 없는 예전 chosung_list
       csOld = false; csLoaded = true;
       if (csEdit != null && !csRows.some((r) => r.id === csEdit)) csEdit = null;
       renderChosung();
     } catch (e) {
       if (e.message.includes('비밀번호')) return; // 명단 새로고침이 입력 화면으로 돌려 놓음
-      if (e.code === 'PGRST202') { csOld = csLoaded = true; csRows = []; renderChosung(); csMsg('DB가 아직 새 버전이 아니에요. 진행자(개발 담당)에게 supabase.sql을 다시 적용해 달라고 해 주세요.', true); } else csMsg(e.message, true);
+      if (e.code === 'PGRST202') { csOld = csLoaded = true; csRows = []; renderChosung(); csMsg(CS_OLD, true); } else csMsg(e.message, true);
     }
   }
   // 한 번 누른 일을 실행하고 목록을 다시 받음. 실패하면 이유를 이 칸 아래에 보임
   async function chosungDo(btn, fn) {
     if (btn) btn.disabled = true;
     csMsg('');
-    try { await fn(); await loadChosung(); return true; } catch (e) { csMsg(e.message, true); return false; } finally { if (btn) btn.disabled = false; }
+    try { await fn(); await loadChosung(); return true; } catch (e) { csMsg(e.code === 'PGRST202' ? CS_OLD : e.message, true); return false; } finally { if (btn) btn.disabled = false; }
   }
   $('#chosungCard').addEventListener('toggle', () => { if ($('#chosungCard').open && code) loadChosung(); });
+  // 카테고리 고르는 칸에서 "+ 새 카테고리"를 고르면 바로 아래 이름 입력칸이 나타남(추가 줄·고치는 줄 같음)
+  $('#chosungCard').addEventListener('change', (e) => {
+    const s = e.target;
+    if (!s.matches('select')) return;
+    s.nextElementSibling.hidden = !!s.value;
+    if (s.id === 'chosungCat') csPick = s.value;
+    if (!s.value) s.nextElementSibling.focus();
+  });
   $('#chosungAdd').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const answer = $('#chosungAnswer').value.trim(), hint = $('#chosungHint').value.trim();
+    const answer = $('#chosungAnswer').value.trim(), hint = $('#chosungHint').value.trim(), cat = csCatVal($('#chosungCat'), $('#chosungCatNew'));
+    if (!cat) { csMsg('카테고리 이름을 적어 주세요.', true); $('#chosungCatNew').focus(); return; }
     if (!answer) { csMsg('정답을 적어 주세요.', true); $('#chosungAnswer').focus(); return; }
-    if (await chosungDo(e.submitter, () => rpc('chosung_add', { p_code: code, p_answer: answer, p_hint: hint }))) { $('#chosungAnswer').value = ''; $('#chosungHint').value = ''; $('#chosungAnswer').focus(); }
+    // 추가한 카테고리를 그대로 골라 둠(연속 입력). 이미 있는 이름이면 새로 안 만들어지고 그 카테고리가 됨
+    if (await chosungDo(e.submitter, async () => { await rpc('chosung_add', { p_code: code, p_answer: answer, p_category: cat, p_hint: hint }); csPick = cat; $('#chosungCatNew').value = ''; })) { $('#chosungAnswer').value = ''; $('#chosungHint').value = ''; $('#chosungAnswer').focus(); }
   });
   $('#chosungList').addEventListener('click', async (e) => {
     const b = e.target.closest('button[data-cs]');
@@ -1802,9 +1827,10 @@ Day 3 · 12/19(토) — 함께 만드는 내년
     if (act === 'edit') { csEdit = id; csMsg(''); renderChosung(); $('#chosungList .cs-a').focus(); }
     else if (act === 'cancel') { csEdit = null; renderChosung(); }
     else if (act === 'save') {
-      const answer = row.querySelector('.cs-a').value.trim(), hint = row.querySelector('.cs-h').value.trim();
+      const answer = row.querySelector('.cs-a').value.trim(), hint = row.querySelector('.cs-h').value.trim(), category = csCatVal(row.querySelector('.cs-c'), row.querySelector('.cs-cn'));
+      if (!category) { csMsg('카테고리 이름을 적어 주세요. 저장하지 않았어요.', true); row.querySelector('.cs-cn').focus(); return; }
       if (!answer) { csMsg('정답을 적어 주세요. 저장하지 않았어요.', true); row.querySelector('.cs-a').focus(); return; }
-      if (await chosungDo(b, () => rpc('chosung_update', { p_code: code, p_id: id, p_row: { answer, hint } }))) csEdit = null, renderChosung();
+      if (await chosungDo(b, () => rpc('chosung_update', { p_code: code, p_id: id, p_row: { answer, hint, category } }))) csEdit = null, renderChosung();
     } else if (act === 'up' || act === 'down') await chosungDo(b, () => rpc('chosung_move', { p_code: code, p_id: id, p_dir: act }));
     else if (act === 'del') {
       if (!r || !confirm(`문제 "${r.answer}"${r.hint ? `(힌트: ${r.hint})` : ''}를 지울까요? 되돌릴 수 없어요.`)) return;

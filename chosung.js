@@ -1,6 +1,7 @@
 // 초성 게임 화면(chosung.html). 비밀번호 없이 열리고, 문제 목록은 공개 DB 함수 open_chosung_list 로 읽기만 한다(쓰기 없음).
-//  - 처음엔 초성만, [힌트]로 힌트, [정답 확인]으로 큰 초성 글자가 그 자리에서 정답 음절로 차례로 바뀜 + 폭죽(canvas 직접 그림, 소리 없음). 문제를 넘기면 다시 가려짐. 번호는 저장하지 않음.
-//  - 시험용 관측: window.__chosung(state), window.Chosung.toChosung.
+//  - 처음엔 카테고리 고르기. 고르면 그 카테고리 문제만 매번 새로 섞어(Fisher–Yates) 보여 줌.
+//  - 문제 화면: 처음엔 초성만, [힌트]로 힌트, [정답 확인]으로 큰 초성 글자가 그 자리에서 정답 음절로 차례로 바뀜 + 폭죽(canvas 직접 그림, 소리 없음). 문제를 넘기면 다시 가려짐. 번호는 저장하지 않음.
+//  - 시험용 관측: window.__chosung(state), window.Chosung.toChosung·shuffle.
 
 // 초성 19개. 한글 음절(U+AC00~U+D7A3)이면 (코드-0xAC00)/588 번째, 그 밖의 글자·공백은 그대로
 const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
@@ -10,18 +11,24 @@ function toChosung(s) {
     return c >= 0xAC00 && c <= 0xD7A3 ? CHO[Math.floor((c - 0xAC00) / 588)] : ch;
   }).join('');
 }
-if (typeof window !== 'undefined') window.Chosung = { toChosung };
+// 치우침 없는 섞기(Fisher–Yates). 새 배열을 돌려주고 원본은 안 바꿈
+function shuffle(list) {
+  const a = Array.from(list);
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+if (typeof window !== 'undefined') window.Chosung = { toChosung, shuffle };
 
 (() => {
   if (typeof document === 'undefined' || typeof rpc !== 'function') return; // Node 시험이거나 common.js 를 못 받음(안내는 common.js 가 띄움)
 
   const q = (id) => document.getElementById(id);
-  const stage = q('stage'), card = q('csCard'), stateBox = q('csState'), msg = q('csMsg');
+  const stage = q('stage'), card = q('csCard'), cats = q('csCats'), catList = q('csCatList'), catsTitle = q('csCatsTitle'), catsBack = q('csCatsBack'), stateBox = q('csState'), msg = q('csMsg');
   const count = q('csCount'), ini = q('csInitials'), hintEl = q('csHint');
   const hintBtn = q('csHintBtn'), ansBtn = q('csAnswerBtn'), prev = q('csPrev'), next = q('csNext');
   const failText = (e) => (e && e.code === 'PGRST202' ? '이 DB에는 초성 게임 기능이 아직 없어요. 진행자(개발 담당)에게 알려 주세요.' : (e && e.message) || '잠시 문제가 생겼어요.');
 
-  let items = [], idx = 0, hintOn = false, ansOn = false, view = 'loading';
+  let all = [], items = [], category = '', idx = 0, hintOn = false, ansOn = false, view = 'loading'; // all: 읽은 전체, items: 고른 카테고리의 섞인 문제
   let fillN = 0, fillTimer = 0; // 정답으로 바뀐 글자 수(왼쪽부터), 채우는 타이머
   const FILL_MS = 150; // 글자 하나 채우는 간격
 
@@ -94,7 +101,7 @@ if (typeof window !== 'undefined') window.Chosung = { toChosung };
   function setView(v) {
     view = v;
     stage.dataset.view = v; document.body.dataset.phase = v;
-    card.hidden = v !== 'quiz'; stateBox.hidden = v === 'quiz';
+    card.hidden = v !== 'quiz'; cats.hidden = v !== 'cats'; stateBox.hidden = v === 'quiz' || v === 'cats'; catsBack.hidden = v !== 'quiz';
     q('csReload').hidden = v === 'loading'; q('csToBoard').hidden = v !== 'empty';
   }
 
@@ -141,6 +148,33 @@ if (typeof window !== 'undefined') window.Chosung = { toChosung };
     next.disabled = idx === items.length - 1;
   }
 
+  // 카테고리 고르기 화면(표시 순서 = 목록에서 그 카테고리가 처음 나온 순서). 이름·문제 수는 textContent 로만
+  function showCats(focus) {
+    stopFill(); fx.stop();
+    items = []; category = '';
+    const n = new Map();
+    for (const it of all) n.set(it.category, (n.get(it.category) || 0) + 1);
+    catList.replaceChildren(...[...n].map(([name, c]) => {
+      const b = document.createElement('button'), a = document.createElement('span'), z = document.createElement('span');
+      b.type = 'button'; b.className = 'cs-cat'; b.setAttribute('data-testid', 'chosung-cat-btn');
+      a.className = 'cs-cat-name'; a.textContent = name;
+      z.className = 'cs-cat-n'; z.textContent = `${c}문제`;
+      b.append(a, z);
+      b.addEventListener('click', () => pick(name));
+      return b;
+    }));
+    setView('cats');
+    if (focus) catsTitle.focus({ preventScroll: true });
+  }
+  function pick(name) {
+    category = name;
+    items = shuffle(all.filter((it) => it.category === name)); // 고를 때마다 새로 섞음
+    idx = 0; hintOn = ansOn = false; stopFill(); fx.stop();
+    setView('quiz');
+    render();
+  }
+  catsBack.addEventListener('click', () => { if (view === 'quiz') showCats(true); });
+
   function go(to) {
     if (view !== 'quiz' || to < 0 || to >= items.length) return;
     idx = to; hintOn = ansOn = false;
@@ -165,24 +199,23 @@ if (typeof window !== 'undefined') window.Chosung = { toChosung };
     try {
       const d = await rpc('open_chosung_list');
       if (!Array.isArray(d)) throw new Error('받은 내용을 읽지 못했어요. 잠시 뒤 다시 시도해 주세요.');
-      items = d.filter((it) => it && typeof it.answer === 'string' && it.answer.trim() !== '');
+      all = d.filter((it) => it && typeof it.answer === 'string' && it.answer.trim() !== '').map((it) => ({ ...it, category: String(it.category == null ? '' : it.category).trim() || '기본' }));
     } catch (e) {
-      items = [];
+      all = items = [];
       msg.textContent = '문제를 읽지 못했어요.';
       setView('error');
       showError(failText(e));
       return;
     }
     idx = 0; hintOn = ansOn = false; stopFill(); fx.stop();
-    if (!items.length) { msg.textContent = '관리자 페이지에서 문제를 넣어 주세요.'; setView('empty'); return; }
-    setView('quiz');
-    render();
+    if (!all.length) { msg.textContent = '관리자 페이지에서 문제를 넣어 주세요.'; setView('empty'); return; }
+    showCats(false);
   }
   q('csReload').addEventListener('click', load);
 
   Object.defineProperty(window, '__chosung', { // 시험용 관측(읽기 전용)
     configurable: false, enumerable: false,
-    get() { return Object.freeze({ state: () => ({ view, index: idx, total: items.length, hint: hintOn, answer: ansOn, filled: ansOn && !!items[idx] && fillN >= pairOf(items[idx]).length, fireworks: q('csFx').dataset.active === '1' }) }); },
+    get() { return Object.freeze({ state: () => ({ view, category, order: items.map((it) => it.id), index: idx, total: items.length, hint: hintOn, answer: ansOn, filled: ansOn && !!items[idx] && fillN >= pairOf(items[idx]).length, fireworks: q('csFx').dataset.active === '1' }) }); },
   });
 
   load();

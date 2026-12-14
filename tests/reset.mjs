@@ -405,8 +405,8 @@ export async function resetTests() {
     {
       await fill(db);
       await db.query('delete from public.chosung_quiz');
-      await db.query("insert into public.chosung_quiz (sort_no, answer, hint) values (1, '김밥', '음식'), (2, '떡볶이', '분식')");
-      const quiz = async () => (await db.query('select answer, hint from public.chosung_quiz order by sort_no')).rows.map((r) => [r.answer, r.hint]);
+      await db.query("insert into public.chosung_quiz (sort_no, category, answer, hint) values (1, '퀴즈', '김밥', '음식'), (2, '나라', '떡볶이', '분식')");
+      const quiz = async () => (await db.query('select category, answer, hint from public.chosung_quiz order by sort_no')).rows.map((r) => [r.category, r.answer, r.hint]);
       const { page, d } = await openBoard(BEFORE);
       await page.waitForFunction(() => document.querySelector('#chosungCount').textContent === '2문제', null, { timeout: 10000 });
       ok(/초성 게임 문제도 전체 초기화로 지워지지 않아요/.test(await page.locator('#resetCard .reset-zone').innerText()), '[초성] 초기화 칸 안내에 "초성 게임 문제도 전체 초기화로 지워지지 않아요"');
@@ -415,7 +415,8 @@ export async function resetTests() {
       await press(page, d, '#resetEvery', true);
       for (const sel of Object.values(BTN).concat('#resetDrive')) await press(page, d, sel, true);
       eq(server.calls.slice(c0).filter((c) => /^chosung_/.test(c.fn) && c.fn !== 'chosung_list').length, 0, '[초성] 전체·항목별 초기화 여덟 번 동안 초성 문제를 쓰는 요청이 없음');
-      eq(await quiz(), [['김밥', '음식'], ['떡볶이', '분식']], '[초성] 전체 초기화와 항목별 초기화를 다 눌러도 문제는 그대로(순서·힌트까지)');
+      eq(await quiz(), [['퀴즈', '김밥', '음식'], ['나라', '떡볶이', '분식']], '[초성] 전체 초기화와 항목별 초기화를 다 눌러도 문제는 그대로(카테고리·순서·힌트까지)');
+      eq(await page.locator('#chosungList .cs-cat').allInnerTexts().then((c) => c.length), 2, '[초성] 초기화 뒤에도 카테고리 칩이 그대로 보임(문제·카테고리를 안 지움)');
       await page.close();
       await db.query('delete from public.chosung_quiz');
     }
