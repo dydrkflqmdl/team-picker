@@ -2419,11 +2419,15 @@ grant execute on function
 notify pgrst, 'reload schema';  -- Supabase API(PostgREST)가 새 함수를 바로 알게 함
 
 -- ── 초성 게임 ──────────────────────────────────────────────
--- 관리자 페이지의 '초성 게임' 칸에서 문제(정답 예: 김밥 / 힌트 예: 음식)를 넣으면, 비밀번호 없이 여는 초성 화면(chosung.html)이 초성(ㄱㅂ)을 보여 준다.
+-- 관리자 페이지의 '초성 게임' 칸에서 문제(정답 예: 김밥 / 카테고리 예: 음식 / 힌트 예: 한식)를 넣으면, 비밀번호 없이 여는 초성 화면(chosung.html)이 초성(ㄱㅂ)을 보여 준다.
+-- 카테고리는 문제마다 붙는 이름표(1~20자, 필수). 따로 관리하는 목록 표는 없고, 문제들에 붙은 이름이 곧 카테고리 목록이다.
+--   앞뒤 공백·보이지 않는 글자를 지우고 안쪽의 연속 공백(공백·탭·줄바꿈)은 한 칸으로 합친다('  음식   종류 ' → '음식 종류'). 대소문자는 구분한다.
+--   카테고리의 순서는 DB 가 따로 계산하지 않는다(화면이 목록에서 처음 나온 순서로 정함).
+--   카테고리가 생기기 전에 넣은 문제는 열을 더할 때 모두 '기본'으로 옮겨진다(id·정답·힌트·순서는 그대로).
 -- 먼저 supabase.sql 이 한 번은 적용돼 있어야 한다: config 표와 check_admin·visit_trim 함수를 쓴다(아래쪽 '사전 답사' 구역).
--- 여러 번 Run 해도 안전하다: 표는 없을 때만 만들고 함수는 새로 덮어쓰므로, 적어 둔 문제는 그대로 남는다.
+-- 여러 번 Run 해도 안전하다: 표는 없을 때만 만들고 카테고리 열도 없을 때만 더하며 함수는 새로 덮어쓰므로, 적어 둔 문제는 그대로 남는다.
 -- 참가자 화면은 이 표를 읽지도 쓰지도 못한다.
---   chosung_list / chosung_add / chosung_update / chosung_delete / chosung_move  ← 진행자용 (관리자 비밀번호 필요)
+--   chosung_list / chosung_add(코드, 정답, 카테고리, 힌트) / chosung_update(answer·category·hint) / chosung_delete / chosung_move  ← 진행자용 (관리자 비밀번호 필요)
 --   open_chosung_list  ← 비밀번호 없이 여는 초성 화면용(누구나). 읽기 전용. 쓰는 open_ 함수는 없다
 -- 전체 초기화(admin_reset_all)·admin_clear 는 이 데이터를 건드리지 않는다.
 -- 문제 지우기(chosung_delete)는 실제로 지운다(사전 답사와 다름).
@@ -2436,17 +2440,26 @@ create table if not exists public.chosung_quiz (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+-- 카테고리 열: 이미 있는 문제는 모두 '기본'으로 채우고, 그 뒤 새 문제는 반드시 값을 넣게 기본값을 뗀다. 열이 이미 있으면 아무것도 안 바뀐다.
+alter table public.chosung_quiz add column if not exists category text not null default '기본' check (char_length(category) between 1 and 20);
+alter table public.chosung_quiz alter column category drop default;
 alter table public.chosung_quiz enable row level security;
 revoke all on public.chosung_quiz from anon, authenticated;
 revoke all on sequence public.chosung_quiz_id_seq from anon, authenticated;
 
+-- 카테고리 정리: visit_trim(앞뒤 공백·보이지 않는 글자 지우기) 뒤 안쪽의 연속 공백(공백·탭·줄바꿈·NBSP·전각 공백)을 한 칸으로. 안쪽 함수라 화면이 직접 부르지 못한다.
+create or replace function public.chosung_cat_trim(t text) returns text
+language sql immutable as $$
+  select regexp_replace(visit_trim(t), '[\s\u00a0\u3000]+', ' ', 'g')
+$$;
+
 -- 문제 한 줄을 화면이 받는 모양(JSON)으로. 안쪽 함수라 화면이 직접 부르지 못한다.
 create or replace function public.chosung_item_json(r public.chosung_quiz) returns json
 language sql stable set search_path = public as $$
-  select json_build_object('id', r.id, 'answer', r.answer, 'hint', r.hint, 'sort_no', r.sort_no)
+  select json_build_object('id', r.id, 'category', r.category, 'answer', r.answer, 'hint', r.hint, 'sort_no', r.sort_no)
 $$;
 
--- 문제 전부(sort_no, id 순): [{"id", "answer", "hint", "sort_no"}, …]. 없으면 [].
+-- 문제 전부(sort_no, id 순): [{"id", "category", "answer", "hint", "sort_no"}, …]. 없으면 [].
 create or replace function public.chosung_list(p_code text) returns json
 language plpgsql security definer set search_path = public as $$
 begin
@@ -2454,33 +2467,39 @@ begin
   return coalesce((select json_agg(chosung_item_json(q) order by q.sort_no, q.id) from chosung_quiz q), '[]'::json);
 end $$;
 
--- 문제 하나 더하기(맨 뒤에). 정답은 비울 수 없다. 새 문제를 chosung_list 의 한 줄과 같은 모양으로 돌려준다.
+-- 문제 하나 더하기(맨 뒤에). 정답·카테고리는 비울 수 없다(인자 순서: 코드, 정답, 카테고리, 힌트). 새 문제를 chosung_list 의 한 줄과 같은 모양으로 돌려준다.
+-- 카테고리가 없던 옛 판의 chosung_add(text, text, text) 는 지운다(같은 이름의 함수가 둘이면 API 가 헷갈린다).
 -- 동시에 여럿이 더해도 순서 번호가 겹치지 않게, 추가·순서 옮기기는 한 명씩 차례로 처리한다.
-create or replace function public.chosung_add(p_code text, p_answer text, p_hint text default '') returns json
+drop function if exists public.chosung_add(text, text, text);
+create or replace function public.chosung_add(p_code text, p_answer text, p_category text, p_hint text default '') returns json
 language plpgsql security definer set search_path = public as $$
 declare
   v_answer text := visit_trim(p_answer);
+  v_cat    text := chosung_cat_trim(p_category);
   v_hint   text := visit_trim(p_hint);
   r chosung_quiz%rowtype;
 begin
   perform check_admin(p_code);
   if v_answer = '' then raise exception '정답을 적어 주세요.'; end if;
   if char_length(v_answer) > 30 then raise exception '정답은 30자까지 적을 수 있어요.'; end if;
+  if v_cat = '' then raise exception '카테고리를 정해 주세요.'; end if;
+  if char_length(v_cat) > 20 then raise exception '카테고리는 20자까지 적을 수 있어요.'; end if;
   if char_length(v_hint) > 60 then raise exception '힌트는 60자까지 적을 수 있어요.'; end if;
   perform pg_advisory_xact_lock(hashtext('chosung_quiz_order'));
-  insert into chosung_quiz (answer, hint, sort_no)
-  values (v_answer, v_hint, coalesce((select max(sort_no) from chosung_quiz), 0) + 1)
+  insert into chosung_quiz (answer, category, hint, sort_no)
+  values (v_answer, v_cat, v_hint, coalesce((select max(sort_no) from chosung_quiz), 0) + 1)
   returning * into r;
   return chosung_item_json(r);
 end $$;
 
--- 문제 고치기: p_row 에 들어 있는 키(answer·hint)만 고치고 나머지 칸은 그대로 둔다. 고친 문제를 돌려준다.
+-- 문제 고치기: p_row 에 들어 있는 키(answer·category·hint)만 고치고 나머지 칸은 그대로 둔다. 고친 문제를 돌려준다.
 -- 모르는 키, 없는 문제는 오류.
 create or replace function public.chosung_update(p_code text, p_id bigint, p_row jsonb) returns json
 language plpgsql security definer set search_path = public as $$
 declare
   v_key    text;
   v_answer text;
+  v_cat    text;
   v_hint   text;
   r chosung_quiz%rowtype;
 begin
@@ -2489,7 +2508,7 @@ begin
     raise exception '보낸 내용이 올바르지 않아요. 새로고침한 뒤 다시 해 주세요.';
   end if;
   for v_key in select jsonb_object_keys(p_row) loop
-    if v_key not in ('answer', 'hint') then
+    if v_key not in ('answer', 'category', 'hint') then
       raise exception '보낸 내용이 올바르지 않아요. 새로고침한 뒤 다시 해 주세요.';
     end if;
   end loop;
@@ -2499,6 +2518,12 @@ begin
     if v_answer = '' then raise exception '정답을 적어 주세요.'; end if;
     if char_length(v_answer) > 30 then raise exception '정답은 30자까지 적을 수 있어요.'; end if;
   end if;
+  if p_row ? 'category' then
+    if jsonb_typeof(p_row->'category') <> 'string' then raise exception '카테고리를 정해 주세요.'; end if;
+    v_cat := chosung_cat_trim(p_row->>'category');
+    if v_cat = '' then raise exception '카테고리를 정해 주세요.'; end if;
+    if char_length(v_cat) > 20 then raise exception '카테고리는 20자까지 적을 수 있어요.'; end if;
+  end if;
   if p_row ? 'hint' then
     if jsonb_typeof(p_row->'hint') not in ('string', 'null') then
       raise exception '보낸 내용이 올바르지 않아요. 새로고침한 뒤 다시 해 주세요.';
@@ -2507,8 +2532,9 @@ begin
     if char_length(v_hint) > 60 then raise exception '힌트는 60자까지 적을 수 있어요.'; end if;
   end if;
   update chosung_quiz set
-    answer = case when p_row ? 'answer' then v_answer else answer end,
-    hint   = case when p_row ? 'hint'   then v_hint   else hint   end,
+    answer   = case when p_row ? 'answer'   then v_answer else answer   end,
+    category = case when p_row ? 'category' then v_cat    else category end,
+    hint     = case when p_row ? 'hint'     then v_hint   else hint     end,
     updated_at = now()
   where id = p_id
   returning * into r;
@@ -2563,13 +2589,13 @@ begin
   return chosung_list(p_code);
 end $$;
 
-revoke all on function public.chosung_item_json(public.chosung_quiz) from public, anon, authenticated;
+revoke all on function public.chosung_item_json(public.chosung_quiz), public.chosung_cat_trim(text) from public, anon, authenticated;
 revoke all on function
-  public.chosung_list(text), public.chosung_add(text, text, text), public.chosung_update(text, bigint, jsonb),
+  public.chosung_list(text), public.chosung_add(text, text, text, text), public.chosung_update(text, bigint, jsonb),
   public.chosung_delete(text, bigint), public.chosung_move(text, bigint, text)
   from public;
 grant execute on function
-  public.chosung_list(text), public.chosung_add(text, text, text), public.chosung_update(text, bigint, jsonb),
+  public.chosung_list(text), public.chosung_add(text, text, text, text), public.chosung_update(text, bigint, jsonb),
   public.chosung_delete(text, bigint), public.chosung_move(text, bigint, text)
   to anon, authenticated;
 notify pgrst, 'reload schema';  -- Supabase API(PostgREST)가 새 함수를 바로 알게 함

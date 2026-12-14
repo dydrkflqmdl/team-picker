@@ -43,6 +43,18 @@ body.chosungpage {
 .cs-hint[data-kind="none"] { color: var(--muted); font-size: clamp(16px, 1.8vw, 28px); font-weight: 500; }
 .cs-msg { margin: 0; font-size: clamp(20px, 3vw, 40px); font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
 
+/* 카테고리 고르기: 칸이 모자라면 줄바꿈하는 격자. 긴 이름은 단추 안에서 줄을 바꿈(프로젝터에서는 크게) */
+.cs-cats-title { margin: 0; font-size: clamp(22px, 3vw, 44px); font-weight: 800; line-height: 1.3; overflow-wrap: anywhere; }
+.cs-cats-title:focus { outline: none; }
+.cs-cats { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
+.cs-cat { min-width: 0; min-height: 96px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 14px 16px; border-radius: 16px;
+          border: 1px solid var(--line); background: var(--chip); color: var(--text); text-align: center; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.cs-cat:hover { background: rgb(255 255 255 / .16); border-color: var(--accent); }
+.cs-cat:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.cs-cat-name { max-width: 100%; font-size: clamp(22px, 2.6vw, 52px); font-weight: 800; line-height: 1.25; overflow-wrap: anywhere; }
+.cs-cat-n { font-size: clamp(16px, 1.6vw, 30px); font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+#csCatsBack:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+
 /* 폭죽: 화면 전체 위에 겹치되 눌러지는 것을 막지 않음 */
 #csFx { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 20; pointer-events: none; }
 #csFx[data-active="0"] { display: none; }
@@ -52,6 +64,8 @@ body.chosungpage {
   .top, .body { width: 100%; box-sizing: border-box; }
   .body { flex: 1 1 auto; grid-template-rows: minmax(auto, 1fr); padding: 12px 16px 16px; }
   .card { gap: 16px; }
+  .cs-cats { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 20px; }
+  .cs-cat { min-height: 240px; padding: 24px; }
   .btn.lg { min-height: 72px; min-width: 160px; padding: 10px 28px; font-size: 28px; }
   .count { font-size: 28px; }
 }
