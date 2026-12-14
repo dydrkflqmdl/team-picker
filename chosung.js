@@ -1,5 +1,5 @@
 // 초성 게임 화면(chosung.html). 비밀번호 없이 열리고, 문제 목록은 공개 DB 함수 open_chosung_list 로 읽기만 한다(쓰기 없음).
-//  - 처음엔 초성만, [힌트]로 힌트, [정답 확인]으로 정답 + 폭죽(canvas 직접 그림, 소리 없음). 문제를 넘기면 다시 가려짐. 번호는 저장하지 않음.
+//  - 처음엔 초성만, [힌트]로 힌트, [정답 확인]으로 큰 초성 글자가 그 자리에서 정답 음절로 차례로 바뀜 + 폭죽(canvas 직접 그림, 소리 없음). 문제를 넘기면 다시 가려짐. 번호는 저장하지 않음.
 //  - 시험용 관측: window.__chosung(state), window.Chosung.toChosung.
 
 // 초성 19개. 한글 음절(U+AC00~U+D7A3)이면 (코드-0xAC00)/588 번째, 그 밖의 글자·공백은 그대로
@@ -17,11 +17,13 @@ if (typeof window !== 'undefined') window.Chosung = { toChosung };
 
   const q = (id) => document.getElementById(id);
   const stage = q('stage'), card = q('csCard'), stateBox = q('csState'), msg = q('csMsg');
-  const count = q('csCount'), ini = q('csInitials'), hintEl = q('csHint'), ansEl = q('csAnswer');
+  const count = q('csCount'), ini = q('csInitials'), hintEl = q('csHint');
   const hintBtn = q('csHintBtn'), ansBtn = q('csAnswerBtn'), prev = q('csPrev'), next = q('csNext');
   const failText = (e) => (e && e.code === 'PGRST202' ? '이 DB에는 초성 게임 기능이 아직 없어요. 진행자(개발 담당)에게 알려 주세요.' : (e && e.message) || '잠시 문제가 생겼어요.');
 
   let items = [], idx = 0, hintOn = false, ansOn = false, view = 'loading';
+  let fillN = 0, fillTimer = 0; // 정답으로 바뀐 글자 수(왼쪽부터), 채우는 타이머
+  const FILL_MS = 150; // 글자 하나 채우는 간격
 
   // ── 폭죽: draw.js 꽃가루처럼 파티클(중력·공기 저항·회전 사각/원 조각)을 canvas 에 직접 그림. 여러 지점에서 차례로 터짐 ──
   const fx = (() => {
@@ -96,13 +98,41 @@ if (typeof window !== 'undefined') window.Chosung = { toChosung };
     q('csReload').hidden = v === 'loading'; q('csToBoard').hidden = v !== 'empty';
   }
 
+  // 정답·초성을 글자(NFC)마다 짝지음. toChosung 이 글자마다 1:1 이라 같은 인덱스끼리 맞음
+  const pairOf = (it) => { const a = Array.from(String(it.answer).normalize('NFC')), c = Array.from(toChosung(it.answer)); return a.map((ch, i) => [c[i], ch]); };
+  const stopFill = () => { clearInterval(fillTimer); fillTimer = 0; fillN = 0; ini.removeAttribute('aria-busy'); };
+  // 글자마다 span(textContent 로만). 바뀌는 한글 음절 칸(.h)은 초성 단계부터 고정 폭이라 채워져도 줄바꿈·크기가 안 튐. 정답 글자는 채우는 시점에야 DOM 에 들어감
+  function drawInitials(pairs) {
+    ini.replaceChildren(...pairs.map(([c, a], i) => {
+      const sp = document.createElement('span');
+      sp.textContent = i < fillN ? a : c;
+      if (c !== a) sp.className = i < fillN ? 'h f' : 'h';
+      return sp;
+    }));
+  }
+  function startFill() {
+    const pairs = pairOf(items[idx]);
+    if (reduced()) { fillN = pairs.length; drawInitials(pairs); return; }
+    ini.setAttribute('aria-busy', 'true'); // 낭독기가 글자마다 끊어 읽지 않고 다 채워진 뒤 한 번에 읽게
+    const step = () => {
+      const k = fillN;
+      const same = (i) => i < pairs.length && pairs[i][0] === pairs[i][1]; // 안 바뀌는 글자(공백·영문·숫자)는 시간을 안 쓰고 건너뜀
+      while (same(fillN)) fillN++;
+      if (fillN < pairs.length) fillN++;
+      while (same(fillN)) fillN++;
+      if (fillN >= pairs.length) { fillN = pairs.length; clearInterval(fillTimer); fillTimer = 0; ini.removeAttribute('aria-busy'); }
+      for (let i = k; i < fillN; i++) if (pairs[i][0] !== pairs[i][1]) { const sp = ini.children[i]; sp.textContent = pairs[i][1]; sp.classList.add('f'); }
+    };
+    step();
+    if (fillN < pairs.length) fillTimer = setInterval(step, FILL_MS);
+  }
+
   function render() {
     const it = items[idx], h = hintOf(it);
-    const chars = Array.from(String(it.answer).normalize('NFC')).length;
+    const pairs = pairOf(it);
     count.textContent = `${idx + 1} / ${items.length}`;
-    ini.textContent = toChosung(it.answer);
-    for (const el of [ini, ansEl]) { el.style.setProperty('--cols', colsOf(chars)); el.style.setProperty('--lines', linesOf(chars)); } // 길면 글자를 줄여 두세 줄이 한 화면에 들어가게
-    ansEl.textContent = ansOn ? String(it.answer) : '';
+    drawInitials(pairs);
+    ini.style.setProperty('--cols', colsOf(pairs.length)); ini.style.setProperty('--lines', linesOf(pairs.length)); // 길면 글자를 줄여 두세 줄이 한 화면에 들어가게
     hintEl.dataset.kind = !h ? 'none' : hintOn ? 'shown' : '';
     hintEl.textContent = !h ? '이 문제는 힌트가 없어요' : hintOn ? h : '';
     hintBtn.disabled = !h;
@@ -114,12 +144,12 @@ if (typeof window !== 'undefined') window.Chosung = { toChosung };
   function go(to) {
     if (view !== 'quiz' || to < 0 || to >= items.length) return;
     idx = to; hintOn = ansOn = false;
-    fx.stop();
+    stopFill(); fx.stop();
     render();
   }
 
   hintBtn.addEventListener('click', () => { if (view === 'quiz' && hintOf(items[idx])) { hintOn = true; render(); } });
-  ansBtn.addEventListener('click', () => { if (view !== 'quiz') return; ansOn = true; render(); fx.start(); }); // 이미 나온 뒤 또 누르면 폭죽을 다시 터뜨림
+  ansBtn.addEventListener('click', () => { if (view !== 'quiz') return; if (!ansOn) { ansOn = true; render(); startFill(); } fx.start(); }); // 이미 채운 뒤 또 누르면 폭죽만 다시 터뜨림
   prev.addEventListener('click', () => go(idx - 1));
   next.addEventListener('click', () => go(idx + 1));
   document.addEventListener('keydown', (e) => {
@@ -143,7 +173,7 @@ if (typeof window !== 'undefined') window.Chosung = { toChosung };
       showError(failText(e));
       return;
     }
-    idx = 0; hintOn = ansOn = false; fx.stop();
+    idx = 0; hintOn = ansOn = false; stopFill(); fx.stop();
     if (!items.length) { msg.textContent = '관리자 페이지에서 문제를 넣어 주세요.'; setView('empty'); return; }
     setView('quiz');
     render();
@@ -152,7 +182,7 @@ if (typeof window !== 'undefined') window.Chosung = { toChosung };
 
   Object.defineProperty(window, '__chosung', { // 시험용 관측(읽기 전용)
     configurable: false, enumerable: false,
-    get() { return Object.freeze({ state: () => ({ view, index: idx, total: items.length, hint: hintOn, answer: ansOn, fireworks: q('csFx').dataset.active === '1' }) }); },
+    get() { return Object.freeze({ state: () => ({ view, index: idx, total: items.length, hint: hintOn, answer: ansOn, filled: ansOn && !!items[idx] && fillN >= pairOf(items[idx]).length, fireworks: q('csFx').dataset.active === '1' }) }); },
   });
 
   load();
