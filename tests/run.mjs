@@ -10,9 +10,10 @@
 //   reset        관리자 페이지 초기화 칸 통합 시험(DB 올리기 → 시나리오 → 끄기)
 //   visit [번호...] 사전 답사 화면(visit.html·visit.js: 비밀번호 없이 열림, 지우기·모두 해제만 비밀번호 상자) 화면+DB 시험(DB 올리기 → 시나리오 → 끄기)
 //   timer [번호...] 스톱워치·타이머 화면(timer.html·timer.js: 비밀번호 없이 열림, DB 안 씀 → [스톱워치][타이머] 탭·mp3 브금(가짜 audio, 파일 없음 시나리오만 404)) 화면 시험(DB 올리기 → 시나리오 → 끄기)
+//   chosung [번호...] 초성 게임 화면(chosung.html·chosung.js: 비밀번호 없이 열림, open_chosung_list 로 읽기만 → 초성만·힌트·정답+폭죽·이전/다음·화면 크기) 시험(DB 올리기 → 시나리오 → 끄기)
 //   shuffle      관리자 페이지 자동 섞기(팀·방·탑승 차량 × 안 뽑은 사람만·전부 새로)와 아침 메뉴 초기화(admin_clear('menu')) 시험
-//   all [--full] [-j N] [묶음...]  브라우저 묶음 8개 + DB 셸 시험 5개를 동시에(묶음마다 DB·포트 따로, 로그 tests/.out/all/). all.mjs 참고
-//   admin        관리자 페이지를 참가자 화면에 맞춘 것 시험(차량 열·분류 단추·엑셀 열·마감 안내·발표용 링크·프로젝터 보기·390px·칸 통일·칸 순서·열림 기억)
+//   all [--full] [-j N] [묶음...]  브라우저 묶음 9개 + DB 셸 시험 6개를 동시에(묶음마다 DB·포트 따로, 로그 tests/.out/all/). all.mjs 참고
+//   admin        관리자 페이지를 참가자 화면에 맞춘 것 시험(차량 열·분류 단추·엑셀 열·마감 안내·발표용 링크·프로젝터 보기·390px·칸 통일·칸 순서·열림 기억·초성 게임 칸)
 import { ADMIN_CODE, dbStop, dbUp, connect, PORT, isRunning } from './db.mjs';
 import { resetRoster } from './seed.mjs';
 import { startServer } from './server.mjs';
@@ -143,10 +144,22 @@ switch (cmd) {
     console.log(ok ? '통과' : '실패');
     process.exit(ok ? 0 : 1);
   }
+  case 'chosung': { // 초성 게임 화면(chosung.html) 시험: node run.mjs chosung [시나리오 번호 ...]
+    const { chosungTests } = await import('./chosung.mjs');
+    let ok = false;
+    const t0 = Date.now();
+    try {
+      console.log('[1/2] 로컬 DB 올리기'); const warn = await dbUp(); if (warn) console.log('  안내: ' + warn.split('\n').join('\n  '));
+      console.log('[2/2] 초성 게임 시험'); const r = await chosungTests(rest.filter((x) => /^\d+$/.test(x))); ok = r.ok; console.log(`  확인 ${r.pass}개${r.failed.length ? ' · 실패: ' + r.failed.join(', ') : ''} (${((Date.now() - t0) / 1000).toFixed(0)}초)`);
+    } catch (e) { console.error('실패:', e.stack || e); }
+    finally { dbStop(); console.log('postgres 끔.'); }
+    console.log(ok ? '통과' : '실패');
+    process.exit(ok ? 0 : 1);
+  }
   case 'all': { // 전체를 동시에: node run.mjs all [--full] [-j N] [묶음 이름...]
     const { runAll } = await import('./all.mjs');
     process.exit(await runAll(rest));
   }
   default:
-    console.log('사용법: node run.mjs <db-up|db-down|seed|server|dev|smoke|draw|score|reset|admin|shuffle|visit|timer> [--picked] [--no-gender]  |  node run.mjs all [--full] [-j N] [묶음...]'); process.exit(cmd ? 1 : 0);
+    console.log('사용법: node run.mjs <db-up|db-down|seed|server|dev|smoke|draw|score|reset|admin|shuffle|visit|timer|chosung> [--picked] [--no-gender]  |  node run.mjs all [--full] [-j N] [묶음...]'); process.exit(cmd ? 1 : 0);
 }

@@ -97,7 +97,7 @@ snap() { sql "select md5(string_agg(p::text, '' order by id)) from people p"; }
 
 # ── 권한 ─────────────────────────────────────────────────
 title "권한·모양"
-eq "open_* 함수는 정확히 9개(같은 이름의 다른 인자 판 없음)" "9" "$(sql "select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname like 'open\_%'")"
+eq "open_* 함수는 정확히 9개(같은 이름의 다른 인자 판 없음. 초성 게임의 open_chosung_list 는 chosung_db_test.sh 가 따로 봄)" "9" "$(sql "select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname like 'open\_%' and proname <> 'open_chosung_list'")"
 eq "9개의 인자·반환형" \
   "open_draw_people()json open_room_fill()json open_score_add(p_team text, p_delta bigint, p_req text DEFAULT NULL::text)json open_score_state()json open_team_people()json open_visit_add(p_zone text, p_task text, p_owner text DEFAULT ''::text, p_memo text DEFAULT ''::text)json open_visit_list()json open_visit_title_set(p_title text)void open_visit_update(p_id bigint, p_row jsonb)json" \
   "$(sql "select string_agg(proname || '(' || pg_get_function_arguments(oid) || ')' || prorettype::regtype, ' ' order by proname) from pg_proc where proname in ($OPEN_FNS)")"

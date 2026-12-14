@@ -1,0 +1,56 @@
+/* 초성 게임 화면(chosung.html) 전용 모양. timer.css·visit.css 와 같은 어두운 남색 바탕·보라 강조·같은 머리와 단추 모양(변수는 body.chosungpage 범위에서만).
+   초성·정답 글자는 카드 가로(cqw)와 화면 높이(vh) 중 작은 쪽에 맞추고 길면 줄을 바꿈. chosung.css 를 고치면 chosung.html 의 chosung.css?v= 숫자를 올린다 */
+body.chosungpage {
+  --bg: #0b0f26; --card: #1c2148; --text: #f8fafc; --muted: #aab4d4; --line: rgb(255 255 255 / .16);
+  --accent: #a78bfa; --accent-text: #12102a; --chip: rgb(255 255 255 / .09); --danger: #f87171; --ok: #4ade80; --gold: #fbbf24;
+  --panel: rgb(255 255 255 / .07);
+  margin: 0; min-height: 100vh; min-height: 100dvh; color: var(--text);
+  background: #090c1c radial-gradient(ellipse 90% 60% at 50% 0%, #1b2150, #090c1c 72%) fixed;
+}
+.chosungpage [hidden] { display: none !important; }
+.stage { position: relative; min-height: 100vh; min-height: 100dvh; }
+.btn, .chosungpage button { font: inherit; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--line);
+       background: var(--panel); color: var(--text); font-size: 16px; font-weight: 600; line-height: 1.3; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.btn:hover { background: rgb(255 255 255 / .13); }
+.btn:focus-visible, .chosungpage a:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.btn.primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+.btn.primary:hover { filter: brightness(1.08); background: var(--accent); }
+.btn.ghost { background: none; border-color: transparent; color: var(--muted); font-weight: 500; padding: 8px 12px; }
+.btn.ghost:hover { color: var(--text); background: var(--panel); }
+.btn:disabled { opacity: .45; cursor: default; }
+.chosungpage .error { color: var(--danger); font-size: 14px; margin: 0 0 12px; }
+.chosungpage .error:empty { display: none; }
+.stage > .error:not(:empty) { position: fixed; z-index: 30; top: 8px; left: 8px; right: 8px; max-width: 520px; margin: 0 auto; padding: 10px 14px; border-radius: 10px; background: #3b0d14; color: #fecaca; text-align: center; }
+
+.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; max-width: 1840px; margin: 0 auto; padding: 8px 16px; }
+.top h1 { margin: 0; font-size: 22px; font-weight: 800; }
+.top-r { display: flex; align-items: center; gap: 4px 10px; }
+.body { display: grid; grid-template-columns: minmax(0, 1fr); max-width: 1840px; margin: 0 auto; padding: 12px 16px calc(24px + env(safe-area-inset-bottom, 0px)); }
+.card { container-type: inline-size; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); text-align: center; }
+.row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
+.row .btn { min-width: 88px; }
+.count { margin: 0; font-size: 20px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* 초성: --cols(JS 가 글자 수로 정함)칸이 한 줄에 들어가게. 모르는 브라우저는 vw 값 */
+.cs-initials, .cs-answer { --cols: 4; --lines: 1; margin: 0; max-width: 100%; box-sizing: border-box; font-weight: 800; line-height: 1.15; letter-spacing: .04em; overflow-wrap: anywhere; }
+.cs-initials { font-size: clamp(32px, calc(80vw / var(--cols)), 24vh); font-size: clamp(32px, calc(88cqw / var(--cols)), min(24vh, calc(30vh / var(--lines)))); color: var(--text); }
+.cs-answer { font-size: clamp(28px, calc(80vw / var(--cols)), 16vh); font-size: clamp(28px, calc(88cqw / var(--cols)), min(16vh, calc(20vh / var(--lines)))); color: var(--gold); min-height: 1.15em; }
+.cs-hint { margin: 0; max-width: 100%; box-sizing: border-box; font-size: clamp(20px, 3.2vw, 56px); font-weight: 700; line-height: 1.3; color: var(--accent); overflow-wrap: anywhere; min-height: 1.3em; }
+.cs-hint[data-kind="shown"]::before { content: "힌트 · "; color: var(--muted); font-weight: 600; }
+.cs-hint[data-kind="none"] { color: var(--muted); font-size: clamp(16px, 1.8vw, 28px); font-weight: 500; }
+.cs-msg { margin: 0; font-size: clamp(20px, 3vw, 40px); font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+
+/* 폭죽: 화면 전체 위에 겹치되 눌러지는 것을 막지 않음 */
+#csFx { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 20; pointer-events: none; }
+#csFx[data-active="0"] { display: none; }
+
+@media (min-width: 1100px) {
+  body.chosungpage .stage { display: flex; flex-direction: column; }
+  .top, .body { width: 100%; box-sizing: border-box; }
+  .body { flex: 1 1 auto; grid-template-rows: minmax(auto, 1fr); padding: 12px 16px 16px; }
+  .card { gap: 16px; }
+  .btn.lg { min-height: 72px; min-width: 160px; padding: 10px 28px; font-size: 28px; }
+  .count { font-size: 28px; }
+}
+@media (max-width: 599.98px) { .btn.lg { flex: 1 1 140px; } }
