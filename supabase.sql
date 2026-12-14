@@ -1352,10 +1352,10 @@ begin
 end $$;
 
 -- ── 운전 룰렛(운전 후보 중 pool.car 에 탄 사람들끼리 갈 때·올 때 운전자를 뽑음) ──────
--- 룰렛이 열리는 때: 2026-12-17(목) 00:00 한국 시간부터. 이 시각은 이 함수에만 적는다(바꿀 때 이 파일을 다시 Run).
+-- 룰렛이 열리는 때: 2026-12-17(목) 07:00 한국 시간부터. 이 시각은 이 함수에만 적는다(바꿀 때 이 파일을 다시 Run).
 create or replace function public.car_drive_open_at() returns timestamptz
 language sql stable as $$
-  select timestamptz '2026-12-17 00:00:00+09'
+  select timestamptz '2026-12-17 07:00:00+09'
 $$;
 
 -- 저장된 결과 읽기: config 'car_drive' = {"pool": [저장할 때의 후보 id(작은 순)], "go": id 또는 null, "back": id 또는 null}.
@@ -1826,7 +1826,7 @@ end $$;
 --   이미 정해진 단계는 다시 돌릴 수 없다: 같은 호출을 다시 해도(다른 기기에서 동시에 눌러도) 저장된 결과를 그대로 돌려준다(차량 뽑기 차례, 잠금 261112, 3 을 씀).
 -- 돌려주는 값: {"step": p_step, "already": 이미 정해져 있던 결과를 돌려준 것인지, "drive": car_drive_info 와 같은 모양(go·back 에 결과)}
 -- 오류 문구: '보낸 내용이 올바르지 않아요. 새로고침한 뒤 다시 해 주세요.'(단계가 go·back 이 아님) · '명단에 없는 부서·이름이에요.' ·
---   '운전 룰렛은 12월 17일(목) 0시부터 열려요.'(열리기 전. 날짜·시각은 car_drive_open_at() 에서 만듦) ·
+--   '운전 룰렛은 12월 17일(목) 7시부터 열려요.'(열리기 전. 날짜·시각은 car_drive_open_at() 에서 만듦) ·
 --   '운전 룰렛 설정이 없거나 틀려요. 진행자에게 말해 주세요.' · '운전 룰렛은 해당 차량에 탄 운전 후보만 돌릴 수 있어요.' ·
 --   '운전 후보 N명 중 M명이 차량을 뽑았어요. 모두 뽑으면 돌릴 수 있어요.'(저장된 결과가 없고 전원이 안 뽑음) · '먼저 갈 때 운전자를 정해 주세요.'
 -- 저장된 결과는 차량 배정이 바뀌어 후보 구성이 달라지는 순간 지워진다(car_drive_sync — pick_car·admin_set_car·admin_set_cars·admin_shuffle('car')·admin_remove·admin_clear_cars·admin_reset_all). 손으로 지우려면 admin_clear('car_drive').

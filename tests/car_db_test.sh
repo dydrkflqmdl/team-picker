@@ -1340,8 +1340,8 @@ done
 title "운전 룰렛: 열리는 시각은 car_drive_open_at() 한 곳"
 awk '/^create or replace function public.car_drive_open_at\(\)/,/^\$\$;/' "$SQL_FILE" >"$OUT/drive_open.sql"
 run_file "$OUT/drive_open.sql" "$OUT/drive_open.log" && ok "car_drive_open_at() 를 supabase.sql 의 정의로 되돌림" || ng "car_drive_open_at() 되돌리기" "$(cat "$OUT/drive_open.log")"
-has "원래 정의의 시각 = 2026-12-17 00:00 한국 시간" "2026-12-17 00:00:00+09" "$(sql "select prosrc from pg_proc where proname = 'car_drive_open_at'")"
-eq "그 시각(UTC 로 12/16 15:00)" "2026-12-16 15:00:00+00" "$(sql "set timezone = 'UTC'; select car_drive_open_at()" | tail -1)"
+has "원래 정의의 시각 = 2026-12-17 07:00 한국 시간" "2026-12-17 07:00:00+09" "$(sql "select prosrc from pg_proc where proname = 'car_drive_open_at'")"
+eq "그 시각(UTC 로 12/16 22:00)" "2026-12-16 22:00:00+00" "$(sql "set timezone = 'UTC'; select car_drive_open_at()" | tail -1)"
 
 # 시험용 choices_closed() 를 supabase.sql 의 원래 정의로 되돌림
 awk '/^create or replace function public.choices_closed\(\)/,/^\$\$;/' "$SQL_FILE" >"$OUT/choices_closed.sql"

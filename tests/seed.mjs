@@ -58,10 +58,10 @@ export async function setCarRule(c, key, value) {
   if (value == null) { await c.query('delete from public.config where key = $1', [key]); return; }
   await c.query('insert into public.config (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value', [key, typeof value === 'string' ? value : JSON.stringify(value)]);
 }
-/** 운전 룰렛이 열리는 시각을 바꿈(예: '2099-01-05 09:30:00+09'). 인자가 없으면 supabase.sql 의 원래 시각(2026-12-17 00:00 한국 시간)으로 되돌림 */
+/** 운전 룰렛이 열리는 시각을 바꿈(예: '2099-01-05 09:30:00+09'). 인자가 없으면 supabase.sql 의 원래 시각(2026-12-17 07:00 한국 시간)으로 되돌림 */
 let driveOpenChanged = false;
-export async function setDriveOpen(c, at = '2026-12-17 00:00:00+09') {
-  driveOpenChanged = at !== '2026-12-17 00:00:00+09';
+export async function setDriveOpen(c, at = '2026-12-17 07:00:00+09') {
+  driveOpenChanged = at !== '2026-12-17 07:00:00+09';
   await c.query(`create or replace function public.car_drive_open_at() returns timestamptz language sql stable as $$ select timestamptz '${at.replace(/[^0-9 :+-]/g, '')}' $$`);
 }
 
