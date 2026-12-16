@@ -3,7 +3,7 @@
    맨 위 줄(5u) + 네 팀 칸(남는 곳 전부) + 조작부(약 10u, 아래쪽). 점수는 팀 칸 한가운데 가장 크게. */
 :root {
   --u: min(1vw, 1.7778vh);
-  --bg0: #090c1c; --bg1: #1b2150; --ink: #f8fafc; --dim: #aab4d4; --line2: rgb(255 255 255 / .16);
+  --bg0: #0b0a24; --bg1: #2a1f66; --ink: #f8fafc; --dim: #aab4d4; --line2: rgb(255 255 255 / .16);
   --panel: rgb(255 255 255 / .07); --gold: #fbbf24; --hl: #a78bfa; --hl-ink: #12102a; --bad: #f87171;
   --up: #4ade80; --down: #f87171;
 }
@@ -36,7 +36,7 @@ body.scoreboard { margin: 0; overflow: hidden; display: flex; align-items: cente
        height: calc(var(--u) * 5); padding: 0 calc(var(--u) * 2); border-bottom: calc(var(--u) * .1) solid var(--line2); }
 .top-l, .top-r { display: flex; align-items: center; gap: calc(var(--u) * .6); min-width: 0; }
 .top-l { gap: calc(var(--u) * 1); }
-.top h1 { margin: 0; font-size: calc(var(--u) * 2.4); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top h1 { margin: 0; font-size: calc(var(--u) * 2.8); font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .badge { padding: calc(var(--u) * .2) calc(var(--u) * 1.2); border-radius: 999px; background: var(--gold); color: #1c1403; font-size: calc(var(--u) * 2); font-weight: 900; letter-spacing: .08em; }
 .linkwarn { padding: calc(var(--u) * .2) calc(var(--u) * 1); border-radius: 999px; background: rgb(251 191 36 / .18); border: calc(var(--u) * .1) solid rgb(251 191 36 / .5);
             color: var(--gold); font-size: calc(var(--u) * 1.25); white-space: nowrap; }
@@ -51,6 +51,7 @@ body.scoreboard { margin: 0; overflow: hidden; display: flex; align-items: cente
 .team { --tc: #888; position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; overflow: hidden;
         border-radius: calc(var(--u) * 1.4); background: rgb(23 28 67 / .94); border: calc(var(--u) * .15) solid var(--line2);
         transition: border-color .2s, box-shadow .25s; }
+.team { background: linear-gradient(180deg, color-mix(in srgb, var(--tc) 26%, rgb(23 28 67 / .96)), rgb(23 28 67 / .96) 62%); border-color: color-mix(in srgb, var(--tc) 65%, transparent); }
 .team[data-team="red"] { --tc: #dc2626; } .team[data-team="yellow"] { --tc: #facc15; } .team[data-team="blue"] { --tc: #a3e635; } .team[data-team="green"] { --tc: #15803d; }
 .team.sel { border-color: #fff; box-shadow: 0 0 0 calc(var(--u) * .25) #fff, 0 0 calc(var(--u) * 2.4) var(--tc); } /* 지금 점수를 받을 팀 */
 .team.glow-up { box-shadow: 0 0 calc(var(--u) * 3) rgb(251 191 36 / .75); border-color: var(--gold); }
@@ -158,10 +159,85 @@ body.scoreboard { margin: 0; overflow: hidden; display: flex; align-items: cente
              font-size: calc(var(--u) * 24); font-weight: 900; color: var(--gold); opacity: .035; transform: rotate(-16deg); }
 .stage[data-mode="practice"] .top { border-bottom-color: var(--gold); }
 
+/* ══ 연말 워크숍 레크리에이션 꾸밈 ═══════════════════════════════════════
+   글자·점수·단추의 크기와 자리는 그대로 두고 색·장식만 얹음. 장식은 모두 pointer-events:none 이고 글자 아래(z-index 낮음)이거나 빈 자리에만 둠. 색은 style.css 의 --red --yellow --blue(연두) --green. */
+.stage { background:
+  radial-gradient(ellipse 60% 40% at 50% 0%, rgb(255 214 102 / .22), transparent 70%),
+  radial-gradient(ellipse 80% 70% at 50% 28%, var(--bg1), var(--bg0) 72%); }
+/* 흩뿌린 색종이 점(가만히 있음, 옅게) */
+.stage::before { content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none; opacity: .55;
+  background-image:
+    radial-gradient(circle, rgb(248 113 113 / .55) 0 calc(var(--u) * .28), transparent calc(var(--u) * .34)),
+    radial-gradient(circle, rgb(250 204 21 / .55) 0 calc(var(--u) * .3), transparent calc(var(--u) * .36)),
+    radial-gradient(circle, rgb(163 230 53 / .5) 0 calc(var(--u) * .26), transparent calc(var(--u) * .32)),
+    radial-gradient(circle, rgb(74 222 128 / .5) 0 calc(var(--u) * .3), transparent calc(var(--u) * .36)),
+    radial-gradient(circle, rgb(244 114 182 / .45) 0 calc(var(--u) * .24), transparent calc(var(--u) * .3));
+  background-size: calc(var(--u) * 17) calc(var(--u) * 13), calc(var(--u) * 23) calc(var(--u) * 19), calc(var(--u) * 29) calc(var(--u) * 23), calc(var(--u) * 37) calc(var(--u) * 29), calc(var(--u) * 43) calc(var(--u) * 31);
+  background-position: 0 0, calc(var(--u) * 7) calc(var(--u) * 5), calc(var(--u) * 13) calc(var(--u) * 11), calc(var(--u) * 3) calc(var(--u) * 17), calc(var(--u) * 19) calc(var(--u) * 2); }
+
+/* 맨 위 줄: 제목에 팀 색 그라데이션 + 파티 이모지, 아래에 삼각 깃발 */
+.top { background: linear-gradient(90deg, rgb(255 255 255 / .09), rgb(255 255 255 / .03)); border-bottom-color: rgb(251 191 36 / .55); }
+.top h1 { background: linear-gradient(90deg, #ff8a8a 0%, #ffe066 38%, #c8f56a 68%, #6ee79a 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent;
+          filter: drop-shadow(0 calc(var(--u) * .12) 0 rgb(0 0 0 / .35)); padding: 0 calc(var(--u) * .3); }
+.top h1::before { content: "🎉"; margin-right: calc(var(--u) * .5); -webkit-text-fill-color: initial; }
+.top h1::after { content: "🎊"; margin-left: calc(var(--u) * .5); -webkit-text-fill-color: initial; }
+/* 삼각 깃발(네 팀 색 반복): 색 줄무늬를 아래로 뾰족한 삼각형 모양으로 오려 냄. 팀 칸 위쪽 여백에 놓임 */
+.top::before { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: calc(var(--u) * 1.2); pointer-events: none; z-index: 1;
+  background: repeating-linear-gradient(90deg, #ef4444 0 calc(var(--u) * 2.4), #facc15 calc(var(--u) * 2.4) calc(var(--u) * 4.8), #a3e635 calc(var(--u) * 4.8) calc(var(--u) * 7.2), #22c55e calc(var(--u) * 7.2) calc(var(--u) * 9.6));
+  -webkit-mask: conic-gradient(from -45deg at 50% 100%, #000 0 90deg, transparent 0) 0 0 / calc(var(--u) * 2.4) calc(var(--u) * 1.2) repeat-x;
+          mask: conic-gradient(from -45deg at 50% 100%, #000 0 90deg, transparent 0) 0 0 / calc(var(--u) * 2.4) calc(var(--u) * 1.2) repeat-x; }
+
+/* 팀 칸: 머리띠에 팀 과일 이모지, 점수 뒤에 팀 색 빛 */
+.team-red .tn::before { content: "🍎 "; } .team-yellow .tn::before { content: "🍋 "; } .team-blue .tn::before { content: "🥝 "; } .team-green .tn::before { content: "🍀 "; }
+.team-h { box-shadow: inset 0 calc(var(--u) * -.25) 0 rgb(0 0 0 / .18), inset 0 calc(var(--u) * .2) 0 rgb(255 255 255 / .28); }
+.score-box { isolation: isolate; }
+.score-box::before { content: ""; position: absolute; z-index: -1; inset: 8% 4%; pointer-events: none; border-radius: 50%;
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--tc) 38%, transparent), transparent 68%); }
+.score { text-shadow: 0 calc(var(--u) * .18) 0 rgb(0 0 0 / .35); }
+.team { animation: cardIn .7s ease-out both; }
+.team[data-team="yellow"] { animation-delay: .08s; } .team[data-team="blue"] { animation-delay: .16s; } .team[data-team="green"] { animation-delay: .24s; }
+@keyframes cardIn { from { opacity: 0; } to { opacity: 1; } }
+
+/* 점수가 오를 때: 팀 칸 테두리에서 금빛 고리가 번져 나감(색종이는 #fx) */
+.team.glow-up::after { content: ""; position: absolute; inset: 0; z-index: 4; pointer-events: none; border-radius: inherit; animation: ringOut .9s ease-out both; }
+@keyframes ringOut { from { box-shadow: inset 0 0 0 calc(var(--u) * .5) rgb(253 224 71 / .9), inset 0 0 calc(var(--u) * 4) rgb(253 224 71 / .55); } to { box-shadow: inset 0 0 0 0 rgb(253 224 71 / 0), inset 0 0 0 rgb(253 224 71 / 0); } }
+
+/* 색종이(점수가 오르며 멈출 때 score.js 가 #fx 에 잠깐 만들었다 지움) */
+.fx { position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; overflow: clip; }
+.fx .cf { position: absolute; width: calc(var(--u) * .9); height: calc(var(--u) * .5); border-radius: calc(var(--u) * .1); pointer-events: none; opacity: 0;
+          animation: cfFly var(--dur, 1.4s) cubic-bezier(.15, .75, .35, 1) both; }
+.fx .cf[class*="e"] { width: auto; height: auto; background: none !important; font-size: calc(var(--u) * 2.2); line-height: 1; }
+.fx .cf.e0::before { content: "🎉"; } .fx .cf.e1::before { content: "✨"; } .fx .cf.e2::before { content: "⭐"; } .fx .cf.e3::before { content: "🎊"; }
+@keyframes cfFly {
+  0% { opacity: 1; transform: translate(0, 0) rotate(0) scale(.4); }
+  40% { opacity: 1; transform: translate(calc(var(--u) * var(--dx) * .85), calc(var(--u) * var(--dy))) rotate(calc(var(--rot) * .5)) scale(1); }
+  100% { opacity: 0; transform: translate(calc(var(--u) * var(--dx)), calc(var(--u) * (var(--dy) + 14))) rotate(var(--rot)) scale(.9); }
+}
+
+/* 1등 팀: 금빛 테두리·왕관·"1등" 띠(점수 글자·DOM 은 그대로, score.js 가 클래스만 켬. 같은 점수면 모두 .tie = 공동 1등) */
+.team.leader { border-color: var(--gold); box-shadow: 0 0 0 calc(var(--u) * .2) var(--gold), 0 0 calc(var(--u) * 2.2) rgb(251 191 36 / .55); }
+.team.leader.sel { box-shadow: 0 0 0 calc(var(--u) * .25) #fff, 0 0 calc(var(--u) * 2.4) rgb(251 191 36 / .7); }
+.team.leader .tn::before { content: "👑 "; }
+.team.leader .score-box::after { content: "1등"; position: absolute; z-index: 1; left: 50%; bottom: calc(var(--u) * .5); transform: translateX(-50%); pointer-events: none;
+  padding: calc(var(--u) * .1) calc(var(--u) * 1.4); border-radius: 999px; background: linear-gradient(180deg, #fde68a, #f59e0b); color: #2b1a02;
+  font-size: calc(var(--u) * 2); font-weight: 900; line-height: 1.3; white-space: nowrap; box-shadow: 0 calc(var(--u) * .2) calc(var(--u) * .8) rgb(0 0 0 / .45);
+  animation: leaderPop .9s cubic-bezier(.2, 1.6, .4, 1) both; }
+.team.leader.tie .score-box::after { content: "공동 1등"; }
+@keyframes leaderPop { 0% { opacity: 0; transform: translateX(-50%) scale(.3) rotate(-12deg); } 60% { opacity: 1; } 100% { opacity: 1; transform: translateX(-50%) scale(1) rotate(0); } }
+
+/* 조작부: 팀 단추에 팀 색 테두리, 점수 단추는 더하기·빼기 색을 살짝 */
+.pick.team-red { border-color: rgb(220 38 38 / .85); } .pick.team-yellow { border-color: rgb(250 204 21 / .85); } .pick.team-blue { border-color: rgb(163 230 53 / .85); } .pick.team-green { border-color: rgb(34 197 94 / .85); }
+.quick.up, #addBtn { background: rgb(74 222 128 / .12); } .quick.down, #subBtn { background: rgb(248 113 113 / .1); }
+.controls { background: linear-gradient(180deg, rgb(0 0 0 / .22), rgb(0 0 0 / .4)); }
+
 /* 움직임 줄이기: 세지 않고 바로 새 점수. 강조는 색만(움직임 없음), +50 표시는 제자리에 잠깐 */
 @media (prefers-reduced-motion: reduce) {
   .stage *, .stage *::before, .stage *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition: none !important; }
   .score.hit-up, .score.hit-down { animation: none !important; transform: none !important; }
   .delta { animation: none !important; transform: translateX(-50%) !important; opacity: 1; }
   .picks .pick[aria-checked="true"] { transform: none; }
+  .fx { display: none; }
+  .team { animation: none !important; }
+  .team.glow-up::after { display: none; }
+  .team.leader .score-box::after { animation: none !important; transform: translateX(-50%) !important; opacity: 1; }
 }

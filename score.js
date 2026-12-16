@@ -431,11 +431,68 @@ window.__scoreAudio = { log: [], muted: false, started: false, state: 'none', cu
       card.classList.add(dir === 'up' ? 'glow-up' : 'glow-down');
       hitTimers[t] = setTimeout(() => { box.classList.remove('hit-up', 'hit-down'); card.classList.remove('glow-up', 'glow-down'); }, C.hitMs);
     }
+    // ── 꾸밈(점수 계산·DB 와 무관한 장식: 색종이·1등 표시) ───────────────────────
+    // 색종이는 #fx(aria-hidden, 마우스 무시) 안에만 만들고 1.8초 뒤 지움. 점수 칸(.score)·태그(.tags)·팀 칸 안에는 아무것도 넣지 않음.
+    // 1등 표시는 팀 칸에 클래스(leader, 공동이면 tie)만 켜고 끔(글자·DOM 은 안 바뀜; 문구는 score.css 의 ::after). 연출이 끝난 뒤(도는 팀이 없을 때) 서버 점수 기준으로 갱신.
+    //   1등 = 가장 높은 점수(0 보다 큼). 같은 점수면 모두 공동 1등(tie). 네 팀이 모두 같거나 최고 점수가 0 이하면 1등 없음.
+    const fun = (() => {
+      const box = document.getElementById('fx');
+      const COLORS = ['#ef4444', '#facc15', '#a3e635', '#22c55e', '#f472b6', '#60a5fa', '#ffffff'];
+      const TEAM_COLOR = { red: '#ef4444', yellow: '#facc15', blue: '#a3e635', green: '#22c55e' };
+      let sig = null;
+      function burst(t, dir, dist) {
+        try {
+          if (!box || dir !== 'up' || reduced() || document.hidden || box.childElementCount > 120) return;
+          const sr = stage.getBoundingClientRect();
+          const br = el.score[t].parentElement.getBoundingClientRect();
+          if (!sr.width) return;
+          const n = Math.min(40, 14 + Math.round(Math.sqrt(Math.max(0, dist || 0)) * 1.4));
+          const made = [];
+          for (let i = 0; i < n; i++) {
+            const p = document.createElement('span');
+            const emoji = i % 5 === 0;
+            p.className = emoji ? `cf e${i % 4}` : 'cf';
+            if (!emoji) p.style.background = i % 3 === 0 ? TEAM_COLOR[t] : COLORS[i % COLORS.length];
+            const ang = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.5; // 위쪽으로 터짐
+            const r = 5 + Math.random() * 11;
+            p.style.left = `${((br.left + br.width / 2 - sr.left) / sr.width) * 100}%`;
+            p.style.top = `${((br.top + br.height / 2 - sr.top) / sr.height) * 100}%`;
+            p.style.setProperty('--dx', (Math.cos(ang) * r * 1.4).toFixed(2));
+            p.style.setProperty('--dy', (Math.sin(ang) * r).toFixed(2));
+            p.style.setProperty('--rot', `${Math.round((Math.random() - 0.5) * 900)}deg`);
+            p.style.setProperty('--dur', `${(1.2 + Math.random() * 0.5).toFixed(2)}s`);
+            box.append(p);
+            made.push(p);
+          }
+          setTimeout(() => { for (const p of made) p.remove(); }, 1900);
+        } catch { /* 장식이라 실패해도 무시 */ }
+      }
+      function sync() { // 1등 표시 갱신(도는 팀이 있으면 끝난 뒤로 미룸)
+        try {
+          if (active.size) return;
+          const vals = TEAM_KEYS.map((t) => S.shown[t]);
+          let lead = [];
+          if (vals.every((v) => v != null)) {
+            const mx = Math.max(...vals);
+            if (mx > 0 && !vals.every((v) => v === mx)) lead = TEAM_KEYS.filter((t) => S.shown[t] === mx);
+          }
+          const now = lead.join();
+          if (now === sig) return;
+          sig = now;
+          for (const t of TEAM_KEYS) {
+            el.team[t].classList.toggle('leader', lead.includes(t));
+            el.team[t].classList.toggle('tie', lead.length > 1 && lead.includes(t));
+          }
+        } catch { /* 장식 */ }
+      }
+      return { burst, sync };
+    })();
     function finishSpin(a) {
       if (active.get(a.team) !== a) return;
       active.delete(a.team);
       renderStatic(a.team);
       hit(a.team, a.dir);
+      fun.burst(a.team, a.dir, a.D); // 꾸밈: 올라가며 멈출 때 색종이
       reconcile(a.team); // 도는 동안 서버 값이 바뀌었으면 이제 맞춤
       updateControls();
     }
@@ -699,6 +756,7 @@ window.__scoreAudio = { log: [], muted: false, started: false, state: 'none', cu
 
     // ── 소리·이름·전체 화면 단추 ───────────────────
     function updateControls() {
+      fun.sync(); // 꾸밈: 1등 팀 표시(점수 로직과 무관)
       const can = canGive();
       for (const b of document.querySelectorAll('.quick, #addBtn, #subBtn')) b.disabled = !can;
       $('#undoBtn').disabled = !can || !S.last;

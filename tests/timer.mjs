@@ -306,6 +306,17 @@ export async function timerTests(only = []) {
     await page.clock.runFor(1000);
     t = await tmNow(page);
     ok(t.running && Math.abs(t.remainingMs - (rem - 1000)) < 20 && (await disp()) === '00:01', `[타이머] 이어서 1초 뒤 남은 ${t.remainingMs.toFixed(0)}ms, 표시 ${await disp()}`);
+    // 임박 표시: 30초 전 없음 → 30초부터 soon → 10초부터 초마다 0/1 → 초기화하면 없음
+    await tid(page, 'timer-tm-reset').click();
+    await setTm(page, 0, 40);
+    await tid(page, 'timer-tm-toggle').click();
+    const low = [];
+    for (const ms of [1000, 9000, 20000, 1000]) { await page.clock.runFor(ms); await tick(page); low.push(await tid(page, 'timer-tm-display').getAttribute('data-low')); }
+    await tid(page, 'timer-tm-reset').click();
+    low.push(await tid(page, 'timer-tm-display').getAttribute('data-low'));
+    eq(low, [null, 'soon', '0', '1', null], '[타이머] 임박 표시 data-low(남은 39·30·10·9초, 초기화)');
+    await setTm(page, 0, 3);
+    await tid(page, 'timer-tm-toggle').click();
     // 초기화
     await tid(page, 'timer-tm-reset').click();
     t = await tmNow(page);

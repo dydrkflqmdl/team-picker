@@ -540,6 +540,21 @@ const DRAW_CONFIG = {
       const f = $('#flash');
       f.style.setProperty('--flash', color);
       restart(f, 'go');
+      sparkle();
+    }
+    // 공개 순간 반짝이 장식(#fx 에 잠깐 만들었다 지움). flash 에서만 불러 '움직임 줄이기'면 안 만듦. 장식이라 실패해도 진행은 그대로
+    function sparkle() {
+      try {
+        const bits = Array.from({ length: 14 }, (_, i) => {
+          const s = document.createElement('span');
+          s.className = 'fun-spark';
+          s.textContent = ['✨', '⭐', '🎉'][i % 3];
+          s.style.cssText = `left:${5 + Math.random() * 90}%;top:${10 + Math.random() * 80}%;--d:${i * 60}ms`;
+          return s;
+        });
+        $('#fx').append(...bits);
+        setTimeout(() => bits.forEach((s) => s.remove()), 4000); // 다 사라진(13×60ms + 1.1s) 뒤 넉넉히: 2초에 지우면 전체 결과 등장 직후라 넘침 시험이 옛 값을 읽음
+      } catch (e) { console.warn('sparkle', e); }
     }
     function idle(title, sub) {
       setReveal('idle');

@@ -197,6 +197,8 @@
       tmBtn.textContent = st === 'running' ? '멈춤' : st === 'paused' ? '이어서' : '시작';
       tmDone.hidden = st !== 'done';
       const lock = st === 'running' || st === 'paused';
+      // 임박 표시(timer.css): 30초부터 'soon', 10초부터는 초마다 '0'/'1' 을 번갈아 두어 CSS 움직임이 다시 시작하게 함
+      if (lock && sec <= 30) tmDisp.dataset.low = sec > 10 ? 'soon' : sec % 2; else delete tmDisp.dataset.low;
       minIn.disabled = secIn.disabled = lock;
       for (const b of document.querySelectorAll('#tmCard .presets button')) b.disabled = lock;
     }

@@ -10,7 +10,7 @@
        점수판은 <template id="appTpl"> 안에 있다가 score.js 가 열자마자 #stage 에 만듦.
        style.css·common.js·score.css·score.js 를 고치면 아래 v 숫자를 올린다(style.css·common.js 는 draw.html·board.html·index.html 과 같은 숫자로) -->
   <link rel="stylesheet" href="style.css?v=7" />
-  <link rel="stylesheet" href="score.css?v=4" />
+  <link rel="stylesheet" href="score.css?v=5" />
   <script src="supabase.js?v=2.117.3" integrity="sha384-BWcjm9OdFth9TbhCxZPdm+gAOUMAzQy9nmTs12ioXdCcbVnJaPMn+fMUoQCLt60R"></script>
   <script src="common.js?v=17"></script>
 </head>
@@ -22,6 +22,8 @@
 <!-- 열자마자 #stage 안에 만들어지는 화면. 네 팀 칸(#teams 안)은 score.js 가 채움 -->
 <template id="appTpl">
   <div class="watermark" id="watermark" aria-hidden="true" hidden>연습</div>
+  <!-- 점수가 오를 때 터지는 색종이가 잠깐 담기는 곳(장식 전용: 비어 있다가 score.js 가 채우고 곧 비움) -->
+  <div class="fx" id="fx" aria-hidden="true"></div>
 
   <!-- 맨 위 줄: 제목 · 연습 표시 | 화면 설정(이름·소리·전체 화면·연습) -->
   <header class="top">
@@ -77,6 +79,6 @@
 
   <div class="sr-only" id="live" aria-live="polite"></div>
 </template>
-<script src="score.js?v=5"></script>
+<script src="score.js?v=6"></script>
 </body>
 </html>

@@ -77,6 +77,7 @@ export async function chosungTests(only = []) {
     const ini = document.querySelector('[data-testid="chosung-initials"]');
     return { count: R('chosung-count'), ini: R('chosung-initials'), fs: getComputedStyle(ini).fontSize, hint: R('chosung-hint'), card: R('chosung-card'), btns: ['chosung-hint-btn', 'chosung-answer-btn', 'chosung-prev', 'chosung-next'].map(R), over: ini.scrollWidth > ini.clientWidth || document.documentElement.scrollWidth > innerWidth };
   });
+  const deco = (page) => page.evaluate(() => [document.getElementById('csCard').classList.contains('cs-win'), document.querySelectorAll('.cs-party > i').length > 0]); // [정답 도장, 풍선·색종이]
   const fxOn = (page) => tid(page, 'chosung-fireworks').getAttribute('data-active').then((v) => v === '1');
 
   const scenarios = {};
@@ -141,9 +142,11 @@ export async function chosungTests(only = []) {
       for (let i = 3; i < d.length; i += 4) if (d[i] > 0) return true; return false;
     }), '폭죽이 그려짐', 3000);
     ok(drawn, '[진행] 폭죽 조각이 canvas 에 그려짐');
+    eq(await deco(page), [true, true], '[장식] 다 채워지면 cs-win·풍선/색종이');
     // 넘기면 즉시 가려지고 폭죽 꺼짐
     await tid(page, 'chosung-next').click();
     eq([await txt(page, 'count'), await txt(page, 'initials'), await fxOn(page)], ['2 / 3', 'ㄸㅂㅇ', false], '[진행] 다음 → 2 / 3·초성만(ㄸㅂㅇ)·폭죽 바로 꺼짐');
+    eq(await deco(page), [false, false], '[장식] 넘기면 cs-win·파티 지워짐');
     b = await body();
     ok(!b.includes('김밥') && !b.includes('떡볶이') && !b.includes('분식'), '[진행] 넘기면 정답·힌트가 다시 가려짐');
     eq(await st(page), { view: 'quiz', category: CAT, order: [1, 2, 3], index: 1, total: 3, hint: false, answer: false, filled: false, fireworks: false }, '[진행] 상태(__chosung)도 가려짐');
@@ -246,6 +249,7 @@ export async function chosungTests(only = []) {
     eq(sync, '김밥', '[줄이기] 움직임 줄이기면 클릭 즉시(타이머 없이) 정답(김밥)으로 한 번에 바뀜');
     eq([(await st(page)).filled, await page.evaluate(() => [...document.querySelectorAll('[data-testid="chosung-initials"] span')].map((e) => getComputedStyle(e).color))], [true, [GOLD, GOLD]], '[줄이기] 채움 완료 상태·바뀐 글자는 노란색');
     const t0 = Date.now();
+    eq(await deco(page), [true, false], '[줄이기] 도장(cs-win)만, 파티 없음');
     await until(() => fxOn(page), '폭죽 켜짐', 2000);
     await until(async () => !(await fxOn(page)), '폭죽 꺼짐', 4000);
     const ms = Date.now() - t0;

@@ -32,6 +32,19 @@ if (typeof window !== 'undefined') window.Chosung = { toChosung, shuffle };
   let fillN = 0, fillTimer = 0; // 정답으로 바뀐 글자 수(왼쪽부터), 채우는 타이머
   const FILL_MS = 150; // 글자 하나 채우는 간격
 
+  // 풍선·색종이(모양·움직임은 chosung.css 의 .cs-party). 폭죽이 끝나거나 멈출 때 같이 지움 → --d + --w 는 3초 안쪽
+  const party = () => {
+    const box = document.createElement('div'), r = (a, b) => a + Math.random() * (b - a);
+    box.className = 'cs-party'; box.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < 18; i++) {
+      const e = document.createElement('i');
+      e.textContent = ['🎈', '🎊', '🎉', '✨'][i % 4];
+      for (const [k, v] of [['x', `${r(2, 94)}vw`], ['s', `${r(32, 72)}px`], ['d', `${r(1.8, 2.4)}s`], ['w', `${r(0, 0.5)}s`], ['dx', `${r(-8, 8)}vw`], ['r', `${r(-40, 40)}deg`]]) e.style.setProperty(`--${k}`, v);
+      box.append(e);
+    }
+    document.body.append(box);
+  };
+
   // ── 폭죽: draw.js 꽃가루처럼 파티클(중력·공기 저항·회전 사각/원 조각)을 canvas 에 직접 그림. 여러 지점에서 차례로 터짐 ──
   const fx = (() => {
     const cv = q('csFx'), g = cv.getContext && cv.getContext('2d');
@@ -74,6 +87,7 @@ if (typeof window !== 'undefined') window.Chosung = { toChosung, shuffle };
       if (raf) cancelAnimationFrame(raf);
       raf = 0; parts = []; plan = []; t0 = last = 0;
       if (g) g.clearRect(0, 0, cv.width, cv.height);
+      document.querySelector('.cs-party')?.remove();
       active(false);
     }
     return {
@@ -83,6 +97,7 @@ if (typeof window !== 'undefined') window.Chosung = { toChosung, shuffle };
         if (!g) return;
         stop(); size();
         const small = reduced();
+        if (!small) party();
         plan = small ? [{ at: 0, x: 0.5, y: 0.4, n: 24 }]
           : Array.from({ length: 6 }, (_, i) => ({ at: i * 220, x: 0.12 + Math.random() * 0.76, y: 0.15 + Math.random() * 0.4, n: 90 }));
         ttl = small ? 0.7 : 1.9;
@@ -107,7 +122,7 @@ if (typeof window !== 'undefined') window.Chosung = { toChosung, shuffle };
 
   // 정답·초성을 글자(NFC)마다 짝지음. toChosung 이 글자마다 1:1 이라 같은 인덱스끼리 맞음
   const pairOf = (it) => { const a = Array.from(String(it.answer).normalize('NFC')), c = Array.from(toChosung(it.answer)); return a.map((ch, i) => [c[i], ch]); };
-  const stopFill = () => { clearInterval(fillTimer); fillTimer = 0; fillN = 0; ini.removeAttribute('aria-busy'); };
+  const stopFill = () => { clearInterval(fillTimer); fillTimer = 0; fillN = 0; ini.removeAttribute('aria-busy'); card.classList.remove('cs-win'); };
   // 글자마다 span(textContent 로만). 바뀌는 한글 음절 칸(.h)은 초성 단계부터 고정 폭이라 채워져도 줄바꿈·크기가 안 튐. 정답 글자는 채우는 시점에야 DOM 에 들어감
   function drawInitials(pairs) {
     ini.replaceChildren(...pairs.map(([c, a], i) => {
@@ -119,7 +134,7 @@ if (typeof window !== 'undefined') window.Chosung = { toChosung, shuffle };
   }
   function startFill() {
     const pairs = pairOf(items[idx]);
-    if (reduced()) { fillN = pairs.length; drawInitials(pairs); return; }
+    if (reduced()) { fillN = pairs.length; drawInitials(pairs); card.classList.add('cs-win'); return; }
     ini.setAttribute('aria-busy', 'true'); // 낭독기가 글자마다 끊어 읽지 않고 다 채워진 뒤 한 번에 읽게
     const step = () => {
       const k = fillN;
@@ -127,8 +142,8 @@ if (typeof window !== 'undefined') window.Chosung = { toChosung, shuffle };
       while (same(fillN)) fillN++;
       if (fillN < pairs.length) fillN++;
       while (same(fillN)) fillN++;
-      if (fillN >= pairs.length) { fillN = pairs.length; clearInterval(fillTimer); fillTimer = 0; ini.removeAttribute('aria-busy'); }
-      for (let i = k; i < fillN; i++) if (pairs[i][0] !== pairs[i][1]) { const sp = ini.children[i]; sp.textContent = pairs[i][1]; sp.classList.add('f'); }
+      if (fillN >= pairs.length) { fillN = pairs.length; clearInterval(fillTimer); fillTimer = 0; ini.removeAttribute('aria-busy'); card.classList.add('cs-win'); }
+      for (let i = k; i < fillN; i++) if (pairs[i][0] !== pairs[i][1]) { const sp = ini.children[i]; sp.textContent = pairs[i][1]; sp.classList.add('f', 'pop'); }
     };
     step();
     if (fillN < pairs.length) fillTimer = setInterval(step, FILL_MS);
