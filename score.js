@@ -1,6 +1,6 @@
-// 발표용 점수판(score.html). 진행자가 노트북을 프로젝터에 띄워 두고 네 팀(빨강·파랑·노랑·초록)에 점수를 주거나 뺀다.
+// 발표용 점수판(score.html). 진행자가 노트북을 프로젝터에 띄워 두고 네 팀(빨강·노랑·연두·초록)에 점수를 주거나 뺀다.
 //
-// 점수는 DB(team_scores)에 저장된다. 이 화면은 점수를 계산해서 덮어쓰지 않고, 서버 함수 score_add 에게 "이 팀에 +50" 만 말한다.
+// 점수는 DB(team_scores)에 저장된다. 이 화면은 점수를 계산해서 덮어쓰지 않고, 서버 함수 score_add 에게 "이 팀에 +30" 만 말한다.
 //   서버가 현재 값에 더하고 갱신한 네 팀 점수를 돌려주므로(한 문장으로 더함), 탭을 두 개 열어 동시에 줘도 어긋나지 않는다.
 //   화면에 보이는 점수는 늘 '서버가 돌려준 값'이다: 누르면 먼저 서버에 저장하고, 답이 오면 이전 점수에서 그 값까지 숫자가 세어 올라가(내려가)는 연출이 돈 뒤 멈춘다(답이 오기 전엔 연출 없음).
 // 비밀번호 없이 바로 열린다: 점수 읽기·주기·명단은 모두 비밀번호가 필요 없는 공개 함수(open_score_state·open_score_add·open_team_people). 연습 모드(?practice=1)는 DB 를 부르지 않는다.
@@ -14,7 +14,7 @@ const SCORE_CONFIG = {
   verifyMs: 1200,          // 저장 응답을 못 받은(저장됐는지 모르는) 뒤 서버 점수를 다시 읽어 보기까지의 시간
   pendMs: 120000,          // 응답을 못 받은 요청의 번호를 기억해 두는 시간((팀, 점수)마다 따로): 이 안에 같은 팀·같은 점수를 다시 누르면(그 사이 다른 점수를 줬어도) 같은 번호로 보내 서버가 두 번 더하지 않음
   hitMs: 1300,             // 멈춘 뒤 강조(밝게/가라앉게)가 남는 시간
-  tagMs: 2200,             // +50·−10 표시가 보이는 시간
+  tagMs: 2200,             // +30·−10 표시가 보이는 시간
   reducedSoundMs: 600,     // '움직임 줄이기'일 때 소리 길이(돌지 않으니 짧게 마무리 소리만)
   maxStep: 1000000,        // 한 번에 줄 수 있는 점수(서버 score_add 와 같음)
   maxTotal: 1000000000,    // 팀 점수 한도(서버와 같음)
@@ -439,7 +439,7 @@ window.__scoreAudio = { log: [], muted: false, started: false, state: 'none', cu
       reconcile(a.team); // 도는 동안 서버 값이 바뀌었으면 이제 맞춤
       updateControls();
     }
-    function showTag(t, diff) { // +50 · −10
+    function showTag(t, diff) { // +30 · −10
       const tag = document.createElement('span');
       tag.className = `delta ${diff > 0 ? 'up' : 'down'}`;
       tag.textContent = signed(diff);

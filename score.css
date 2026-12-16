@@ -51,7 +51,7 @@ body.scoreboard { margin: 0; overflow: hidden; display: flex; align-items: cente
 .team { --tc: #888; position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; overflow: hidden;
         border-radius: calc(var(--u) * 1.4); background: rgb(23 28 67 / .94); border: calc(var(--u) * .15) solid var(--line2);
         transition: border-color .2s, box-shadow .25s; }
-.team[data-team="red"] { --tc: #dc2626; } .team[data-team="blue"] { --tc: #2563eb; } .team[data-team="yellow"] { --tc: #facc15; } .team[data-team="green"] { --tc: #15803d; }
+.team[data-team="red"] { --tc: #dc2626; } .team[data-team="yellow"] { --tc: #facc15; } .team[data-team="blue"] { --tc: #a3e635; } .team[data-team="green"] { --tc: #15803d; }
 .team.sel { border-color: #fff; box-shadow: 0 0 0 calc(var(--u) * .25) #fff, 0 0 calc(var(--u) * 2.4) var(--tc); } /* 지금 점수를 받을 팀 */
 .team.glow-up { box-shadow: 0 0 calc(var(--u) * 3) rgb(251 191 36 / .75); border-color: var(--gold); }
 .team.glow-up.sel { box-shadow: 0 0 0 calc(var(--u) * .25) #fff, 0 0 calc(var(--u) * 3) rgb(251 191 36 / .75); }
@@ -91,7 +91,7 @@ body.scoreboard { margin: 0; overflow: hidden; display: flex; align-items: cente
 @keyframes hitUp { 0% { transform: scale(.94); } 45% { transform: scale(1.04); } 100% { transform: none; } } /* 튀어 오를 때도 칸 밖으로 안 나가게: 숫자는 칸 너비의 94%까지만 쓰므로 1.06배까지만 커져야 하는데, 이 움직임 곡선은 끝점을 조금 넘어 튀므로(1.04 → 실제 최대 1.05배쯤 = 98.7%) 끝점을 1.04 로 둠 */
 @keyframes hitDown { 0% { transform: translateY(-.05em) scale(1.04); } 40% { transform: translateY(.06em) scale(.92); } 100% { transform: none; } }
 
-/* 얼마 바뀌었는지(+50, −10): 점수 위에 잠깐 떴다 사라짐 */
+/* 얼마 바뀌었는지(+30, −10): 점수 위에 잠깐 떴다 사라짐 */
 .tags { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .delta { position: absolute; left: 50%; top: calc(var(--u) * (.8 + var(--n, 0) * 2.8)); padding: calc(var(--u) * .2) calc(var(--u) * 1.3); border-radius: 999px;
          font-size: calc(var(--u) * 2.6); font-weight: 900; line-height: 1.3; white-space: nowrap; font-variant-numeric: tabular-nums;
@@ -124,6 +124,7 @@ body.scoreboard { margin: 0; overflow: hidden; display: flex; align-items: cente
 .pick kbd, .quick kbd { padding: 0 calc(var(--u) * .4); border-radius: calc(var(--u) * .3); background: rgb(0 0 0 / .28); color: inherit; font: inherit; font-size: .8em; font-weight: 700; opacity: .8; }
 .pick.team-yellow:hover { background: var(--yellow); filter: brightness(1.08); }
 .pick.team-red:hover { background: var(--red); filter: brightness(1.12); } .pick.team-blue:hover { background: var(--blue); filter: brightness(1.12); } .pick.team-green:hover { background: var(--green); filter: brightness(1.12); }
+.pick.team-blue:hover, .pick.team-yellow:hover { color: #1b1f24; } /* 노랑·연두 바탕에 흰 글자가 남지 않게 */
 .picks.has-sel .pick:not([aria-checked="true"]) { opacity: .7; }
 .picks .pick[aria-checked="true"] { box-shadow: 0 0 0 calc(var(--u) * .22) #fff; transform: translateY(calc(var(--u) * -.1)); }
 .picks { border-radius: calc(var(--u) * 1); }

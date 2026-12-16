@@ -525,7 +525,7 @@ export async function shuffleTests() {
       await openCard(page, 'teamCard');
       // 선택지·처음 값: 자동 뽑기 / 팀 뽑기 제외 / 네 팀 직접 지정, 제외 3명은 "팀 뽑기 제외", 나머지는 "자동 뽑기"
       await openEdit(page, ID);
-      eq(await sel(page).locator('option').allTextContents(), ['자동 뽑기', '팀 뽑기 제외', '빨강팀 직접 지정', '파랑팀 직접 지정', '노랑팀 직접 지정', '초록팀 직접 지정'], '[팀 칸] 수정 줄의 팀 선택: 자동 뽑기 · 팀 뽑기 제외 · 네 팀 직접 지정(드롭다운)');
+      eq(await sel(page).locator('option').allTextContents(), ['자동 뽑기', '팀 뽑기 제외', '빨강팀 직접 지정', '노랑팀 직접 지정', '연두팀 직접 지정', '초록팀 직접 지정'], '[팀 칸] 수정 줄의 팀 선택: 자동 뽑기 · 팀 뽑기 제외 · 네 팀 직접 지정(드롭다운)');
       eq(await sel(page).inputValue(), 'auto', '[팀 칸] 기본은 자동 뽑기');
       await page.locator('#peopleBody tr.editing [data-cancel]').click();
       for (const id of OUT) {
@@ -615,7 +615,7 @@ export async function shuffleTests() {
       await openEdit(page, OUT[0]);
       await sel(page).selectOption('fixed:blue');
       await save(page);
-      eq([await team(OUT[0]), JSON.parse(await cfg('team_exclude'))], ['blue', OUT.slice(1)], '[제외 → 직접 지정] 제외에서 빠지고 파랑 팀으로');
+      eq([await team(OUT[0]), JSON.parse(await cfg('team_exclude'))], ['blue', OUT.slice(1)], '[제외 → 직접 지정] 제외에서 빠지고 연두 팀으로');
 
       // 오류: 설정 형식이 틀리면 DB 문구 그대로, 예전 DB(함수 없음)는 안내 문구, 다른 칸은 먼저 저장됨
       await setCfg('team_fixed', 'abc');

@@ -419,7 +419,7 @@ export async function adminAlignTests() {
       const WANT = {
         glanceCount: /^29명 · 머리글을 누르면 줄 세우기$/, planCount: /^2일 · 일정 3개 · 참가자 화면에도 보여요$/, carCount: /^6\/29명 정해짐$/,
         menuCount: /^12\/29명 고름 · 우거지 해장국 6 · 버섯 황태 해장국 6$/, lunchCount: /^8\/29명 고름 · 일반 설렁탕 4 · 얼큰 설렁탕 4$/,
-        actCount: /^6\/29명 고름 · 스키 3 · 휴식 3$/, roomCount: /^10\/29명 배정 · 남자 5실 · 여자 2실$/, teamCount: /^12\/29명 뽑음$/, scoreCount: /^빨강 0 · 파랑 0 · 노랑 0 · 초록 0$/, totalCount: /^총 29명$/,
+        actCount: /^6\/29명 고름 · 스키 3 · 휴식 3$/, roomCount: /^10\/29명 배정 · 남자 5실 · 여자 2실$/, teamCount: /^12\/29명 뽑음$/, scoreCount: /^빨강 0 · 노랑 0 · 연두 0 · 초록 0$/, totalCount: /^총 29명$/,
         resetCount: /^12\/29명 기록 있음 · 뽑거나 고른 결과 비우기$/,
       };
       for (const [id, re] of Object.entries(WANT)) {
@@ -1029,20 +1029,20 @@ export async function adminAlignTests() {
       await page.close();
     }
 
-    // ── 21. 팀 점수 칸: 제목 줄 숫자 `빨강 N · 파랑 N · 노랑 N · 초록 N` · 네 팀 점수 · 5초 새로고침 · 안 건드림 · 점수판 링크 목적지 ──
+    // ── 21. 팀 점수 칸: 제목 줄 숫자 `빨강 N · 노랑 N · 연두 N · 초록 N` · 네 팀 점수 · 5초 새로고침 · 안 건드림 · 점수판 링크 목적지 ──
     {
       await fill();
       await db.query('update public.team_scores set score = 0');
-      await db.query("update public.team_scores set score = case team when 'red' then 1250 when 'blue' then -30 when 'yellow' then 5 else 0 end");
+      await db.query("update public.team_scores set score = case team when 'red' then 1250 when 'yellow' then -30 when 'blue' then 5 else 0 end");
       const { page } = await openBoard();
       const fmt = (n) => Number(n).toLocaleString('ko-KR');
       await page.waitForFunction(() => /1,250/.test(document.querySelector('#scoreCount').textContent), null, { timeout: 15000 });
-      eq((await page.locator('#scoreCount').innerText()).trim(), `빨강 ${fmt(1250)} · 파랑 ${fmt(-30)} · 노랑 5 · 초록 0`, '[팀 점수] 접힌 제목 줄 숫자 "빨강 N · 파랑 N · 노랑 N · 초록 N"(마이너스도 그대로)');
+      eq((await page.locator('#scoreCount').innerText()).trim(), `빨강 ${fmt(1250)} · 노랑 ${fmt(-30)} · 연두 5 · 초록 0`, '[팀 점수] 접힌 제목 줄 숫자 "빨강 N · 노랑 N · 연두 N · 초록 N"(마이너스도 그대로)');
       ok(await page.locator('#scoreCount').isVisible() && !(await page.locator('#scoreCard').evaluate((d) => d.open)), '[팀 점수] 칸은 접힌 채 제목 줄 숫자가 보임');
       await page.locator('#scoreCard > summary').click();
       const cols = (await page.locator('#scoreView .col').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
       eq(cols.length, 4, '[팀 점수] 칸 안에 네 팀 열');
-      ok(cols[0].startsWith('빨강') && cols[0].includes('1,250') && cols[1].startsWith('파랑') && cols[1].includes('30') && cols[2].includes('5') && cols[3].startsWith('초록'), `[팀 점수] 칸 안 네 팀 점수: ${cols.join(' | ')}`);
+      ok(cols[0].startsWith('빨강') && cols[0].includes('1,250') && cols[1].startsWith('노랑') && cols[1].includes('30') && cols[2].includes('5') && cols[3].startsWith('초록'), `[팀 점수] 칸 안 네 팀 점수: ${cols.join(' | ')}`);
       eq((await page.locator('#resetScore').textContent()).trim(), '점수 초기화', '[팀 점수] 맨 아래 초기화 칸에 점수 초기화 단추');
       // 다른 곳에서 바뀐 점수가 5초 새로고침에 따라옴(열린 칸은 그대로)
       const c0 = server.calls.length;
