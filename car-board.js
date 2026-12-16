@@ -16,8 +16,9 @@
     .cars .room ol li select.car-sel { margin-left: auto; }
     select.car-sel { display: inline-block; width: auto; max-width: 100%; margin: 0 0 0 6px; padding: 3px 6px; font-size: 13px; border-radius: 6px; }
     .car-yet .chip select.car-sel { margin-left: 6px; }
+    .cars .car-yet { grid-column: 1 / -1; }
     .car-yet.picking .chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
-    .car-yet.picking .chip { display: flex; align-items: center; gap: 6px; border-radius: 12px; padding: 6px 8px 6px 12px; }
+    .car-yet.picking .chip { display: flex; flex-wrap: wrap; word-break: keep-all; align-items: center; gap: 6px; border-radius: 12px; padding: 6px 8px 6px 12px; }
     .car-yet.picking .chip select.car-sel { margin-left: auto; }
     .car-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
     .car-row input { margin: 0; padding: 8px 10px; font-size: 14px; }
@@ -160,10 +161,13 @@
   }
 
   // 저장 같은 일을 하고 다시 받음. 실패하면 문구를 메시지 줄에 그대로 보이고 고르는 칸을 저장된 값으로 되돌림
+  let topErr = '';      // act() 가 화면 위(#error)에 띄운 실패 문구(다음 동작 때 이것만 지움)
   async function act(fn, ok) {
     say('');
     delete msgEl.dataset.load;
-    try { await fn(); } catch (e) { say(e.message, true); sig = ''; render(); return false; }
+    if (topErr && $('#error').textContent === topErr) showError('');
+    topErr = '';
+    try { await fn(); } catch (e) { say(e.message, true); showError(topErr = e.message); sig = ''; render(); return false; }
     await load(true);
     if (ok) say(typeof ok === 'function' ? ok() : ok);
     return true;
@@ -306,7 +310,10 @@
   };
   setInterval(auto, 5000);
   card.addEventListener('toggle', () => { if (card.open && !inTv()) load(true); });
-  document.addEventListener('tvchange', () => { if (!inTv() && !document.hidden) load(true); });
+  document.addEventListener('tvchange', () => {
+    if (topErr && $('#error').textContent === topErr) showError(''); // 관리자용 차량 오류가 프로젝터 화면에 남지 않게
+    if (!inTv() && !document.hidden) load(true);
+  });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) auto(); });
   setTimeout(auto, 800); // 처음 한 번(board.html 의 첫 새로고침 뒤)
 
