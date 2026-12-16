@@ -12,11 +12,11 @@ npm test                     # = node run.mjs smoke : DB 올리기 → 명단 �
 
 ## 돌리는 방식
 
-- **작업 중:** 고친 부분의 묶음만 돌려요. 화면이면 `node run.mjs <묶음> [시나리오 번호...]`(smoke·draw·score·reset·admin·shuffle·visit·timer·chosung), DB 함수면 그 셸 시험 하나(`bash tests/…_test.sh`, 기본은 통계 판 수가 수백 번이라 빨라요).
-- **PR 직전 한 번:** `node run.mjs all --full` — 브라우저 묶음 9개와 DB 셸 시험 6개를 동시에 돌리고, 셸 시험의 통계 판 수를 수천 번으로 늘려요.
+- **작업 중:** 고친 부분의 묶음만 돌려요. 화면이면 `node run.mjs <묶음> [시나리오 번호...]`(smoke·draw·score·reset·admin·shuffle·visit·timer·chosung·dashboard), DB 함수면 그 셸 시험 하나(`bash tests/…_test.sh`, 기본은 통계 판 수가 수백 번이라 빨라요).
+- **PR 직전 한 번:** `node run.mjs all --full` — 브라우저 묶음 10개와 DB 셸 시험 6개를 동시에 돌리고, 셸 시험의 통계 판 수를 수천 번으로 늘려요.
 
 `node run.mjs all [--full] [-j N] [묶음...]`
-- 묶음 이름: `draw score admin visit timer chosung shuffle reset smoke`(브라우저)·`rules-db shuffle-db car-db visit-db open-db chosung-db`(셸). 이름을 주면 그것만 돌려요(예: `node run.mjs all draw rules-db`).
+- 묶음 이름: `draw score admin visit timer chosung dashboard shuffle reset smoke`(브라우저)·`rules-db shuffle-db car-db visit-db open-db chosung-db`(셸). 이름을 주면 그것만 돌려요(예: `node run.mjs all draw rules-db`).
 - 가장 긴 `draw`는 세 몫(`draw.1`~`draw.3`), `score`는 두 몫으로 나눠 따로 돌려요(`TEST_SHARD=k/n`: 고른 시나리오를 차례로 n 몫에 돌려 가며 나눔). 몫 하나만 다시 돌릴 때는 `node run.mjs all draw.2`.
 - `-j N`: 동시에 돌릴 수(기본은 CPU 수의 절반, 최대 묶음 수). 지난번에 오래 걸린 묶음부터 시작해요(`tests/.out/all/times.json`).
 - `--full`: 셸 시험에 `FULL=1`을 넘겨요(브라우저 묶음은 그대로).
@@ -63,6 +63,7 @@ npm test                     # = node run.mjs smoke : DB 올리기 → 명단 �
 | 관리자 페이지 정렬 시험(차량 열·분류 단추·엑셀 열·**정원(운전자 포함) 표시**·마감 안내(마감 전·후·열어 둔 채 넘김)·자유시간 복사·발표용 링크·프로젝터 보기(차량 안 받기)·390px(누르는 자리·표 안 넘침)·명단 추가 오류·칸 통일·칸 순서·열림 기억·아침 메뉴/점심/자유시간 세 칸 같은 구성과 직접 고치기 토글·복사·**초성 게임 칸**(26번, 카테고리 드롭다운 포함)) | `node run.mjs admin` (= `npm run test:admin`, 약 1분) |
 | 사전 답사 화면(`visit.html`) 시험(비밀번호 없이 열림·권한·지우기·모두 해제의 비밀번호 상자·목록·체크와 진행률·담당 메모·추가·고치기 숨김·모두 해제·제목·여러 사람·실패·초기화와의 관계·화면 크기) | `node run.mjs visit [시나리오 번호...]` (= `npm run test:visit`, 약 1분) |
 | 스톱워치·타이머 화면(`timer.html`) 시험(비밀번호 없이 열림·DB 안 씀·[스톱워치][타이머] 탭·시간 계산·mp3 `<audio>` 브금(가짜 audio)·화면 크기) | `node run.mjs timer [시나리오 번호...]` (= `npm run test:timer`, 약 25초) |
+| 팀·방 대시보드(`dashboard.html`) 시험(명단 = DB·미배정 수·새로 고침 없는 갱신·1920×1080 한 화면(몰림·긴 이름)·전체 화면·390px·링크. `SHOT_DIR=폴더`면 화면 갈무리) | `node run.mjs dashboard` |
 | 초성 게임 화면(`chosung.html`) 시험(비밀번호 없이 열림·카테고리 고르기→초성만→힌트→정답이 초성 자리에서 차례로 채워짐+폭죽·이전/다음/키보드·매번 섞기·문제 없음 안내·화면 크기·동작 줄이기(바로 바뀜)·읽기 실패·다른 화면 링크 없음, 시나리오 12개) | `node run.mjs chosung [시나리오 번호...]` |
 
 `visit.mjs`(사전 답사 화면 시험): 사전 답사 화면(`visit.html`·`visit.js`·`visit.css`)을 비밀번호 없이 열어(입구·잠그기 없음, 체크리스트가 열자마자 만들어져요) 화면에서 눌러 DB(`site_visit_items`·`config`)가 어떻게 바뀌는지 봐요. 함수 자체의 시험은 `tests/visit_db_test.sh` 가 따로 하므로 여기서는 화면+DB 연동 위주예요. 견본 구역(`견본 구역 A·B·C`)과 항목(`견본 확인 항목 N`)만 쓰고 사람 이름은 넣지 않아요. 시나리오마다 `site_visit_items` 를 비우고 다시 채워 서로 독립이고, `node run.mjs visit 1 3` 처럼 번호를 골라 돌릴 수 있어요. 열세 시나리오: ① 비밀번호 없이 열림·권한(열자마자 체크리스트(`.visit-item`·진행률)가 보이고 비밀번호 입력·입구(`#loginView`)·잠그기가 없음, 체크·추가·제목을 하는 동안 비밀번호 상자가 안 뜨고 부른 함수는 `open_visit_list`·`open_visit_update`·`open_visit_add`·`open_visit_title_set` 뿐(관리자 함수 `visit_*`·`board_state` 요청 0건)·`confirm`·`prompt`·`alert` 없음, **지우기**·**체크 모두 해제**만 화면 안 비밀번호 상자(`#pwDlg`, 비밀번호 칸 `#pwInput` type=password, `form` 이 아니라 브라우저가 저장 창을 안 띄움, 취소하면 요청 없음)를 띄움, `visit.html` 의 noindex, `board.html` 에는 `#visitCard`·`visit.js`·`visit.css` 없이 `#visitLink`(→ `visit.html`)만 있음, 참가자·발표용 화면에 visit 링크·`#visitCard`·`visit.js` 없음, 비밀번호 없음·틀림이면 관리자 함수 `visit_*` 여섯 개 모두 거부(거부된 뒤 항목·체크·제목 그대로), anon 이 표를 직접 읽고 쓰면 거부 — 대리 서버는 표 REST 를 흉내 내지 않아 anon 역할로 SQL 을 직접 실행) ② 목록(구역·항목이 시트 순서대로 묶임·제목·빈 목록) ③ 체크와 진행률(즉시 바뀜·DB·해제·새로 고침·`VisitProgress` 경계 0개·1/3·2/3·전부·999/1000→99%·1/300→1%) ④ 담당·메모 저장(바뀐 키 하나만 전송) ⑤ 추가(기존·새 구역·빈 값·보이지 않는 글자 막힘·분모 즉시 +1·연타 한 건) ⑥ 고치기·숨김(지우기를 누르면 비밀번호 상자·맞게 넣으면 `visit_hide`, DB 에는 `hidden=true` 로 남음) ⑦ 체크 모두 해제(비밀번호 상자·맞게 넣으면 `visit_uncheck_all`) ⑧ 제목 ⑨ 여러 사람(두 브라우저·`page.clock` 으로 20초 폴링 빨리 감기·같은 항목 다른 칸 동시 편집·입력 중 덮어쓰기 방지·다른 사람이 지운 항목의 줄 보존·잠그면 읽기 멈춤) ⑩ 실패(`visit_update` 400 이면 체크 되돌림·`visit_list` 실패 뒤 복구·예전 DB) ⑪ 전체·항목별 초기화가 사전 답사 자료를 안 건드림 ⑫ 360·390·1280px 에서 가로 넘침 없음·누르는 자리 44px·입력 글자 16px ⑬ 휴대폰 폭에서 접힌 줄(상세 단추)·머리의 관리자 페이지 링크도 44px. 시나리오 ⑪ 은 관리자 페이지(`board.html`)에서 초기화를 누르고 사전 답사 화면에서 결과를 봐요. 모든 브라우저 context 에 `guardNetwork` 를 걸어 운영 요청 0건을 확인해요.
