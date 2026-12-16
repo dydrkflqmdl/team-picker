@@ -12,8 +12,8 @@ body.dashboard { display: flex; flex-direction: column; min-height: 100vh; min-h
 #board h2 { margin: 0 0 .25em; font-size: 1em; }
 #board h2 small { margin-left: .5em; font-size: .75em; font-weight: 600; color: var(--muted); }
 .cards { flex: 1; display: flex; gap: .4em; }
-.group { min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: .4em; overflow: hidden; }
-.group h3 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 .4em; margin: 0; padding: .25em .5em; font-size: 1em; }
+.group { min-width: min-content; background: var(--card); border: 1px solid var(--line); border-radius: .4em; overflow: hidden; }
+.group h3 { display: flex; justify-content: space-between; gap: .35em; margin: 0; padding: .3em .45em; font-size: .8em; white-space: nowrap; }
 :where(.group h3) { background: var(--line); } /* 우선순위를 낮춰 style.css 의 팀 색(.team-*)이 이기게 */
 .group h3 span { font-size: .75em; align-self: center; opacity: .85; }
 .group ul { display: flex; flex-wrap: wrap; align-content: flex-start; gap: .15em .7em; margin: 0; padding: .4em .5em; list-style: none; }
@@ -26,5 +26,7 @@ body.dashboard { display: flex; flex-direction: column; min-height: 100vh; min-h
   body.dashboard { padding: 12px; }
   .top { flex-wrap: wrap; gap: 8px; }
   #board { font-size: 16px; gap: 16px; }
+  .group { min-width: 0; }
+  .group h3 { font-size: 1em; }
   .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
 }

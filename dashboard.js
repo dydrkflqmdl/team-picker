@@ -30,7 +30,7 @@
     board.style.fontSize = '';
     if (matchMedia('(max-width: 700px)').matches) return;
     const root = document.documentElement;
-    const fits = () => root.scrollHeight <= root.clientHeight && [...board.querySelectorAll('.group ul, .group h3')].every((e) => e.scrollWidth <= e.clientWidth);
+    const fits = () => root.scrollHeight <= root.clientHeight && [...board.querySelectorAll('.cards, .group ul, .group h3')].every((e) => e.scrollWidth <= e.clientWidth);
     let lo = 8, hi = Math.max(lo, Math.round(innerHeight / 24));
     while (lo < hi) {
       const mid = Math.ceil((lo + hi) / 2);
@@ -56,7 +56,7 @@
         if (next !== sig) { render(people); sig = next; } else if (hadError) fit();
       } catch (e) {
         $('#loading').hidden = true;
-        showError(`${ready ? '연결이 불안정해요. 마지막으로 받은 명단이에요.' : '명단을 불러오지 못했어요. 자동으로 다시 시도해요.'} ${e.message}`);
+        showError(ready ? '연결이 불안정해요. 마지막으로 받은 명단이에요. 자동으로 다시 시도해요.' : `명단을 불러오지 못했어요. 자동으로 다시 시도해요. ${e.message}`);
         fit();
       }
     }

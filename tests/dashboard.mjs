@@ -63,6 +63,10 @@ export async function dashboardTests() {
         if (r.left < box.left - .5 || r.right > box.right + .5 || r.bottom > box.bottom + .5) bad.push(`${g.dataset.key}: ${el.textContent}`);
       }
     }
+    for (const h of document.querySelectorAll('.group h3')) {
+      const s = getComputedStyle(h);
+      if (h.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom) > parseFloat(s.lineHeight) + 1) bad.push(`제목이 두 줄: ${h.textContent}`);
+    }
     return { bad, w: root.scrollWidth - root.clientWidth, h: root.scrollHeight - root.clientHeight, font: parseFloat(document.querySelector('#board').style.fontSize) || 0 };
   });
   const oneScreen = async (page, label) => {
@@ -82,7 +86,7 @@ export async function dashboardTests() {
     await same(page, '[명단] 팀 4칸·방 7칸의 이름이 DB 그대로');
     eq([await missing(page, 'team'), await missing(page, 'room')], [[], []], '[미배정] 0명이면 표시 없음');
     eq(await page.locator('section[data-field="team"] h3').allTextContents(), await page.evaluate(() => TEAM_KEYS.map((t) => `${TEAMS[t]} ${document.querySelectorAll(`[data-key="${t}"] li`).length}명`)), '[팀] 이름은 common.js 의 TEAMS');
-    eq(await page.locator('section[data-field="team"] h3').evaluateAll((els) => els.map((e) => e.className)), TEAM_IDS.map((t) => `team-${t}`), '[팀] 색은 style.css 의 .team-*');
+    eq(await page.locator('section[data-field="team"] h3').evaluateAll((els) => els.map((e) => e.className)), await page.evaluate(() => TEAM_KEYS.map((t) => `team-${t}`)), '[팀] 색은 style.css 의 .team-*');
     eq(await page.evaluate(() => TEAM_KEYS.filter((t) => {
       const probe = document.body.appendChild(Object.assign(document.createElement('i'), { className: `team-${t}` }));
       const want = getComputedStyle(probe), got = getComputedStyle(document.querySelector(`[data-key="${t}"] h3`));
@@ -127,7 +131,7 @@ export async function dashboardTests() {
     await db.query('update public.people set name = $1 where id = 9', ['<img src=x onerror="window.__x=1">']);
     await follow(page, () => document.querySelector('#board').textContent.includes('onerror'));
     await same(page, '[긴 이름·같은 이름] 같은 이름만 부서를 붙임');
-    await oneScreen(page, '몰림 + 긴 이름');
+    ok((await oneScreen(page, '몰림 + 긴 이름')).font >= 24, '[몰림 + 긴 이름] 글자 24px 이상');
     eq(await page.evaluate(() => [document.querySelectorAll('#board img').length, window.__x ?? null]), [0, null], '[HTML 이름] 태그로 안 들어감');
 
     // 4. 읽기 실패: 마지막 값 유지 + 안내, 복구하면 안내 사라짐
@@ -135,6 +139,7 @@ export async function dashboardTests() {
     server.missing.add('open_draw_people');
     await follow(page, () => document.querySelector('#error').textContent.startsWith('연결이 불안정해요'));
     eq(await shown(page, 'team'), before, '[실패] 마지막 명단 유지');
+    eq(await page.locator('#error').textContent(), '연결이 불안정해요. 마지막으로 받은 명단이에요. 자동으로 다시 시도해요.', '[실패] "다시 눌러 주세요" 없이 자동 재시도만 안내');
     await oneScreen(page, '실패 안내가 뜬 상태');
     const first = await open();
     await first.goto(`${server.url}/dashboard.html`);
