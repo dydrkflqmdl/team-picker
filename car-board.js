@@ -30,7 +30,6 @@
     .cars .room .car-drv { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 4px; margin: -2px 0 6px; font-size: 14px; }
     .cars .room .car-drv b { margin-right: 4px; }
     .cars .room .car-drv.none { color: var(--muted); font-size: 13px; }
-    .cars .room .car-roul { margin: 0 0 6px; padding: 4px 8px; border-radius: 8px; background: var(--chip); font-size: 13px; line-height: 1.5; }
     .car-drv-tag { margin-left: auto; padding: 1px 8px; border-radius: 999px; background: var(--chip); color: var(--muted); font-size: 12px; font-weight: 700; }
     .car-row label { display: flex; gap: 6px; align-items: center; margin: 0; font-size: 13px; color: var(--muted); }
     #carMsg.err { color: var(--danger); }
@@ -46,7 +45,7 @@
     }`;
   document.head.appendChild(css);
 
-  let data = null;      // { cars, people, drive } 마지막으로 받은 것(drive: 운전 룰렛 정보, 예전 DB·설정 없음은 null)
+  let data = null;      // { cars, people } 마지막으로 받은 것
   let sig = '';         // 마지막으로 그린 내용(같으면 다시 그리지 않음)
   let seq = 0;          // 늦게 온 예전 답을 버리기 위한 번호
   let loading = false;
@@ -59,33 +58,15 @@
 
   // 보이는 차량 이름: "1호차 · 가온님 차량"(문구가 없으면 이름만)
   const fullName = (c) => (c.label ? `${c.name} · ${c.label}` : c.name);
-  // 운전 룰렛(쏠라티): 열리는 시각을 한국 시간 "12/17(목) 0시"(분이 있으면 "0시 30분")로
-  const kst = (iso) => {
-    const o = Object.fromEntries(new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })
-      .formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
-    return `${o.month}/${o.day}(${o.weekday}) ${Number(o.hour)}시${Number(o.minute) ? ` ${Number(o.minute)}분` : ''}`;
-  };
-  // 갈 때·올 때 운전: [갈 때 글, 올 때 글, 한 줄로 합친 글(후보 한 명이고 둘 다 정해졌을 때만)]
-  function driveSteps(dr) {
-    const one = dr.people.length === 1 && dr.go && dr.back;
-    const who = (x) => (x ? `${x.name}(${x.dept})` : dr.opened ? '아직 안 정했어요' : `${kst(dr.open_at)}부터`);
-    return { go: who(dr.go), back: who(dr.back), both: one ? `${dr.go.name}(${dr.go.dept})` : '' };
-  }
-  // 후보 전원이 차량을 뽑았는지: "3/5명 뽑음"(서버가 picked·total 을 줄 때만, 예전 DB 는 ''). step 'wait' 면 전원이 뽑을 때까지 참가자는 못 돌림(읽기 전용 표시)
-  const pickedOf = (dr) => (Number.isFinite(dr.picked) && Number.isFinite(dr.total) ? `${dr.picked}/${dr.total}명 뽑음` : '');
-  const driveLine = (dr) => {
-    if (!dr.people.length) return '<p class="car-roul"><b>운전 룰렛:</b> 후보 없음(운전 후보가 아직 이 차량에 안 탔어요)</p>';
-    const cand = dr.people.map((x) => `${esc(x.name)}(${esc(x.dept)})`).join(' · ');
-    const s = driveSteps(dr), pk = pickedOf(dr);
-    return `<p class="car-roul"><b>운전 룰렛:</b> 후보 ${cand}${pk ? ` (${pk})` : ''}<br>`
-      + (dr.step === 'wait' ? '후보 전원이 뽑으면 돌릴 수 있어요'
-        : s.both ? `갈 때·올 때 모두 <b>${esc(s.both)}</b>` : `갈 때 <b>${esc(s.go)}</b> · 올 때 <b>${esc(s.back)}</b>`) + '</p>';
-  };
   // 운전자: 없으면 null, 명단에 있으면 그 사람, 명단에서 지워졌으면 { missing: true, id }
   const driverOf = (c) => (c.driver == null ? null : data.people.find((p) => p.id === c.driver) || { missing: true, id: c.driver });
   // 운전자로 지정된 사람 id(명단에 있는 사람만)
   const driverIds = () => new Set(data.cars.map((c) => c.driver).filter((id) => id != null && data.people.some((p) => p.id === id)));
 
+  // 정원(seats)은 운전자 포함 인원. 명단에 있는 운전자만 한 자리를 차지함(명단에서 지워진 운전자는 운전자 없음으로 셈)
+  const drvN = (c) => (c.drv && !c.drv.missing ? 1 : 0);
+  const usedOf = (c) => c.riders.length + drvN(c);   // 지금 탄 사람 수(운전자 포함)
+  const freeOf = (c) => Math.max(0, c.seats - usedOf(c)); // 손님이 더 탈 수 있는 자리
   // 차량마다 탄 손님(뽑은 차례) · 아직 안 뽑은 사람(운전자 제외) · 목록에 없는 차량에 든 사람
   function groups() {
     const cars = data.cars, ids = new Set(cars.map((c) => c.id)), drv = driverIds();
@@ -119,9 +100,9 @@
       return `<p class="car-drv"><b>운전:</b>${esc(d.name)} <span class="hint">${d.title ? esc(d.title) + ' · ' : ''}${esc(d.dept)}</span>${move ? ' <span class="car-drv-tag" title="운전자는 차량 목록 고치기에서 바꿔요">운전자</span>' : ''}</p>`;
     };
     const box = (c) => {
-      const full = c.riders.length >= c.seats;
-      return `<div class="room"><h3><span>${esc(c.name)}${full ? '<span class="car-full">꽉 참</span>' : ''}${c.label ? `<span class="car-lbl">${esc(c.label)}</span>` : ''}</span><span>${c.riders.length}/${c.seats}명${c.auto ? '(자동)' : ''}</span></h3>
-        ${drvLine(c)}${data.drive && data.drive.car === c.id ? driveLine(data.drive) : ''}<ol>${c.riders.map((p, i) => `<li><span class="n">${i + 1}</span><span>${person(p)}</span>${move ? pick(p) : ''}</li>`).join('') || '<li class="empty">아직 없어요</li>'}</ol></div>`;
+      const full = usedOf(c) >= c.seats;
+      return `<div class="room"><h3><span>${esc(c.name)}${full ? '<span class="car-full">꽉 참</span>' : ''}${c.label ? `<span class="car-lbl">${esc(c.label)}</span>` : ''}</span><span>${usedOf(c)}/${c.seats}명${c.auto ? '(자동)' : ''}</span></h3>
+        ${drvLine(c)}<ol>${c.riders.map((p, i) => `<li><span class="n">${i + 1}</span><span>${person(p)}</span>${move ? pick(p) : ''}</li>`).join('') || '<li class="empty">아직 없어요</li>'}</ol></div>`;
     };
     let html = list.map(box).join('');
     if (lost.length) html += `<div class="room"><h3><span>목록에 없는 차량</span><span>${lost.length}명</span></h3>
@@ -141,13 +122,13 @@
   function warn(list, yet) {
     const el = $('#carWarn');
     if (!el) return false;
-    const over = list.filter((c) => c.riders.length > c.seats);
+    const over = list.filter((c) => usedOf(c) > c.seats);
     const autos = list.filter((c) => c.auto);
     const n = autos.map((c) => c.riders.length);
     const spread = !yet.length && autos.length >= 2 && Math.max(...n) - Math.min(...n) >= 2;
     const html = (over.length || spread)
-      ? `탑승 인원이 어긋났어요. 안 온 사람이 명단에 남아 있는지 확인하고, <b>직접 옮기기</b>로 인원이 많은 차량의 한 명을 적은 차량으로 옮기세요.<small>지금 ${list.map((c) => `${esc(c.name)} ${c.riders.length}명`).join(' · ')}`
-        + ` (정원 ${list.map((c) => `${c.seats}명${c.auto ? '(자동)' : ''}`).join(' · ')}).${over.length ? ` 정원보다 많이 탄 차량: ${over.map((c) => esc(c.name)).join(' · ')}.` : ''}</small>`
+      ? `탑승 인원이 어긋났어요. 안 온 사람이 명단에 남아 있는지 확인하고, <b>직접 옮기기</b>로 인원이 많은 차량의 한 명을 적은 차량으로 옮기세요.<small>지금 ${list.map((c) => `${esc(c.name)} ${usedOf(c)}명`).join(' · ')}`
+        + ` (정원(운전자 포함) ${list.map((c) => `${c.seats}명${c.auto ? '(자동)' : ''}`).join(' · ')}).${over.length ? ` 정원보다 많이 탄 차량: ${over.map((c) => esc(c.name)).join(' · ')}.` : ''}</small>`
       : '';
     el.hidden = !html;
     if (el.innerHTML !== html) el.innerHTML = html;
@@ -162,7 +143,7 @@
     try {
       const d = await rpc('board_cars', { p_code: code });
       if (mine !== seq) return false;
-      data = { cars: (d && d.cars) || [], people: (d && d.people) || [], drive: (d && d.drive) || null };
+      data = { cars: (d && d.cars) || [], people: (d && d.people) || [] };
       if (msgEl.dataset.load) { say(''); delete msgEl.dataset.load; }
       render();
       // 한눈에 보기·분류 단추가 차량을 쓰므로, 차량 자료가 바뀌었을 때만 board.html 에 알림(같은 내용이면 그쪽 표를 다시 그리지 않음)
@@ -210,9 +191,7 @@
     const { list, lost, yet } = groups();
     const names = (a) => a.map((p) => p.name).join(', ') || '없음';
     const drvText = (d) => (!d ? '' : d.missing ? '운전 명단에 없음 · ' : `운전 ${d.name} · `);
-    const dr = data.drive, ds = dr && driveSteps(dr), rc = dr && data.cars.find((c) => c.id === dr.car);
-    const text = [...list.map((c) => `${fullName(c)}(${drvText(c.drv)}${c.riders.length}/${c.seats}): ${names(c.riders)}`),
-      ...(dr ? [`${rc ? rc.name : dr.car} 운전 룰렛(후보 ${names(dr.people)}${pickedOf(dr) ? ` · ${pickedOf(dr)}` : ''}): ${dr.step === 'wait' ? '후보 전원이 뽑으면 돌릴 수 있어요' : ds.both ? `갈 때·올 때 모두 ${ds.both}` : `갈 때 ${ds.go} · 올 때 ${ds.back}`}`] : []),
+    const text = [...list.map((c) => `${fullName(c)}(${drvText(c.drv)}${usedOf(c)}/${c.seats}): ${names(c.riders)}`),
       ...(lost.length ? [`목록에 없는 차량(${lost.length}): ${names(lost)}`] : []),
       ...(yet.length ? [`아직 안 뽑음(${yet.length}): ${names(yet)}`] : [])].join('\n');
     const box = $('#carCopyBox');
@@ -263,7 +242,7 @@
     const missing = c.driver != null && !data.people.some((p) => p.id === c.driver);
     r.innerHTML = `<input class="car-name" maxlength="30" autocomplete="off" placeholder="차량 이름(예: 1호차)" aria-label="차량 이름" value="${esc(c.name)}" />`
       + `<input class="car-label" maxlength="30" autocomplete="off" placeholder="문구(예: ○○님 차량)" aria-label="문구" value="${esc(c.label || '')}" />`
-      + `<label>정원 <input class="car-seats" type="number" inputmode="numeric" min="1" max="99" placeholder="자동" aria-label="정원(비우면 자동)" value="${c.auto || c.seats == null ? '' : esc(c.seats)}" />명</label>`
+      + `<label>정원(운전자 포함) <input class="car-seats" type="number" inputmode="numeric" min="1" max="99" placeholder="자동" aria-label="정원(운전자 포함, 비우면 자동)" value="${c.auto || c.seats == null ? '' : esc(c.seats)}" />명</label>`
       + `<label>운전자 ${driverSelect(c.driver)}</label>`
       + '<button type="button" class="sm danger car-del">빼기</button>'
       + (missing ? '<p class="car-drv-warn">운전자가 명단에서 지워졌어요. 다른 사람을 고르거나 \'운전자 없음\'으로 바꿔 저장해 주세요.</p>' : '');
@@ -336,7 +315,7 @@
   //   carText(id)    백업 CSV 의 탑승 차량 칸: 손님이면 차량 이름, 운전자면 "1호차(운전)", 없으면 ''
   //   removeNote(id) 명단에서 지울 때 확인 문구에 덧붙일 말(운전자·손님이면)
   //   riders()       초기화 확인 문구에 넣을 탑승 차량이 정해진 손님 수(운전자 제외). 새로 받아서 세고, 못 받으면 null
-  //   seats()        자동 섞기 확인 문구용 { cars, total, free }(받아 둔 자료만 읽음)
+  //   seats()        자동 섞기 확인 문구용 { cars, total(손님 자리 합 = 정원 − 운전자), free(지금 남은 손님 자리 합) }(받아 둔 자료만 읽음)
   //   ready() · carKey(id) · carKeys() · carName(key) · isDriver(id)   한눈에 보기·분류 단추용(받아 둔 자료만 읽음, 새로 받지 않음).
   //                  자료를 아직 못 받았으면 ready() 는 false, carKey 는 '', carKeys 는 []. 차량 자료가 바뀌면 document 에 'carboard' 이벤트
   const drivingCar = (id) => (data ? data.cars.find((c) => c.driver === id) : null);
@@ -367,18 +346,8 @@
     seats() {
       if (!data) return null;
       const { list } = groups();
-      return { cars: list.length, total: list.reduce((s, c) => s + (c.seats || 0), 0), free: list.reduce((s, c) => s + Math.max(0, (c.seats || 0) - c.riders.length), 0) };
+      return { cars: list.length, total: list.reduce((s, c) => s + Math.max(0, (c.seats || 0) - drvN(c)), 0), free: list.reduce((s, c) => s + freeOf(c), 0) };
     },
-    // 백업·엑셀의 맨 끝 열 "운전 룰렛"(후보인 사람만: "후보" · "갈 때 운전" · "올 때 운전" · "갈 때·올 때 운전"). 룰렛 설정이 없는 DB 면 hasDrive() 가 false 라 열 자체를 안 넣음
-    hasDrive() { return !!(data && data.drive); },
-    driveText(id) {
-      const dr = data && data.drive;
-      if (!dr || !backupFresh || !dr.people.some((x) => x.id === id)) return '';
-      const g = dr.go && dr.go.id === id, b = dr.back && dr.back.id === id;
-      return g && b ? '갈 때·올 때 운전' : g ? '갈 때 운전' : b ? '올 때 운전' : '후보';
-    },
-    // 초기화 확인 문구용: 저장된 갈 때·올 때 운전자 수(0~2). 새로 받아서 세고, 못 받으면 null
-    async driveSaved() { return (await load(true)) && data ? (data.drive ? [data.drive.go, data.drive.back].filter(Boolean).length : 0) : null; },
     carText(id) {
       if (!data || !backupFresh) return '';
       const d = drivingCar(id);

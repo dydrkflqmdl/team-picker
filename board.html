@@ -335,6 +335,7 @@
         <a class="btn admin-only" id="visitLink" href="visit.html">사전 답사 화면</a><!-- 12/8 현장 답사 체크리스트(visit.html, 비밀번호 없이 열림). 프로젝터 보기에서는 숨김 -->
         <a class="btn admin-only" id="timerLink" href="timer.html">스톱워치 · 타이머</a><!-- 프로젝터에 띄우는 스톱워치·타이머·브금 화면(timer.html, 비밀번호 없이 열림). 프로젝터 보기에서는 숨김 -->
         <a class="btn admin-only" id="chosungLink" href="chosung.html">초성 게임</a><!-- 초성 게임 화면(chosung.html, 비밀번호 없이 열림). 문제는 아래 '초성 게임' 칸에서 넣음. 프로젝터 보기에서는 숨김 -->
+        <a class="btn admin-only" id="dashboardLink" href="dashboard.html">팀·방 대시보드</a>
       </span>
     </div>
     <!-- 마지막 갱신 · 프로젝터 보기 · 이 기기에서 비밀번호 지우기(로그인한 뒤에만 보임) + 그 아래 프로젝터 보기 경고 -->
@@ -417,7 +418,6 @@
       <p class="msg hint-line" id="carNote">운전자는 뽑지 않고 차량이 정해져 있어요. 나머지 전원은 차량 수대로 반씩 나눠 타요. 차량 뽑기는 마감이 없어서, 차량을 비우면 그 사람이 다시 뽑을 수 있어요.</p>
       <div class="teamwarn" id="carWarn" role="alert" hidden></div>
       <p class="teamwarn" id="carFixedErr" role="alert" hidden>차량 고정 설정(car_fixed) 형식이 틀려 고정이 아무도 적용되지 않았어요</p>
-      <p class="teamwarn" id="carPoolErr" role="alert" hidden>운전 후보 설정(car_drive_pool) 형식이 틀려 후보 규칙과 운전 룰렛이 적용되지 않았어요</p>
       <div class="cars" id="carView"></div>
       <!-- 칸 아래 도구 줄: 맨 앞 두 단추는 자동 섞기(팀·객실표·탑승 차량 세 칸이 같은 이름·자리·확인 — 아래 스크립트의 SHUFFLE · runShuffle) -->
       <div class="row tools2">
@@ -618,7 +618,6 @@
           <button class="danger sm" id="resetLunch" type="button" data-reset-item="lunch">점심 초기화</button>
           <button class="danger sm" id="resetAct" type="button" data-reset-item="activity">자유시간 초기화</button>
           <button class="danger sm" id="resetCar" type="button" data-reset-item="car">탑승 차량 초기화</button>
-          <button class="danger sm" id="resetDrive" type="button" data-reset-item="drive">쏠라티 운전 초기화</button>
           <button class="danger sm" id="resetScore" type="button" data-reset-item="score">점수 초기화</button>
         </div>
         <p class="msg" id="resetMsg" role="status"></p>
@@ -653,7 +652,6 @@
   let people = [];
   let teamExcludeError = false; // board_state 의 team_exclude_error: 팀 제외 설정 형식이 틀려 아무도 안 빠진 상태(예전 DB 는 필드 없음 = false)
   let carFixedError = false; // board_state 의 car_fixed_error: 차량 고정 설정(config car_fixed) 형식이 틀린 상태(예전 DB 는 필드 없음 = false)
-  let carPoolError = false; // board_state 의 car_drive_pool_error: 운전 후보 설정(config car_drive_pool) 형식이 틀린 상태(예전 DB 는 필드 없음 = false)
   let teamFixedError = false; // board_state 의 team_fixed_error: 팀 직접 지정 설정(config team_fixed) 형식이 틀린 상태(예전 DB 는 필드 없음 = false)
   // 팀 방식(수정 줄의 팀 칸): 직접 지정 'fixed:red' · 제외 'exclude' · 자동 'auto'. team_fixed 는 예전 DB 에는 없음(= 자동·제외만)
   const isFixed = (p) => !!p.team_fixed && !!p.team;
@@ -740,7 +738,6 @@
     $('#teamExcludeErr').hidden = !teamExcludeError;
     $('#teamFixedErr').hidden = !teamFixedError;
     $('#carFixedErr').hidden = !carFixedError;
-    $('#carPoolErr').hidden = !carPoolError;
 
     $('#totalCount').textContent = `총 ${people.length}명`;
     if (editing != null && !people.some((p) => p.id === editing)) { // 고치던 사람이 그사이 명단에서 빠짐: 줄을 닫고 그 사실을 알림
@@ -1035,10 +1032,8 @@
     const cell = (v) => `"${String(v ?? '').replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
     // 탑승 차량 칸: car-board.js 가 받아 둔 차량(운전자는 "1호차(운전)"). 받기 전이거나 car-board.js 가 없으면 빈칸
     const carOf = (p) => (window.carBoard ? window.carBoard.carText(p.id) : '');
-    // 운전 룰렛 설정이 있는 DB 면 맨 끝에 "운전 룰렛" 열(후보인 사람만 값이 있음)을 더함. 없으면 예전 열 그대로
-    const drv = window.carBoard && window.carBoard.hasDrive();
-    const lines = [['부서', '이름', '직급', '성별', '구분', '탑승 차량', '아침 메뉴', '점심', '자유시간', '객실', '팀', ...(drv ? ['운전 룰렛'] : [])],
-      ...list.map((p) => [p.dept, p.name, p.title, p.gender, p.is_exec ? '임원' : '직원', carOf(p), MENUS[p.menu], LUNCHES[lunchOf(p)], ACTS[p.activity], ROOMS[p.room], TEAMS[p.team], ...(drv ? [window.carBoard.driveText(p.id)] : [])])];
+    const lines = [['부서', '이름', '직급', '성별', '구분', '탑승 차량', '아침 메뉴', '점심', '자유시간', '객실', '팀'],
+      ...list.map((p) => [p.dept, p.name, p.title, p.gender, p.is_exec ? '임원' : '직원', carOf(p), MENUS[p.menu], LUNCHES[lunchOf(p)], ACTS[p.activity], ROOMS[p.room], TEAMS[p.team]])];
     return String.fromCharCode(0xFEFF) + lines.map((r) => r.map(cell).join(',')).join('\r\n'); // 맨 앞의 U+FEFF(BOM): 엑셀이 한글을 깨뜨리지 않게
   }
   // 글을 파일로 내려받으려고 시도함. 인앱 브라우저·다운로드 차단에서는 받아지지 않아도 오류가 나지 않을 수 있으므로 호출한 쪽이 사람에게 확인을 받아야 함
@@ -1506,7 +1501,6 @@ Day 3 · 12/19(토) — 함께 만드는 내년
       teamExcludeError = !!data.team_exclude_error;
       teamFixedError = !!data.team_fixed_error;
       carFixedError = !!data.car_fixed_error;
-      carPoolError = !!data.car_drive_pool_error;
       conf = { schedule: data.schedule || '' };
       render();
       if (!csLoaded && !tv) loadChosung(); // 초성 게임 문제는 처음 한 번 받음(제목 줄 숫자) — 이후는 칸을 열거나 고칠 때
@@ -1859,16 +1853,7 @@ Day 3 · 12/19(토) — 함께 만드는 내년
     if (scoreDb === 'old') throw new Error('DB가 아직 새 버전이 아니라 점수를 비우지 못했어요. 진행자(개발 담당)에게 supabase.sql을 다시 적용해 달라고 해 주세요.');
     return rpc('admin_clear', { p_code: code, p_what: 'score' });
   }
-  const OLD_DRIVE_DB = (e) => e.code === 'PGRST202' || (e.code === 'P0001' && e.message.includes('바꿀 수 없는 항목'));
-  async function clearDrive() {
-    try {
-      return await rpc('admin_clear', { p_code: code, p_what: 'car_drive' });
-    } catch (e) {
-      if (OLD_DRIVE_DB(e)) throw new Error('DB가 아직 새 버전이 아니라 쏠라티 운전을 비우지 못했어요. 진행자(개발 담당)에게 supabase.sql을 다시 적용해 달라고 해 주세요.');
-      throw e;
-    }
-  }
-  const RESET_ORDER = ['team', 'room', 'menu', 'lunch', 'activity', 'car', 'drive', 'score'];
+  const RESET_ORDER = ['team', 'room', 'menu', 'lunch', 'activity', 'car', 'score'];
   const RESET_ITEMS = { // n(): 지금 화면 명단에서 지워질 인원(탑승 차량은 car-board.js 에서 새로 받아 셈)
     team: { label: '팀', n: () => people.filter((p) => p.team && !isFixed(p)).length, run: () => rpc('admin_reset', { p_code: code, p_id: null }) }, // 팀·뽑은 시각만(아침 메뉴는 그대로)
     room: { label: '방', n: () => people.filter((p) => p.room).length, run: () => rpc('admin_clear', { p_code: code, p_what: 'room' }) },
@@ -1876,8 +1861,6 @@ Day 3 · 12/19(토) — 함께 만드는 내년
     lunch: { label: '점심', n: () => people.filter((p) => p.lunch).length, run: () => rpc('admin_clear', { p_code: code, p_what: 'lunch' }) },
     activity: { label: '자유시간', n: () => people.filter((p) => p.activity).length, run: () => rpc('admin_clear', { p_code: code, p_what: 'activity' }) },
     car: { label: '탑승 차량', n: () => null, run: () => rpc('admin_clear_cars', { p_code: code }) }, // 손님만 비움(운전자 지정·차량 목록은 그대로)
-    // 쏠라티 운전: 저장된 갈 때·올 때 운전자 결과만 지움(후보·고정 설정은 그대로). 예전 DB 는 이 항목을 몰라 '바꿀 수 없는 항목'으로 거절(PGRST202 도 같게 봄)
-    drive: { label: '쏠라티 운전', n: () => null, run: clearDrive },
     // 팀 점수: 네 팀 점수를 0으로(점수가 0이 아닌 팀 수를 셈. 점수를 아직 못 받았으면 null)
     score: { label: '점수', n: () => (scores ? TEAM_KEYS.filter((t) => scores[t] !== 0).length : null), run: clearScores },
   };
@@ -1911,21 +1894,16 @@ Day 3 · 12/19(토) — 함께 만드는 내년
     await refresh(true); // 지워질 인원을 지금 것으로
     if (keys.includes('score')) await scoreP; // 점수 팀 수도 지금 것으로(명단 그리기는 점수를 기다리지 않으므로 여기서만 기다림)
     const carN = keys.includes('car') && window.carBoard && window.carBoard.riders ? await window.carBoard.riders() : null;
-    const driveN = keys.includes('drive') && window.carBoard && window.carBoard.driveSaved ? await window.carBoard.driveSaved() : null;
     const count = (k) => {
-      if (k === 'drive') return driveN == null ? `${RESET_ITEMS[k].label}(결과 확인 못 함)` : `${RESET_ITEMS[k].label} 결과 ${driveN}건`; // 갈 때·올 때 중 정해진 것
       if (k === 'car') return carN == null ? `${RESET_ITEMS[k].label}(인원 확인 못 함)` : `${RESET_ITEMS[k].label} ${carN}명`;
       if (k === 'score') { const n = RESET_ITEMS.score.n(); return n == null ? `${RESET_ITEMS[k].label}(확인 못 함)` : `${RESET_ITEMS[k].label} ${n}팀`; } // 점수는 사람이 아니라 팀 수
       return `${RESET_ITEMS[k].label} ${RESET_ITEMS[k].n()}명`;
     };
     const kept = keys.length > 1 ? '명단·일정표·차량 목록(운전자 지정 포함)은 그대로 남아요.'
-      : (keys.includes('car') || keys.includes('drive') ? '다른 항목과 명단·일정표·차량 목록(운전자 지정 포함)은 그대로 남아요.' : '다른 항목과 명단·일정표는 그대로 남아요.');
-    const keptRule = keys.some((k) => k === 'car' || k === 'drive')
-      ? (keys.includes('drive') ? ' 저장된 갈 때·올 때 운전자만 지우고 차량 고정·운전 후보 설정은 그대로라 룰렛을 다시 돌릴 수 있어요.'
-        : ' 저장된 쏠라티 운전(갈 때·올 때 운전자) 결과도 함께 지워지고, 차량 고정·운전 후보 설정은 지우지 않아요.') : '';
+      : (keys.includes('car') ? '다른 항목과 명단·일정표·차량 목록(운전자 지정 포함)은 그대로 남아요.' : '다른 항목과 명단·일정표는 그대로 남아요.');
     const keptOut = (keys.includes('team') && people.some((p) => p.team_excluded) ? ' 팀 뽑기에서 빠진 사람 설정도 그대로예요(DB 설정이라 초기화로 안 지워져요).' : '')
       + (keys.includes('team') && people.some(isFixed) ? ' 팀을 직접 지정한 사람의 팀은 그대로 남아요.' : '');
-    if (!confirm(`${title}: ${RESET_ORDER.filter((k) => keys.includes(k)).map(count).join(' · ')}의 기록을 지울까요?\n${resetNote(keys).join('\n')}\n${kept}${keptRule}${keptOut} 되돌릴 수 없어요.`)) return;
+    if (!confirm(`${title}: ${RESET_ORDER.filter((k) => keys.includes(k)).map(count).join(' · ')}의 기록을 지울까요?\n${resetNote(keys).join('\n')}\n${kept}${keptOut} 되돌릴 수 없어요.`)) return;
     const btns = [...document.querySelectorAll('#resetCard button')];
     btns.forEach((b) => { b.disabled = true; });
     const done = [];
@@ -1948,7 +1926,7 @@ Day 3 · 12/19(토) — 함께 만드는 내년
         if (done.includes(k)) { $(sel).textContent = ''; $(sel).classList.remove('err'); }
       }
       try { await reload(); } catch {} // 비밀번호가 바뀐 경우는 refresh 가 입력 화면으로 돌려 놓음
-      if ((done.includes('car') || done.includes('drive')) && window.carBoard) await window.carBoard.refresh();
+      if (done.includes('car') && window.carBoard) await window.carBoard.refresh();
     }
     const closedDue = Date.now() >= CHOICE_DEADLINE && keys.some((k) => DEADLINE_ITEMS.includes(k));
     const cleared = keys.filter((k) => !skipped.includes(k));
@@ -1956,7 +1934,7 @@ Day 3 · 12/19(토) — 함께 만드는 내년
   }
   // 전체 초기화: 팀·아침 메뉴는 한 번에 지우는 admin_reset_all, 나머지는 항목별 함수를 차례로(모두 여섯 번 부름).
   // 점수는 점수 함수가 없는 예전 DB 에서는 비울 것이 없으므로 그 단계만 그냥 지나감
-  $('#resetEvery').addEventListener('click', hold($('#resetEvery'), () => resetItems(RESET_ORDER.filter((k) => k !== 'drive'), '전체 초기화', [ // 쏠라티 운전 결과는 admin_reset_all·admin_clear_cars 가 DB 에서 함께 지움(따로 부르지 않음)
+  $('#resetEvery').addEventListener('click', hold($('#resetEvery'), () => resetItems(RESET_ORDER, '전체 초기화', [
     { keys: ['team', 'menu'], run: () => rpc('admin_reset_all', { p_code: code }) },
     ...['room', 'lunch', 'activity', 'car'].map((k) => ({ keys: [k], run: RESET_ITEMS[k].run })),
     { keys: ['score'], run: () => (scoreDb === 'old' ? SKIP : clearScores()) },
@@ -2407,6 +2385,6 @@ Day 3 · 12/19(토) — 함께 만드는 내년
     autoRefresh();
   });
 </script>
-<script src="car-board.js?v=13"></script>
+<script src="car-board.js?v=14"></script>
 </body>
 </html>

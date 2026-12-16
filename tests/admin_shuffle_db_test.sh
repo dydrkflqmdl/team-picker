@@ -143,7 +143,7 @@ if git -C "$ROOT" cat-file -e "$OLD_REV:supabase.sql" 2>/dev/null; then
   if grep -q 'frees' "$OUT/pick_car_old.sql" && run_file "$OUT/pick_car_old.sql" "$OUT/pick_car_old.log"; then
     ok "예전 pick_car 를 t.pick_car_old 로 설치"
     same=0; total=0; full_seen=
-    for scen in auto_driver fixed_full three; do
+    for scen in fixed_full three; do   # 운전자가 있는 자동 정원은 정원 뜻이 바뀌어(운전자 포함) 예전 판과 일부러 달라서 뺌
       sql "select t.seed29(false)" >/dev/null
       case $scen in
         auto_driver) D=$(sql "select id from people where name = 'M20'"); sql "select admin_set_cars('$CODE', '[{\"id\":\"car1\",\"name\":\"1호차\",\"driver\":$D},{\"id\":\"car2\",\"name\":\"2호차\"}]')" >/dev/null ;;
@@ -158,7 +158,7 @@ if git -C "$ROOT" cat-file -e "$OLD_REV:supabase.sql" 2>/dev/null; then
         if [ "$a" = "$b" ] && [ -n "$a" ] && [[ "$a" != *ERROR* ]]; then same=$((same + 1)); else echo "        다름($scen, $s): 지금 [$a] / 예전 [$b]"; fi
       done
     done
-    eq "세 가지 차량 목록 × 씨앗 5개 = 15판 모두 같음(빈자리 없음 오류 포함)" "15/15" "$same/$total"
+    eq "두 가지 차량 목록(운전자 없음) × 씨앗 5개 = 10판 모두 같음(빈자리 없음 오류 포함)" "10/10" "$same/$total"
     has "비교가 실제로 빈자리 없음까지 닿음(정원 9·7 에 29명)" ":-" "$full_seen"
   else
     ng "예전 pick_car 설치" "$(cat "$OUT/pick_car_old.log" 2>/dev/null)"
@@ -289,7 +289,7 @@ pre=$(sql "select string_agg(name || ':' || car || ':' || car_at, ',' order by n
 eq "안 뽑은 사람만: 비운 0 / 정한 26 / 운전자 M20 건너뜀" "0/26/M20:driver" "$(SHUF car fill)"
 eq "먼저 탄 3명 차량·시각 그대로" "$pre" "$(sql "select string_agg(name || ':' || car || ':' || car_at, ',' order by name) from people where name in ('M01','F01','M07')")"
 c=$(sql "select t.counts()")
-case "$c" in "car1:15,car2:14,none:1"|"car1:14,car2:15,none:1") ok "운전자 빼고 29명 → 15·14(정원 자동 15·15): $c" ;; *) ng "운전자 빼고 29명 → 15·14" "$c" ;; esac
+case "$c" in "car1:14,car2:15,none:1") ok "손님 29명 → 14·15(명단 30명 → 정원 자동 15·15 = 운전자 포함, 운전자 있는 1호차는 손님 14): $c" ;; *) ng "손님 29명 → 14·15" "$c" ;; esac
 eq "정원 넘은 차량 0, 운전자는 차량 칸 비어 있음" "0/" "$(sql "select t.overfull()")/$(sql "select car from people where name = 'M20'")"
 eq "다른 칸 그대로" "$other" "$(sql "select t.rowsig(array['car','car_at'])")"
 st=$(sql "select t.state()"); lg=$(sql "select count(*) from people_log")
@@ -297,7 +297,7 @@ eq "한 번 더: 0/0/운전자만 알려 줌" "0/0/M20:driver" "$(SHUF car fill)
 eq "한 번 더 해도 차량·기록 그대로" "$st|$lg" "$(sql "select t.state()")|$(sql "select count(*) from people_log")"
 eq "전부 새로: 비운 29 / 정한 29" "29/29/M20:driver" "$(SHUF car all)"
 c=$(sql "select t.counts()")
-case "$c" in "car1:15,car2:14,none:1"|"car1:14,car2:15,none:1") ok "전부 새로 뒤 반씩(15·14), 정원 넘은 차량 $(sql "select t.overfull()")대" ;; *) ng "전부 새로 뒤 반씩" "$c" ;; esac
+case "$c" in "car1:14,car2:15,none:1") ok "전부 새로 뒤 14·15, 정원 넘은 차량 $(sql "select t.overfull()")대" ;; *) ng "전부 새로 뒤 14·15" "$c" ;; esac
 eq "전부 새로 뒤 다른 칸 그대로" "$other" "$(sql "select t.rowsig(array['car','car_at'])")"
 eq "차량 목록(운전자 지정)은 그대로" "$(sql "select id from people where name = 'M20'")" "$(sql "select value::jsonb->0->>'driver' from config where key = 'cars'")"
 sql "$PRE_CAR_FULL" >/dev/null
@@ -306,13 +306,13 @@ eq "정원 9·8(17자리)에 29명, 2명 먼저 탐: 정한 15, 나머지 12명�
 eq "자리가 모자라도 정원은 안 넘음" "car1:9,car2:8,none:12/0" "$(sql "select t.counts()")/$(sql "select t.overfull()")"
 
 RUNS_CAR=100; [ "$FULL" = 1 ] && RUNS_CAR=400
-title "탑승 차량: 전부 새로를 ${RUNS_CAR}번 — 판마다 15·14, 사람마다 1호차 확률 1/2, 운전자는 늘 빠짐"
+title "탑승 차량: 전부 새로를 ${RUNS_CAR}번 — 판마다 14·15(운전자 있는 1호차 손님 14), 사람마다 1호차 확률 14/29, 운전자는 늘 빠짐"
 sql "$PRE_CAR" >/dev/null
 $PSQL -c "call t.car_runs('$CODE', $RUNS_CAR)" >"$OUT/car_runs.log" 2>&1 || ng "차량 반복" "$(cat "$OUT/car_runs.log")"
-eq "모든 판에서 두 차량 15·14 또는 14·15" "$RUNS_CAR" "$(sql "select count(*) from (select run from t.car_res group by run having count(*) filter (where car = 'car1') in (14, 15) and count(*) filter (where car = 'car2') in (14, 15)) s")"
+eq "모든 판에서 1호차 14·2호차 15" "$RUNS_CAR" "$(sql "select count(*) from (select run from t.car_res group by run having count(*) filter (where car = 'car1') = 14 and count(*) filter (where car = 'car2') = 15) s")"
 eq "운전자가 차량에 들어간 판 0" "0" "$(sql "select count(*) from t.car_res r join people p on p.id = r.id where p.name = 'M20' and r.car is not null")"
-# 사람마다 1호차 횟수 ~ 이항(runs, 1/2) 근처. 카이제곱(자유도 = 손님 수)으로 한꺼번에 봄
-x2=$(sql "select round(sum(((k - n / 2.0) ^ 2) / (n / 4.0))::numeric, 1) || ' ' || count(*) from (select r.id, count(*) filter (where r.car = 'car1') as k, count(*) as n from t.car_res r join people p on p.id = r.id where p.name <> 'M20' group by r.id) s")
+# 사람마다 1호차 횟수 ~ 이항(runs, 14/29) 근처. 카이제곱(자유도 = 손님 수)으로 한꺼번에 봄
+x2=$(sql "select round(sum(((k - n * 14 / 29.0) ^ 2) / (n * 14 / 29.0 * 15 / 29.0))::numeric, 1) || ' ' || count(*) from (select r.id, count(*) filter (where r.car = 'car1') as k, count(*) as n from t.car_res r join people p on p.id = r.id where p.name <> 'M20' group by r.id) s")
 pv=$(python3 -c "
 import math,sys
 x,df=map(float,'$x2'.split())
@@ -320,7 +320,7 @@ x,df=map(float,'$x2'.split())
 z=((x/df)**(1/3)-(1-2/(9*df)))/math.sqrt(2/(9*df))
 print(round(0.5*math.erfc(z/math.sqrt(2)),4))")
 echo "  (사람마다 1호차 횟수 카이제곱 $x2(값 자유도) → p=$pv)"
-if python3 -c "import sys; sys.exit(0 if $pv > 0.001 else 1)"; then ok "사람마다 1호차 확률이 1/2 과 다르지 않음(p > 0.001)"; else ng "사람마다 1호차 확률 1/2" "p=$pv"; fi
+if python3 -c "import sys; sys.exit(0 if $pv > 0.001 else 1)"; then ok "사람마다 1호차 확률이 14/29 와 다르지 않음(p > 0.001)"; else ng "사람마다 1호차 확률 14/29" "p=$pv"; fi
 
 # ── 아침 메뉴 한 번에 비우기 ───────────────────────────────
 title "아침 메뉴 한 번에 비우기: admin_clear('menu') 는 메뉴만 비움, 기존 종류는 그대로"
@@ -477,7 +477,7 @@ for round in 1 2 3; do
   lock_wait 3 22 || exit 1
   lock_release 3
   wait
-  eq "[${round}회] 정원 넘은 차량 없음, 손님 29명 모두 탐(15·14)" "0/29" "$(sql "select t.overfull()")/$(sql "select count(*) from people where car is not null")"
+  eq "[${round}회] 정원 넘은 차량 없음, 손님 29명 모두 탐(14·15)" "0/29" "$(sql "select t.overfull()")/$(sql "select count(*) from people where car is not null")"
   e=$(cat "$OUT"/cc$round-*.err | grep 'ERROR' | grep -v '그 차량은 자리가 다 찼어요' | head -3)
   eq "[${round}회] 다른 오류 없음(진행자 넣기는 '자리가 다 찼어요'만 가능)" "" "$e"
   eq "[${round}회] 참가자가 받은 차량 = DB 의 차량" "0" "$(ret_vs_db "cc$round-" car)"
@@ -752,7 +752,7 @@ title "팀 직접 지정: 설정 없음 · 권한 · 틀린 값 · 틀린 비밀
 sql "select t.seed29(true)" >/dev/null
 fx_off
 eq "설정 없음: board 의 모든 사람 team_fixed=false(boolean)·board_state team_fixed_error=false" "30|false" "$(anon "select (select count(*) from json_array_elements(board('$CODE')) e where json_typeof(e->'team_fixed') = 'boolean' and not (e->>'team_fixed')::boolean) || '|' || (board_state('$CODE')->>'team_fixed_error')")"
-eq "board_state 열쇠: people·schedule·team_exclude_error·team_fixed_error·car_fixed_error·car_drive_pool_error" "car_drive_pool_error,car_fixed_error,people,schedule,team_exclude_error,team_fixed_error" "$(anon "select string_agg(k, ',' order by k) from json_object_keys(board_state('$CODE')) k")"
+eq "board_state 열쇠: people·schedule·team_exclude_error·team_fixed_error·car_fixed_error(운전 후보 car_drive_pool_error 는 없어짐)" "car_fixed_error,people,schedule,team_exclude_error,team_fixed_error" "$(anon "select string_agg(k, ',' order by k) from json_object_keys(board_state('$CODE')) k")"
 has "anon 은 team_fixed_map() 을 못 부름" "permission denied for function team_fixed_map" "$(anon "select team_fixed_map()")"
 has "anon 은 team_fixed_ids() 를 못 부름" "permission denied for function team_fixed_ids" "$(anon "select team_fixed_ids()")"
 eq "admin_set_team 은 security definer + search_path=public" "true|{search_path=public}" "$(sql "select prosecdef || '|' || proconfig::text from pg_proc where proname = 'admin_set_team'")"
