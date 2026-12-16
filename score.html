@@ -9,10 +9,10 @@
   <!-- 진행자가 프로젝터에 띄워 레크리에이션 네 팀의 점수를 주고 빼는 화면. 비밀번호 없이 바로 열림(연습 모드 ?practice=1 도 같음).
        점수판은 <template id="appTpl"> 안에 있다가 score.js 가 열자마자 #stage 에 만듦.
        style.css·common.js·score.css·score.js 를 고치면 아래 v 숫자를 올린다(style.css·common.js 는 draw.html·board.html·index.html 과 같은 숫자로) -->
-  <link rel="stylesheet" href="style.css?v=6" />
-  <link rel="stylesheet" href="score.css?v=3" />
+  <link rel="stylesheet" href="style.css?v=7" />
+  <link rel="stylesheet" href="score.css?v=4" />
   <script src="supabase.js?v=2.117.3" integrity="sha384-BWcjm9OdFth9TbhCxZPdm+gAOUMAzQy9nmTs12ioXdCcbVnJaPMn+fMUoQCLt60R"></script>
-  <script src="common.js?v=16"></script>
+  <script src="common.js?v=17"></script>
 </head>
 <body class="scoreboard">
 <div class="stage" id="stage" data-testid="score-stage" data-view="board">
@@ -51,8 +51,8 @@
       <span class="c-sep" aria-hidden="true"></span>
       <div class="quicks" id="quicks" role="group" aria-label="자주 쓰는 점수" data-testid="score-quicks">
         <button class="btn quick up" id="q-p10" type="button" data-delta="10" data-key="KeyQ" data-testid="score-q-p10"><b>+10</b><kbd>Q</kbd></button>
-        <button class="btn quick up" id="q-p50" type="button" data-delta="50" data-key="KeyW" data-testid="score-q-p50"><b>+50</b><kbd>W</kbd></button>
-        <button class="btn quick up" id="q-p100" type="button" data-delta="100" data-key="KeyE" data-testid="score-q-p100"><b>+100</b><kbd>E</kbd></button>
+        <button class="btn quick up" id="q-p20" type="button" data-delta="20" data-key="KeyW" data-testid="score-q-p20"><b>+20</b><kbd>W</kbd></button>
+        <button class="btn quick up" id="q-p30" type="button" data-delta="30" data-key="KeyE" data-testid="score-q-p30"><b>+30</b><kbd>E</kbd></button>
         <button class="btn quick down" id="q-m10" type="button" data-delta="-10" data-key="KeyA" data-testid="score-q-m10"><b>−10</b><kbd>A</kbd></button>
         <button class="btn quick down" id="q-m50" type="button" data-delta="-50" data-key="KeyS" data-testid="score-q-m50"><b>−50</b><kbd>S</kbd></button>
       </div>
@@ -77,6 +77,6 @@
 
   <div class="sr-only" id="live" aria-live="polite"></div>
 </template>
-<script src="score.js?v=4"></script>
+<script src="score.js?v=5"></script>
 </body>
 </html>

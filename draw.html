@@ -9,10 +9,10 @@
   <!-- 진행자가 프로젝터에 띄워 레크리에이션 팀 뽑기를 함께 보고 방 배정 결과를 보여 주는 화면(방은 뽑는 연출 없이 결과판). 비밀번호 없이 바로 열림(연습 모드 ?practice=1 도 같음).
        '모두 비우고 다시 정하기'만 누를 때 확인 상자(#dlg)에서 관리자 비밀번호를 묻는다(draw.js).
        style.css·common.js·draw.css·draw.js 를 고치면 아래 v 숫자를 올린다(style.css·common.js 는 board.html·index.html 과 같은 숫자로) -->
-  <link rel="stylesheet" href="style.css?v=6" />
-  <link rel="stylesheet" href="draw.css?v=13" />
+  <link rel="stylesheet" href="style.css?v=7" />
+  <link rel="stylesheet" href="draw.css?v=14" />
   <script src="supabase.js?v=2.117.3" integrity="sha384-BWcjm9OdFth9TbhCxZPdm+gAOUMAzQy9nmTs12ioXdCcbVnJaPMn+fMUoQCLt60R"></script>
-  <script src="common.js?v=16"></script>
+  <script src="common.js?v=17"></script>
 </head>
 <body class="draw">
 <div class="stage" id="stage" data-testid="draw-stage" data-view="loading">
@@ -49,8 +49,8 @@
       <button class="choice" id="pickTeam" type="button" data-testid="draw-menu-team">
         <span class="no">① 먼저</span>
         <span class="t">레크리에이션 팀 뽑기</span>
-        <span class="chips" aria-hidden="true"><i class="team-red"></i><i class="team-blue"></i><i class="team-yellow"></i><i class="team-green"></i></span>
-        <span class="d">빨강 · 파랑 · 노랑 · 초록 4팀</span>
+        <span class="chips" aria-hidden="true"><i class="team-red"></i><i class="team-yellow"></i><i class="team-blue"></i><i class="team-green"></i></span>
+        <span class="d">빨강 · 노랑 · 연두 · 초록 4팀</span>
         <span class="s" id="teamStatus" data-testid="draw-menu-team-status"></span>
       </button>
       <button class="choice" id="pickRoom" type="button" data-testid="draw-menu-room">
@@ -138,6 +138,6 @@
 
   <div class="sr-only" id="live" aria-live="polite"></div>
 </div>
-<script src="draw.js?v=12"></script>
+<script src="draw.js?v=13"></script>
 </body>
 </html>

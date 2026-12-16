@@ -67,7 +67,7 @@ const DRAW_CONFIG = {
       team: { label: '레크리에이션 팀 뽑기', unitWord: '팀', groups: TEAM_KEYS, done: '팀이 모두 정해졌어요!' },
       room: { label: '방 배정', unitWord: '방', groups: ROOM_KEYS, done: '방 배정이 끝났어요!' },
     };
-    const COLORS = { red: '#dc2626', blue: '#2563eb', yellow: '#facc15', green: '#15803d', m: '#0ea5e9', f: '#ec4899' }; // style.css·draw.css 와 같은 색
+    const COLORS = { red: '#dc2626', yellow: '#facc15', blue: '#a3e635', green: '#15803d', m: '#0ea5e9', f: '#ec4899' }; // style.css·draw.css 와 같은 색
     const colorOf = (key) => (TEAMS[key] ? COLORS[key] : COLORS[key[0]]);
     const groupClass = (key) => (TEAMS[key] ? `team-${key}` : `room-${key[0]}`);
     const groupLabel = (key) => (TEAMS[key] ? `${TEAMS[key]} 팀` : ROOMS[key]);

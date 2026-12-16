@@ -127,9 +127,10 @@ body.draw { margin: 0; overflow: hidden; display: flex; align-items: center; jus
 .savebar { position: relative; width: 100%; max-width: calc(var(--u) * 64); height: calc(var(--u) * 2.8); border-radius: 999px; overflow: hidden;
            background: rgb(255 255 255 / .08); border: calc(var(--u) * .12) solid var(--line2); }
 .savebar i { position: absolute; inset: 0; transform-origin: left center; transform: scaleX(var(--p, 0)); transition: transform .25s ease-out;
-             background: linear-gradient(90deg, #dc2626, #2563eb, #facc15, #15803d); }
-.savebar span { position: relative; display: flex; align-items: center; justify-content: center; height: 100%; font-size: calc(var(--u) * 1.7); font-weight: 800;
-                color: #fff; text-shadow: 0 0 calc(var(--u) * .4) rgb(0 0 0 / .9); font-variant-numeric: tabular-nums; }
+             background: linear-gradient(90deg, #dc2626, #facc15, #a3e635, #15803d); }
+.savebar span { position: relative; display: flex; align-items: center; justify-content: center; width: fit-content; margin: 0 auto; padding: 0 calc(var(--u) * 1.2); border-radius: 999px; height: 100%; font-size: calc(var(--u) * 1.7); font-weight: 800;
+                background: rgb(9 12 28 / .78); /* 글자가 노랑·연두 막대 위에 바로 놓이지 않게 */
+                color: #fff;text-shadow: 0 0 calc(var(--u) * .4) rgb(0 0 0 / .9); font-variant-numeric: tabular-nums; }
 
 /* 한 팀씩 공개할 때의 공개 상자 */
 .group-box { display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 1.4); width: 100%; }
@@ -208,7 +209,7 @@ body.draw { margin: 0; overflow: hidden; display: flex; align-items: center; jus
 /* 팀·방 색 (팀 색은 style.css 의 .team-* 를 그대로 씀) */
 .room-m { background: var(--room-m); color: #fff; }
 .room-f { background: var(--room-f); color: #fff; }
-.grp-h.team-yellow, .opt.team-yellow, .result.team-yellow { color: #1b1f24; }
+.grp-h.team-blue, .opt.team-blue, .result.team-blue, .grp-h.team-yellow, .opt.team-yellow, .result.team-yellow { color: #1b1f24; } /* 노랑·연두 팀 */
 
 /* 확인 상자(브라우저 confirm 대신 화면 안에) */
 .dlg { position: absolute; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: rgb(0 0 0 / .62); }
