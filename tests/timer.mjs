@@ -148,7 +148,7 @@ export async function timerTests(only = []) {
     ok(/<meta[^>]+name="robots"[^>]+content="[^"]*noindex/i.test(rawTimer), '[timer.html] <meta name="robots" content="noindex"> 가 있음');
     ok(!/youtube|iframe_api/i.test(rawTimer), '[timer.html] 문서 원문에 유튜브 글자·스크립트 주소가 없음');
 
-    // 관리자 페이지: timer.js·timer.css 없이 #timerLink(→ timer.html)만, #visitLink 바로 뒤
+    // 관리자 페이지: timer.js·timer.css 없이 #timerLink(→ timer.html)만, #scoreLink 바로 뒤
     const rawBoard = await (await fetch(`${server.url}/board.html`)).text();
     ok(!/timer\.js|timer\.css|timerApp|__timer|swDisplay|iframe_api|bgmAudio/.test(rawBoard), '[관리자 페이지] board.html 에 timer.js·timer.css·스톱워치 요소·유튜브 글자가 없음');
     const bp = await (await newCtx({ board: true })).newPage();
@@ -157,7 +157,7 @@ export async function timerTests(only = []) {
     await bp.locator('#timerLink').waitFor({ state: 'attached', timeout: 10000 });
     eq([await bp.locator('#timerApp').count(), await bp.locator('script[src*="timer"]').count(), await bp.locator('link[href*="timer"]').count(), await bp.evaluate(() => typeof window.__timer)], [0, 0, 0, 'undefined'], '[관리자 페이지] #timerApp·timer 스크립트·timer 스타일 링크·__timer 가 없음');
     const tl = bp.locator('#timerLink');
-    eq([await tl.count(), await tl.getAttribute('href'), await tl.evaluate((e) => e.tagName), await tl.evaluate((e) => e.classList.contains('admin-only')), await bp.locator('#visitLink + #timerLink').count()], [1, 'timer.html', 'A', true, 1], '[관리자 페이지] #timerLink 는 timer.html 을 가리키는 admin-only 링크 하나이고 #visitLink 바로 뒤');
+    eq([await tl.count(), await tl.getAttribute('href'), await tl.evaluate((e) => e.tagName), await tl.evaluate((e) => e.classList.contains('admin-only')), await bp.locator('#scoreLink + #timerLink').count()], [1, 'timer.html', 'A', true, 1], '[관리자 페이지] #timerLink 는 timer.html 을 가리키는 admin-only 링크 하나이고 #scoreLink 바로 뒤');
     await bp.locator('#bar').waitFor({ state: 'visible', timeout: 10000 });
     ok(await tl.isVisible(), '[관리자 페이지] 비밀번호를 넣어 둔 관리자에게는 스톱워치·타이머 링크가 보임');
     await Promise.all([bp.waitForURL(/timer\.html/), tl.click()]);
@@ -169,23 +169,23 @@ export async function timerTests(only = []) {
     await np.goto(`${server.url}/board.html`);
     await np.locator('#code').waitFor({ timeout: 10000 });
     await np.waitForTimeout(500);
-    eq([await np.locator('#timerLink').isVisible(), await np.locator('#visitLink').isVisible()], [false, false], '[관리자 페이지] 비밀번호 화면에서는 스톱워치 링크와 사전 답사 링크가 둘 다 안 보임');
+    eq(await np.locator('#timerLink').isVisible(), false, '[관리자 페이지] 비밀번호 화면에서는 스톱워치 링크가 안 보임');
     await np.goto(`${server.url}/timer.html`);
     await np.locator('#timerApp').waitFor({ timeout: 10000 });
     eq([await np.locator('#loginView').count(), await np.locator('#lockBtn').count()], [0, 0], '[관리자 페이지] 비밀번호 없이 주소로 열어도 입구 없이 바로 본 화면');
     await np.close();
-    // 프로젝터 보기(?tv=1)에서는 두 링크가 둘 다 숨겨짐
+    // 프로젝터 보기(?tv=1)에서는 링크가 숨겨짐
     const tvp = await (await newCtx({ board: true })).newPage();
     watch(tvp);
     await tvp.goto(`${server.url}/board.html?tv=1`);
     await tvp.locator('#timerLink').waitFor({ state: 'attached', timeout: 10000 });
     await tvp.waitForTimeout(500);
-    eq([await tvp.locator('#timerLink').isVisible(), await tvp.locator('#visitLink').isVisible()], [false, false], '[관리자 페이지] 프로젝터 보기(?tv=1)에서는 스톱워치 링크와 사전 답사 링크가 둘 다 숨겨짐');
+    eq(await tvp.locator('#timerLink').isVisible(), false, '[관리자 페이지] 프로젝터 보기(?tv=1)에서는 스톱워치 링크가 숨겨짐');
     await tvp.close();
 
     // 다른 화면에는 timer 링크·스크립트 없음
     const ctx3 = await newCtx({});
-    for (const f of ['index.html', 'draw.html', 'score.html', 'visit.html']) {
+    for (const f of ['index.html', 'draw.html', 'score.html']) {
       const p = await ctx3.newPage();
       watch(p);
       const res = await p.goto(`${server.url}/${f}`);

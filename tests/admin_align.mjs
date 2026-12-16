@@ -1206,10 +1206,10 @@ export async function adminAlignTests() {
       await fill();
     }
 
-    // ── 24. 머리 줄 링크 4개(발표용 뽑기·점수판·사전 답사·스톱워치)는 비밀번호 화면에서 숨김(hidden, Tab 으로도 안 닿음) · 통과하면 보임 · 다시 입구로 돌아오면 숨김 ──
+    // ── 24. 머리 줄 링크 4개(발표용 뽑기·점수판·스톱워치·초성 게임)는 비밀번호 화면에서 숨김(hidden, Tab 으로도 안 닿음) · 통과하면 보임 · 다시 입구로 돌아오면 숨김 ──
     {
       await fill();
-      const LINKS = ['#drawLink', '#scoreLink', '#visitLink', '#timerLink'];
+      const LINKS = ['#drawLink', '#scoreLink', '#timerLink', '#chosungLink'];
       const state = (page) => page.evaluate((ls) => ({ wrap: document.getElementById('headLinks').hidden, links: ls.map((s) => { const e = document.querySelector(s); return e.getClientRects().length > 0; }) }), LINKS);
       const gateSeen = async (page) => { // 입구 화면: 링크 4개가 hidden 이고 Tab 을 여러 번 눌러도 링크에 못 닿음
         await page.locator('#code').waitFor({ state: 'visible', timeout: 10000 });

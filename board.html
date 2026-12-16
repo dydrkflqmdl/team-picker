@@ -328,11 +328,10 @@
     <div class="head-main">
       <h1><span class="admin-only">관리자 페이지</span><span class="tv-only">팀 현황</span></h1>
       <span class="stats" id="stats"></span>
-      <!-- 이 링크 5개는 비밀번호를 넣어 관리자 화면이 열린 뒤에만 보임(처음엔 hidden, #bar 와 같은 자리에서 바꿈) -->
+      <!-- 이 링크 4개는 비밀번호를 넣어 관리자 화면이 열린 뒤에만 보임(처음엔 hidden, #bar 와 같은 자리에서 바꿈) -->
       <span class="head-links" id="headLinks" hidden>
         <a class="btn admin-only" id="drawLink" href="draw.html">발표용 뽑기 화면(팀·방)</a><!-- 프로젝터로 함께 뽑는 화면(draw.html). 같은 링크가 팀 칸·객실표 칸에도 있음 -->
         <a class="btn admin-only" id="scoreLink" href="score.html">발표용 점수판</a><!-- 프로젝터에 띄워 두고 팀 점수를 주는 화면(score.html). 같은 링크가 팀 점수 칸 안에도 있음 -->
-        <a class="btn admin-only" id="visitLink" href="visit.html">사전 답사 화면</a><!-- 12/8 현장 답사 체크리스트(visit.html, 비밀번호 없이 열림). 프로젝터 보기에서는 숨김 -->
         <a class="btn admin-only" id="timerLink" href="timer.html">스톱워치 · 타이머</a><!-- 프로젝터에 띄우는 스톱워치·타이머·브금 화면(timer.html, 비밀번호 없이 열림). 프로젝터 보기에서는 숨김 -->
         <a class="btn admin-only" id="chosungLink" href="chosung.html">초성 게임</a><!-- 초성 게임 화면(chosung.html, 비밀번호 없이 열림). 문제는 아래 '초성 게임' 칸에서 넣음. 프로젝터 보기에서는 숨김 -->
       </span>
@@ -606,7 +605,6 @@
       <div class="danger-zone reset-zone">
         <p>명단·일정표·차량 목록(운전자 지정 포함)은 그대로 남아요. 누르면 지워질 인원을 한 번 확인한 뒤 바로 지워요. 되돌릴 수 없어요. 팀·방·탑승 차량을 자동으로 정하는 <b>자동 섞기</b>는 각 칸(팀·객실표·탑승 차량) 아래 도구 줄에 있어요.</p>
         <p>초성 게임 문제도 전체 초기화로 지워지지 않아요 — 문제는 맨 위 '초성 게임' 칸에서 하나씩 지워요.</p>
-        <p>사전 답사 항목은 전체 초기화로 지워지지 않아요(체크도 그대로예요) — 체크만 풀려면 사전 답사 화면(맨 위 '사전 답사 화면' 단추)의 '체크 모두 해제'를 쓰세요.</p>
         <div class="row">
           <button class="danger" id="resetEvery" type="button">전체 초기화</button>
         </div>
