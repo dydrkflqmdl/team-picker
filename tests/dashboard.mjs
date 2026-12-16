@@ -1,5 +1,5 @@
 // 팀·방 대시보드(dashboard.html) 시험. 견본 이름만 쓰고, 모든 context 에 guardNetwork 를 건다.
-// SHOT_DIR=폴더 를 주면 1920×1080 일반·전체 화면, 390px 전체 페이지를 찍어 둔다.
+// SHOT_DIR=폴더 를 주면 1920×1080 일반(등장 연출이 끝난 뒤)·전체 화면, 390px 전체 페이지를 찍어 둔다.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { connect } from './db.mjs';
@@ -96,7 +96,11 @@ export async function dashboardTests() {
     })), [], '[팀] 머리에 팀 색이 실제로 칠해짐(바탕·글자색)');
     ok(await page.evaluate(() => document.querySelector('#board').getBoundingClientRect().width > innerWidth * .95), '[폭] 명단이 화면 폭을 다 씀');
     ok((await oneScreen(page, '30명 1920×1080')).font >= 24, '[30명] 글자 24px 이상');
-    if (shots) await page.screenshot({ path: join(shots, 'dashboard_1920x1080.png') });
+    // 등장 연출은 처음 한 번만(2.5초 뒤 intro 를 뗌), 장식 층은 누르기를 안 막고 글자 뒤
+    await page.waitForFunction(() => !document.body.classList.contains('intro'), null, { timeout: 8000 });
+    eq(await page.evaluate(() => [getComputedStyle(document.querySelector('#deco')).pointerEvents, getComputedStyle(document.querySelector('#deco')).zIndex]), ['none', '0'], '[장식] 누르기를 안 막고 글자 뒤');
+    await oneScreen(page, '등장 연출이 끝난 뒤');
+    if (shots) { await page.waitForTimeout(1500); await page.screenshot({ path: join(shots, 'dashboard_1920x1080.png') }); }
 
     await page.locator('#fsBtn').click();
     await follow(page, () => document.fullscreenElement === document.documentElement && document.querySelector('#fsBtn').textContent === '전체 화면 끝내기');
@@ -158,11 +162,15 @@ export async function dashboardTests() {
     await phone.locator('.group li').first().waitFor({ timeout: 10000 });
     let l = await layout(phone);
     eq([l.bad, l.w], [[], 0], '[390px] 가로 넘침·잘림 없음');
-    if (shots) await phone.screenshot({ path: join(shots, 'dashboard_390_full.png'), fullPage: true });
+    if (shots) { await phone.waitForFunction(() => !document.body.classList.contains('intro'), null, { timeout: 8000 }); await phone.screenshot({ path: join(shots, 'dashboard_390_full.png'), fullPage: true }); }
     await db.query("update public.people set name = '견본아주긴이름을가진사람의이름' where id = 6; update public.people set team = 'red', room = 'm1'");
     await follow(phone, () => document.querySelectorAll('[data-key="red"] li').length === 30);
     l = await layout(phone);
     eq([l.bad, l.w], [[], 0], '[390px] 몰림·긴 이름도 가로 넘침 없음');
+    const calm = await open({ reducedMotion: 'reduce' });
+    await calm.goto(`${server.url}/dashboard.html`);
+    await calm.locator('.group li').first().waitFor({ timeout: 10000 });
+    eq(await calm.evaluate(() => [...document.querySelectorAll('.group, .deco i, .emo')].filter((e) => getComputedStyle(e).animationName !== 'none').length), 0, '[움직임 줄이기] 등장·색종이 연출 없음');
 
     // 6. 관리자 페이지 링크: 비밀번호 화면에서는 숨김, 통과하면 보임
     const gate = await open();

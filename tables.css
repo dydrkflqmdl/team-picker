@@ -1,0 +1,66 @@
+/* 강의 테이블 배정(tables.html). 겉모양은 dashboard.css 와 한 벌(밝은 바탕·색종이·네 팀 색 줄·카드).
+   글자 크기는 tables.js 가 #tables 에 정하고 카드 안쪽은 모두 em. 카드 색(--c)은 DB 의 color(#RGB/#RRGGBB 만) */
+:root { --bg: #fff7e8; --card: #fff; --text: #1e1b2e; --muted: #5b6178; --line: #e6def3; --danger: #b91c1c; }
+body.fun { background: var(--bg) linear-gradient(160deg, #fff3d6 0%, #ffe5ef 52%, #ddf0ff 100%) fixed; color: var(--text); }
+body.tables { display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding: 1.8vh 1.4vw 2.2vh; line-height: 1.3; }
+
+/* 장식 층: 화면에 고정, 글자 뒤, 누르기를 안 막음, 밖으로 안 넘침(스크롤 안 생김) */
+.deco { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
+.deco i { position: absolute; width: 1.1vw; height: .5vw; border-radius: 2px; opacity: .5; transform: rotate(var(--r)); animation: drop var(--d) cubic-bezier(.25, .7, .35, 1) var(--w) both; }
+.deco i.dot { width: .7vw; height: .7vw; border-radius: 50%; }
+@keyframes drop { from { transform: translateY(-105vh) rotate(calc(var(--r) - 540deg)); opacity: .9; } }
+body.fun > :not(.deco) { position: relative; z-index: 1; }
+
+.top { display: flex; align-items: center; gap: 1vw; margin-bottom: 1.8vh; }
+.top h1 { margin: 0; font-size: clamp(22px, 4.4vh, 52px); font-weight: 900; line-height: 1.15; letter-spacing: -.01em; }
+.top h1::after { content: ''; display: block; width: 4.4em; max-width: 100%; height: .14em; margin-top: .16em; border-radius: 99px;
+  background: linear-gradient(90deg, var(--red) 0 25%, var(--yellow) 25% 50%, var(--blue) 50% 75%, var(--green) 75%); }
+.top .sub { margin: .35em 0 0; font-size: clamp(14px, 2.3vh, 28px); font-weight: 700; color: var(--muted); }
+.top .sub:empty { display: none; }
+.top .loading, .top .error { margin: 0; font-size: clamp(13px, 1.9vh, 22px); font-weight: 700; }
+.top .loading { color: var(--muted); }
+.top .error { padding: .25em .8em; border-radius: 999px; background: #fff; color: var(--danger); }
+/* 바탕 색종이가 글자 밑에 깔려도 글자가 또렷하게(흰 테두리) */
+.top h1, .top .sub { text-shadow: 0 0 .12em #fff, 0 0 .25em #fff; }
+.emo { display: inline-block; }
+#fsBtn { margin-left: auto; flex: none; padding: .45em 1.1em; border: 2px solid var(--text); border-radius: 999px; background: #fff; color: var(--text);
+  font-size: clamp(13px, 1.7vh, 19px); font-weight: 800; box-shadow: 0 3px 0 var(--text); }
+#fsBtn:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--text); }
+
+#tables { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(var(--rows, 2), minmax(0, 1fr));
+  gap: 2vh 1.3vw; width: 100%; max-width: none; margin: 0; padding: 0; } /* style.css 의 main 폭·여백을 풂 */
+#tables.none { display: flex; align-items: center; justify-content: center; }
+.empty { margin: 0; padding: .7em 1.6em; border: 4px dashed #c4b8e0; border-radius: 28px; background: #fff;
+  font-size: clamp(22px, 4.6vh, 54px); font-weight: 900; color: var(--muted); }
+
+.table { --c: #64748b; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; padding: .5em .7em .55em;
+  border: .13em solid var(--c); border-radius: .6em; background: #fff; background: color-mix(in srgb, var(--c) 7%, #fff);
+  box-shadow: 0 .15em 0 var(--c), 0 .45em 1.1em rgb(30 27 46 / .1); }
+.table .head { display: flex; align-items: center; gap: .45em; margin-bottom: .3em; padding-bottom: .3em;
+  border-bottom: .07em dashed #d4d0de; border-bottom-color: color-mix(in srgb, var(--c) 45%, #fff); }
+.table .no { flex: none; margin: 0; font-size: 2.2em; font-weight: 900; line-height: 1; letter-spacing: -.02em; color: var(--c); }
+.table .dept { min-width: 0; margin: 0; font-size: .8em; font-weight: 800; line-height: 1.2; color: #3b3650; overflow-wrap: anywhere; }
+.table ul { flex: 1; display: flex; flex-direction: column; justify-content: space-evenly; margin: 0; padding: 0; list-style: none; }
+.table li { line-height: 1.25; overflow-wrap: anywhere; }
+.table li::before { content: ''; display: inline-block; width: .32em; height: .32em; margin: 0 .35em .2em 0; border-radius: 50%; background: var(--c); vertical-align: middle; }
+.table li b { font-weight: 800; }
+.table li span { font-size: .72em; font-weight: 600; color: var(--muted); }
+/* 8번째 칸: 강사·스크린 자리(점선) */
+.table.stage { justify-content: center; align-items: center; gap: .15em; border: .12em dashed #8a84a3; background: rgb(255 255 255 / .85); box-shadow: none; text-align: center; }
+.stage-icon { font-size: 2.6em; line-height: 1; }
+.stage-name { margin: 0; font-size: 1.15em; font-weight: 900; color: #4a4560; overflow-wrap: anywhere; }
+
+/* 등장 연출: 처음 그릴 때 한 번(tables.js 가 2.5초 뒤 intro 를 뗌). 작아졌다 커지기만 해서(1 을 안 넘음) 화면 밖으로 안 나감 */
+@keyframes pop { from { opacity: 0; transform: scale(.86); } }
+@keyframes wiggle { 25% { transform: rotate(-12deg); } 75% { transform: rotate(12deg); } }
+body.intro .table { animation: pop .55s cubic-bezier(.2, .8, .3, 1) calc(var(--i, 0) * 80ms + .15s) both; }
+body.intro .emo { animation: wiggle .5s ease-in-out .4s 2; }
+@media (prefers-reduced-motion: reduce) {
+  .deco i, body.intro .table, body.intro .emo { animation: none; }
+}
+
+@media (max-width: 700px) {
+  body.tables { height: auto; min-height: 100vh; padding: 12px; }
+  .top { flex-wrap: wrap; gap: 8px; }
+  #tables { font-size: 18px; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; gap: 12px; }
+}

@@ -1813,10 +1813,10 @@ notify pgrst, 'reload schema';  -- Supabase API(PostgREST)가 새 함수를 바�
 -- 관리자 페이지(board.html)가 쓰는 기존 함수(board·score_add·admin_shuffle·visit_* 등)는 그대로 비밀번호를 검사한다.
 -- 검사·로직을 한 곳에 두려고, open_* 는 config 의 관리자 비밀번호를 안에서 읽어 기존 함수를 그대로 부른다(비밀번호는 밖으로 나가지 않음).
 --   그래서 관리자 비밀번호가 아직 설정되지 않았으면 감싸개(open_room_fill·open_score_*·open_visit_*)는 '관리자 비밀번호가 아직 설정되지 않았어요' 로 거절한다.
---   open_draw_people·open_team_people 은 기존 함수를 부르지 않고 표를 직접 읽으므로 거절하지 않는다.
+--   open_draw_people·open_team_people·open_lecture_tables 는 기존 함수를 부르지 않고 표를 직접 읽으므로 거절하지 않는다.
 -- 지우기·덮어쓰기(admin_reset·admin_clear·admin_reset_all·admin_shuffle 의 'all'·admin_remove·visit_hide·visit_uncheck_all 등)는 열지 않는다.
 --   화면이 그때만 비밀번호를 물어 기존 함수를 부른다.
---   open_draw_people / open_room_fill / open_score_state / open_score_add / open_team_people  ← 여기
+--   open_draw_people / open_room_fill / open_score_state / open_score_add / open_team_people / open_lecture_tables  ← 여기
 --   open_visit_list / open_visit_add / open_visit_update / open_visit_title_set  ← 맨 아래 '사전 답사' 구역
 
 -- 발표용 뽑기 화면의 명단: {"people": [{id, dept, name, gender, team, room, team_excluded}, …]} — board() 와 같은 순서.
@@ -1865,6 +1865,18 @@ grant execute on function
   public.open_draw_people(), public.open_room_fill(), public.open_score_state(),
   public.open_score_add(text, bigint, text), public.open_team_people()
   to anon, authenticated;
+notify pgrst, 'reload schema';  -- Supabase API(PostgREST)가 새 함수를 바로 알게 함
+
+-- 2일차 강의 테이블 배정(tables.html): config 'lecture_tables' 에 적은 JSON 을 그대로 돌려준다. 키가 없거나 값이 비었으면(공백·탭·줄바꿈만 있어도) null.
+--   {"title": "…", "subtitle": "…", "stage": "강사·스크린", "tables": [{"no": "T1", "dept": "…", "color": "#1f5fc4", "members": ["이름 직급", …]}, …]}
+--   JSON 이 깨졌으면 오류를 낸다(null 로 숨기면 화면이 '아직 배정표가 없습니다' 로 보여 잘못 넣은 것을 모른다).
+--   누구나 부를 수 있으니 화면에 보일 것만 넣는다. 데이터(실제 이름)는 SQL Editor 에서 따로 넣는다(이 파일에는 넣지 않음).
+create or replace function public.open_lecture_tables() returns json
+language sql stable security definer set search_path = public as $$
+  select nullif(btrim(value, E' \t\r\n'), '')::json from config where key = 'lecture_tables'
+$$;
+revoke all on function public.open_lecture_tables() from public;
+grant execute on function public.open_lecture_tables() to anon, authenticated;
 notify pgrst, 'reload schema';  -- Supabase API(PostgREST)가 새 함수를 바로 알게 함
 
 -- ── 사전 답사 ──────────────────────────────────────────────
