@@ -8,7 +8,7 @@ import { startServer } from './server.mjs';
 import { guardedContext, launchBrowser, passCounter, rememberAdmin } from './helpers.mjs';
 
 const COLORS = ['#1f5fc4', '#d6336c', '#2b8a3e', '#e8590c', '#7048e8', '#0b7285', '#b5850b'];
-const DEPTS = ['시험영업부', '시험개발부', '시험생산부', '시험품질부', '시험관리부', '시험기획부', '시험연구소'];
+const DEPTS = ['글로벌데이터사업부', '공간디자인사업부 · 대표부서', '시험생산부', '시험품질부', '시험관리부', '시험기획부', '시험연구소'];
 const SYL = '가나다라마바사아자차카타파하거너더러머버서어저처커터퍼허'; // 28글자
 const TITLES = ['부장', '차장', '과장', '대리'];
 
@@ -66,8 +66,25 @@ export async function tablesTests() {
     eq([l.bad, l.w, l.h], [[], 0, 0], `[${label}] 스크롤 없이 한 화면·잘림 없음 (글자 ${l.font}px)`);
     return l;
   };
+  // 부서 글자의 낱말(공백 사이)마다 차지하는 줄 수가 1 → 낱말 중간에서 안 끊김
+  const brokenWords = (page) => page.evaluate(() => [...document.querySelectorAll('.table .dept')].flatMap((el) =>
+    [...el.textContent.matchAll(/\S+/g)].filter((m) => {
+      const r = document.createRange();
+      r.setStart(el.firstChild, m.index);
+      r.setEnd(el.firstChild, m.index + m[0].length);
+      return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size !== 1;
+    }).map((m) => m[0])));
   const follow = (page, fn, arg, timeout = 14000) => page.waitForFunction(fn, arg, { timeout }); // 폴링 10초
   const settled = (page) => page.waitForFunction(() => !document.body.classList.contains('intro'), null, { timeout: 8000 }).then(() => page.waitForTimeout(400));
+
+  async function phone0() {
+    const p = await open({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+    await p.goto(`${server.url}/tables.html`);
+    await p.locator('.table').nth(7).waitFor({ timeout: 10000 });
+    const l = await layout(p);
+    eq([l.w, l.bad.filter((x) => !x.startsWith('카드가 화면 밖'))], [0, []], '[390px·30자 부서] 가로 넘침·카드 넘침 없음');
+    await p.close();
+  }
 
   try {
     // 1. 데이터 없음: 키 없음·빈 글자 모두 "아직 배정표가 없습니다"
@@ -110,6 +127,7 @@ export async function tablesTests() {
       COLORS.map((h) => [rgb(h), rgb(h)]), '[색] 카드 테두리·번호 색 = DB color');
     ok((await oneScreen(page, '7테이블 1920×1080')).font >= 30, '[크기] 이름 글자 30px 이상');
     ok(await page.locator('.table li b').first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize) >= 30), '[크기] 멀리서도 읽히는 이름 크기');
+    eq(await brokenWords(page), [], '[부서] 1920×1080 에서 낱말 중간에서 안 끊김');
     if (shots) await page.screenshot({ path: join(shots, 'tables_data_1920x1080.png') });
     // 내용이 같으면 다시 그리지 않음(등장 연출 반복 없음)
     await page.evaluate(() => { document.querySelector('.table').dataset.mark = '1'; });
@@ -128,6 +146,7 @@ export async function tablesTests() {
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.waitForTimeout(200);
     await oneScreen(page, '1280×720');
+    eq(await brokenWords(page), [], '[부서] 1280×720 에서 낱말 중간에서 안 끊김');
     await page.setViewportSize({ width: 1920, height: 1080 });
 
     // 4. 긴 이름·긴 부서·HTML 이 든 이름
@@ -144,6 +163,16 @@ export async function tablesTests() {
     eq(await cards(page), fromDb(long), '[긴 이름·HTML] 글자 그대로');
     eq(await page.evaluate(() => [document.querySelectorAll('#tables img').length, window.__x ?? null]), [0, null], '[HTML 이름] 태그로 안 들어감');
     ok((await oneScreen(page, '긴 이름·긴 부서 1920×1080')).font >= 24, '[긴 이름] 글자 24px 이상');
+
+    // 띄어쓰기 없는 30자 부서: 낱말이 카드보다 길 때만 끊고 화면은 안 깨짐
+    const huge = sampleTables();
+    huge.tables[0].dept = '가나다라마바사아자차'.repeat(3);
+    await put(huge);
+    await page.reload();
+    await page.locator('.table').nth(7).waitFor({ timeout: 10000 });
+    await settled(page);
+    ok((await oneScreen(page, '띄어쓰기 없는 30자 부서 1920×1080')).font >= 24, '[30자 부서] 글자 24px 이상');
+    await phone0();
 
     // 5. 틀린 모양에서도 화면이 안 죽음
     const shapes = [
@@ -184,6 +213,7 @@ export async function tablesTests() {
     await phone.goto(`${server.url}/tables.html`);
     await phone.locator('.table').nth(7).waitFor({ timeout: 10000 });
     eq(await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, '[390px] 가로 넘침 없음');
+    eq(await brokenWords(phone), [], '[부서] 390px 에서 낱말 중간에서 안 끊김');
     eq(await phone.evaluate(() => [...document.querySelectorAll('.table, .deco i')].filter((e) => getComputedStyle(e).animationName !== 'none').length), 0, '[움직임 줄이기] 등장·색종이 연출 없음');
     eq(await page.evaluate(() => [getComputedStyle(document.querySelector('#deco')).pointerEvents, getComputedStyle(document.querySelector('#deco')).zIndex]), ['none', '0'], '[장식] 누르기를 안 막고 글자 뒤');
 
