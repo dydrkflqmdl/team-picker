@@ -82,7 +82,7 @@ export function dialogs(page, answer) {
   return { seen, plan: (...a) => queue.push(...a) };
 }
 
-/** 확인 통과 횟수를 세며 콘솔에 "통과: …"를 적는 ok·eq(관리자·사전 답사 시험용). 실패는 assert 가 던짐 */
+/** 확인 통과 횟수를 세며 콘솔에 "통과: …"를 적는 ok·eq(관리자 시험 등). 실패는 assert 가 던짐 */
 export function passCounter() {
   const c = { pass: 0 };
   c.ok = (cond, msg) => { assert.ok(cond, msg); c.pass++; console.log('  통과: ' + msg); };
@@ -91,7 +91,7 @@ export function passCounter() {
 }
 
 /**
- * 관리자 페이지에 들어간 적 있는 기기처럼 localStorage 에 시험 비밀번호를 미리 둔다(draw.html·score.html·visit.html 은 읽지 않음).
+ * 관리자 페이지에 들어간 적 있는 기기처럼 localStorage 에 시험 비밀번호를 미리 둔다(draw.html·score.html 은 읽지 않음).
  * open: 칸 열림 기억('team-picker-board-open') — undefined 면 건드리지 않고, null 이면 이 탭을 처음 열 때만 지우고(앞 시험에서 연 칸이 남지 않게), 객체면 그때 그 값으로 둔다.
  */
 export function rememberAdmin(target, open) {
