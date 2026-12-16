@@ -2,6 +2,7 @@
 # 비밀번호 없이 여는 화면용 함수(open_*) DB 시험.
 #   open_draw_people·open_room_fill·open_score_state·open_score_add·open_team_people(supabase.sql)
 #   open_visit_list·open_visit_add·open_visit_update·open_visit_title_set(사전 답사 구역 = supabase_site_visit.sql)
+#   open_lecture_tables(supabase.sql, 강의 테이블 배정 화면)
 # 로컬 임시 Postgres 에서만 돈다(운영 DB·인터넷에 닿지 않음). tests/.pgdata·tests/run.mjs 시험 환경과 따로다.
 #
 # 돌리기:  bash tests/open_db_test.sh   (저장소 맨 위에서. 약 10초)
@@ -97,7 +98,7 @@ snap() { sql "select md5(string_agg(p::text, '' order by id)) from people p"; }
 
 # ── 권한 ─────────────────────────────────────────────────
 title "권한·모양"
-eq "open_* 함수는 정확히 9개(같은 이름의 다른 인자 판 없음. 초성 게임의 open_chosung_list 는 chosung_db_test.sh 가 따로 봄)" "9" "$(sql "select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname like 'open\_%' and proname <> 'open_chosung_list'")"
+eq "open_* 함수는 정확히 9개(같은 이름의 다른 인자 판 없음. 초성 게임의 open_chosung_list 는 chosung_db_test.sh 가, open_lecture_tables 는 아래에서 따로 봄)" "9" "$(sql "select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname like 'open\_%' and proname not in ('open_chosung_list', 'open_lecture_tables')")"
 eq "9개의 인자·반환형" \
   "open_draw_people()json open_room_fill()json open_score_add(p_team text, p_delta bigint, p_req text DEFAULT NULL::text)json open_score_state()json open_team_people()json open_visit_add(p_zone text, p_task text, p_owner text DEFAULT ''::text, p_memo text DEFAULT ''::text)json open_visit_list()json open_visit_title_set(p_title text)void open_visit_update(p_id bigint, p_row jsonb)json" \
   "$(sql "select string_agg(proname || '(' || pg_get_function_arguments(oid) || ')' || prorettype::regtype, ' ' order by proname) from pg_proc where proname in ($OPEN_FNS)")"
@@ -272,6 +273,26 @@ has "open_visit_list 거절" "관리자 비밀번호가 아직 설정되지 않�
 has "open_room_fill 거절" "관리자 비밀번호가 아직 설정되지 않았어요" "$(V "select open_room_fill()")"
 eq "명단 읽기(open_draw_people)는 감싸개가 아니라 그대로 됨" "8" "$(V "select json_array_length(open_draw_people()->'people')")"
 sql "update config set value = '$CODE' where key = 'admin_code'" >/dev/null
+
+# ── 강의 테이블 배정 ─────────────────────────────────────
+title "open_lecture_tables"
+LT='{"title":"견본 강의","subtitle":"2일차","stage":"강사·스크린","tables":[{"no":"T1","dept":"개발팀","color":"#1f5fc4","members":["가나다 사원","라마바 대리"]}]}'
+eq "인자 없음·json·security definer·stable·search_path=public" "|json|true|s|{search_path=public}" \
+  "$(sql "select concat_ws('|', pg_get_function_arguments(oid), prorettype::regtype, prosecdef::text, provolatile, proconfig::text) from pg_proc where proname = 'open_lecture_tables'")"
+eq "anon·authenticated 는 실행 가능, PUBLIC 은 못 함" "true|true|false" \
+  "$(sql "select concat_ws('|', has_function_privilege('anon', oid, 'execute')::text, has_function_privilege('authenticated', oid, 'execute')::text, has_function_privilege('nobody_test', oid, 'execute')::text) from pg_proc where proname = 'open_lecture_tables'")"
+sql "delete from config where key = 'lecture_tables'" >/dev/null
+eq "config 에 값이 없으면 null" "t" "$(V "select open_lecture_tables() is null")"
+sql "insert into config (key, value) values ('lecture_tables', '$LT')" >/dev/null
+eq "값이 있으면 저장한 글 그대로" "$LT" "$(V "select open_lecture_tables()")"
+has "anon 은 config 표를 직접 못 읽음" "permission denied for table config" "$(anon "select value from config where key = 'lecture_tables'")"
+sql "update config set value = '' where key = 'lecture_tables'" >/dev/null
+eq "빈 글자면 null" "t" "$(V "select open_lecture_tables() is null")"
+sql "update config set value = E' \t\r\n ' where key = 'lecture_tables'" >/dev/null
+eq "공백·탭·줄바꿈만 있어도 null" "t" "$(V "select open_lecture_tables() is null")"
+sql "update config set value = '{\"title\":' where key = 'lecture_tables'" >/dev/null
+has "깨진 JSON 이면 오류(null 로 숨기지 않음)" "invalid input syntax for type json" "$(V "select open_lecture_tables()")"
+sql "delete from config where key = 'lecture_tables'" >/dev/null
 
 # ── 사전 답사 구역만 따로 ─────────────────────────────────
 title "supabase_site_visit.sql 만 따로 적용(사전 답사 이전 판 DB 위에)"
