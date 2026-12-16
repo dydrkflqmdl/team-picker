@@ -483,6 +483,15 @@ export async function adminAlignTests() {
       await reopen('carCard');
       await page.locator('#carMove').check();
       ok(await page.locator('#carView select.car-sel').count() > 0, '[접고 편 뒤·탑승 차량] 직접 옮기기 → 고르는 칸');
+      // 차량 저장 실패는 칸과 화면 위에 함께, 다음에 성공하면 위에서 지움(둘 다 대신 답해 DB 는 안 바뀜)
+      await page.route('**/rest/v1/rpc/admin_set_car', (r) => r.fulfill({ status: 400, contentType: 'application/json', body: '{"message":"견본 차량 오류"}' }));
+      await page.locator('#carView select.car-sel').first().selectOption('');
+      await page.waitForFunction(() => document.querySelector('#error').textContent === '견본 차량 오류', null, { timeout: 5000 });
+      eq(await page.locator('#carMsg').innerText(), '견본 차량 오류', '[차량 저장 실패] 칸 안내도 그대로');
+      await page.route('**/rest/v1/rpc/admin_set_car', (r) => r.fulfill({ contentType: 'application/json', body: 'null' }));
+      await page.locator('#carView select.car-sel').first().selectOption('');
+      await page.waitForFunction(() => !document.querySelector('#error').textContent, null, { timeout: 5000 });
+      await page.unroute('**/rest/v1/rpc/admin_set_car');
       await page.locator('#carMove').uncheck();
       await page.locator('#carEditBtn').click();
       ok(await page.locator('#carEdit').isVisible() && await page.locator('#carEditRows .car-row').count() === 2, '[접고 편 뒤·탑승 차량] 차량 목록 고치기 열림');
