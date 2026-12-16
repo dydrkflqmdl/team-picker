@@ -748,8 +748,7 @@ end $$;
 -- 진행자 화면이 5초마다 받는 것: {people: board() 와 같은 목록, schedule: 일정표 글,
 --   team_exclude_error: config 'team_exclude' 의 형식이 틀려 아무도 빼지 못하고 있으면 true,
 --   team_fixed_error: config 'team_fixed' 의 형식이 틀려 아무도 직접 지정으로 보이지 않으면 true,
---   car_fixed_error: config 'car_fixed'(차량 고정)의 형식이 틀리거나 없는 차량 id 가 있어 고정을 아무도 적용하지 못하면 true,
---   car_drive_pool_error: config 'car_drive_pool'(운전 후보)의 형식이 틀려 후보 규칙·운전 룰렛을 쓰지 못하면 true}
+--   car_fixed_error: config 'car_fixed'(차량 고정)의 형식이 틀리거나 없는 차량 id 가 있어 고정을 아무도 적용하지 못하면 true}
 create or replace function public.board_state(p_code text) returns json
 language plpgsql security definer set search_path = public as $$
 begin
@@ -759,8 +758,7 @@ begin
     'schedule', coalesce((select value from config where key = 'schedule'), ''),
     'team_exclude_error', team_exclude_ids() is null,
     'team_fixed_error', team_fixed_map() is null,
-    'car_fixed_error', car_fixed_map() is null,
-    'car_drive_pool_error', car_pool_cfg() is null);
+    'car_fixed_error', car_fixed_map() is null);
 end $$;
 
 -- 명단 추가: p_rows = [{"dept": "개발팀", "name": "홍길동", "title": "대리", "gender": "남"}, ...]
@@ -817,14 +815,13 @@ begin
 end $$;
 
 -- 사람 삭제. p_id 가 null 이면 명단 전체 삭제.
--- 지운 사람이 룰렛 후보로 차량에 타 있었으면 후보 구성이 바뀌므로 저장된 운전 룰렛 결과(config 'car_drive')도 지운다(차량 잠금 261112, 3 을 먼저 잡음).
+-- 차량 잠금(261112, 3)을 먼저 잡아 뽑기·차량 넣기와 엇갈리지 않게 한다.
 create or replace function public.admin_remove(p_code text, p_id bigint) returns void
 language plpgsql security definer set search_path = public as $$
 begin
   perform check_admin(p_code);
   perform pg_advisory_xact_lock(261112, 3);
   delete from people where p_id is null or id = p_id;
-  perform car_drive_sync();
 end $$;
 
 -- 팀만 다시 뽑을 수 있게 초기화(조식 메뉴는 그대로). p_id 가 null 이면 모든 사람의 팀.
@@ -840,8 +837,8 @@ end $$;
 -- 전체 다시 뽑기: 모든 사람의 팀과 조식 메뉴를 지워 처음부터 다시 하게 한다.
 -- admin_reset 과 이름을 달리한 이유: 예전에 열어 둔 진행자 화면의 "전체 다시 뽑기(팀 초기화)"는 admin_reset 을 부르는데,
 -- 그 단추가 묻지도 않고 조식까지 지우는 일이 없어야 한다.
--- 팀을 직접 지정한 사람의 팀은 남긴다(조식 메뉴는 그 사람도 지움). 운전 룰렛 결과(config 'car_drive')도 지운다.
--- 차량 규칙 설정(config 'car_fixed'·'car_drive_pool')과 사람들의 차량은 건드리지 않는다.
+-- 팀을 직접 지정한 사람의 팀은 남긴다(조식 메뉴는 그 사람도 지움).
+-- 차량 규칙 설정(config 'car_fixed')과 사람들의 차량은 건드리지 않는다.
 create or replace function public.admin_reset_all(p_code text) returns void
 language plpgsql security definer set search_path = public as $$
 declare fx bigint[] := team_fixed_ids();
@@ -851,7 +848,6 @@ begin
                     picked_at = case when id = any (fx) then picked_at else null end,
                     menu = null
   where (team is not null and id <> all (fx)) or menu is not null;
-  delete from config where key = 'car_drive';
 end $$;
 
 -- 사람마다 팀 방식 정하기: p_mode = 'auto'(자동 뽑기, 기본) | 'exclude'(팀 뽑기 제외) | 'fixed'(p_team 팀으로 직접 지정). p_team 은 'fixed' 일 때만 쓴다: red·blue·yellow·green.
@@ -950,7 +946,7 @@ end $$;
 -- 모든 사람의 객실('room')·자유시간('activity')·점심('lunch')·아침 메뉴('menu')를 비우거나, 팀 점수('score')를 모두 0으로 만든다.
 -- 'menu' 는 아침 메뉴만 비운다(팀은 그대로 — 팀까지 지우는 admin_reset_all 과 다름). 한 문장이라 읽고 나서 비우는 사이에 고른 사람이 남는 일이 없다.
 -- 'score' 는 점수 칸(맨 아래 '팀 점수')만 0으로 만들고, 사람 명단은 건드리지 않는다.
--- 'car_drive' 는 운전 룰렛 결과(config 'car_drive')만 지운다(차량 규칙 설정 'car_fixed'·'car_drive_pool' 과 사람들의 차량은 그대로).
+-- 'car_drive' 는 없앤 운전 룰렛의 남은 결과(config 'car_drive')를 지운다. 룰렛을 없앴지만 예전 진행자 화면이 초기화 때 이 항목을 불러도 오류가 나지 않게 남겨 둔 것(사람들의 차량·차량 규칙 설정은 그대로).
 create or replace function public.admin_clear(p_code text, p_what text) returns void
 language plpgsql security definer set search_path = public as $$
 begin
@@ -1034,19 +1030,20 @@ notify pgrst, 'reload config';  -- Supabase API(PostgREST)가 바뀐 제한 시�
 -- ══ 탑승 차량 뽑기 ═══════════════════════════════════════
 -- 이 묶음은 위의 다른 기능과 따로 떨어져 있다(위 함수·권한 줄은 건드리지 않음). 여러 번 Run 해도 안전하다:
 -- 칸은 없을 때만 더하고, 차량 목록(config 'cars')은 처음 한 번만 넣으므로 진행자가 고친 목록과 뽑은 결과는 그대로 남는다.
---   pick_car() / car_state() / car_drive_spin()                     ← 참가자용 (누구나)
+--   pick_car() / car_state()                                        ← 참가자용 (누구나)
 --   board_cars() / admin_set_car() / admin_clear_cars() / admin_set_cars()  ← 진행자용 (관리자 비밀번호 필요)
 -- 규칙: 성별·나이·직급·부서를 전혀 보지 않는 완전 무작위. 남은 빈자리 하나하나가 같은 확률이다
 --   (= 차량마다 남은 자리 수에 비례해서 고름). 한 번 뽑으면 끝.
--- 정원: 차량마다 seats 를 적으면 그 숫자, 비워 두면 "자동(반씩)". 자동 차량의 정원은 뽑을 때마다 그때의 명단으로 다시 센다:
---   N = 명단 인원 - (명단에 실제로 있는) 운전자 수, F = seats 를 적은 차량들의 seats 합, A = 자동 차량 수
+-- 정원: 차량마다 seats(운전자를 포함한 사람 수)를 적으면 그 숫자, 비워 두면 "자동(반씩)". 자동 차량의 정원은 뽑을 때마다 그때의 명단으로 다시 센다:
+--   N = 명단 전체 인원(운전자 포함), F = seats 를 적은 차량들의 seats 합, A = 자동 차량 수
 --   자동 차량 하나의 정원 = ceil(max(N - F, 0) / A)
---   두 대 모두 자동이면 정원이 ceil(N/2) 씩이라, 모두 뽑으면 두 차량의 차이는 1명 이내이고(N 이 홀수면 남는 빈자리 하나가
---   무작위 차량에 생김), 빈자리마다 같은 확률로 고르므로 누구나 뽑는 차례와 상관없이 각 차량에 1/2 확률이다.
---   명단에서 사람이 지워져 정원보다 많이 탄 차량은 더 뽑히지 않을 뿐 오류를 내지 않는다.
--- 운전자: 차량마다 driver(명단의 사람 id)를 고를 수 있다. 운전자는 정원에 들지 않고, 뽑지 않아도 그 차량에 탄다
---   (people.car 는 비워 두고 config 로만 정한다. 그래서 탄 인원·정원 계산·차량 모두 비우기가 손님만 다룬다).
---   운전자가 pick_car 를 부르면 뽑지 않고 운전하는 차량 id 를 돌려준다. 운전자가 명단에서 지워지면 그 차량은 운전자 없음으로 보인다.
+--   손님 자리 = 정원 - (그 차량에 명단에 실제로 있는 운전자가 있으면 1, 아니면 0). 남은 자리·꽉 참은 모두 손님 자리로 센다.
+--   (두 대 모두 자동이고 두 운전자가 모두 명단에 있으면 손님은 ceil(N/2) - 1 씩, 운전자가 한 명뿐이면 그 차만 하나 적다.)
+--   빈자리마다 같은 확률로 고르므로 누구나 뽑는 차례와 상관없이 같은 비율로 각 차량에 간다.
+--   명단에서 사람이 지워져 손님 자리보다 많이 탄 차량은 더 뽑히지 않을 뿐 오류를 내지 않는다.
+-- 운전자: 차량마다 driver(명단의 사람 id)를 고를 수 있다. 운전자는 정원(seats)에 들고 손님 자리 하나를 차지하며, 뽑지 않아도 그 차량에 탄다
+--   (people.car 는 비워 두고 config 로만 정한다. 그래서 탄 손님 수·차량 모두 비우기가 손님만 다룬다).
+--   운전자가 pick_car 를 부르면 뽑지 않고 운전하는 차량 id 를 돌려준다. 운전자가 명단에서 지워지면 그 차량은 운전자 없음으로 보이고 손님 자리가 seats 까지 된다.
 -- 여럿이 동시에 누를 때: pick_car 와 진행자의 차량 넣기·비우기·목록 저장은 한 명씩 차례로 처리한다
 --   (잠금 번호 261112, 3 — 팀 뽑기(1)·방 뽑기(2)와 달라 서로 기다리지 않음). 정원 계산도 차례 안에서 하므로 어느 차량도 정원을 넘지 않는다.
 -- 차량 변경도 위 people_log 트리거가 그대로 남긴다(op = 'UPDATE', 바뀌기 전 줄 전체). 차량 목록을 고치면 고치기 전 목록을 op = 'CARS' 로 남긴다.
@@ -1057,7 +1054,7 @@ alter table public.people
   add column if not exists car_at timestamptz;
 
 -- 차량 목록: [{"id": 영문 소문자·숫자·_·- 1~20자, "name": 보이는 이름 1~30자, "label": 함께 보이는 문구 0~30자(예: '○○님 차량'),
---              "seats": 정원(운전자 뺀 손님 자리 수, 1~99, 없으면 자동), "driver": 운전자(명단의 사람 id, 없으면 운전자 미지정)}, ...] (이 순서대로 보임)
+--              "seats": 정원(운전자를 포함한 사람 수, 1~99, 없으면 자동), "driver": 운전자(명단의 사람 id, 없으면 운전자 미지정)}, ...] (이 순서대로 보임)
 -- 처음 한 번만 넣는다(on conflict do nothing). 다시 Run 해도 진행자가 관리자 페이지에서 고친 목록은 그대로 남는다.
 -- 처음 값은 차량 두 대, 정원 자동(반씩), 운전자·문구 없음. 운전자와 문구('○○님 차량')는 배포 뒤 관리자 페이지에서 고른다
 -- (저장소에 실제 이름을 남기지 않으려고 여기에는 적지 않음).
@@ -1182,7 +1179,8 @@ end $$;
 
 -- 정원 계산(한곳): 주어진 차량 목록(p_cars, car_check 를 통과한 모양)과 지금 명단으로 차량마다 정원을 계산한다.
 --   driver_ok = 운전자가 명단에 실제로 있음.
---   N = 명단 인원 - 명단에 있는 운전자 수, F = 적은 seats 합, A = 자동 차량 수 → 자동 정원 = ceil(max(N - F, 0) / A)
+--   N = 명단 전체 인원(운전자 포함), F = 적은 seats 합, A = 자동 차량 수 → 자동 정원 = ceil(max(N - F, 0) / A)
+--   seats 는 운전자를 포함한 정원이다. 손님 자리는 greatest(0, seats - driver_ok::int) (쓰는 쪽이 계산).
 --   뽑기·옮기기(car_caps())와 차량 목록 저장 전 검사(admin_set_cars)가 모두 이 계산을 쓴다.
 create or replace function public.car_caps_of(p_cars jsonb)
 returns table (ord int, id text, name text, label text, seats int, auto boolean, driver bigint, driver_ok boolean)
@@ -1192,7 +1190,7 @@ language sql stable set search_path = public as $$
            (t.e->>'seats')::int as seats, (t.e->>'driver')::bigint as driver
     from jsonb_array_elements(p_cars) with ordinality as t(e, o)),
   d as (select l.ord as o, (l.driver is not null and exists (select 1 from people p where p.id = l.driver)) as ok from l),
-  k as (select ((select count(*) from people) - (select count(*) from d where d.ok))::int as n,
+  k as (select (select count(*) from people)::int as n,
                coalesce((select sum(l.seats) from l where l.seats is not null), 0)::int as f,
                (select count(*) from l where l.seats is null)::int as a)
   select l.ord, l.id, l.name, l.label,
@@ -1214,18 +1212,15 @@ begin
     order by c.ord;
 end $$;
 
--- ── 차량 규칙 설정(고정·운전 후보) ───────────────────────────
+-- ── 차량 규칙 설정(고정) ─────────────────────────────────────
 -- 운영 DB 의 config 로만 정한다(이 파일에는 넣지 않음 — 실제 이름·번호가 저장소에 남지 않게). 없으면 규칙 없음 = 예전과 똑같이 동작한다.
 --   'car_fixed'      = {"사람 id": "차량 id", ...} JSON. 적힌 사람은 항상 그 차량에 간다(참가자 뽑기 pick_car·자동 섞기 admin_shuffle('car') 의
---                      'fill'·'all' 모두). 아직 안 뽑았어도 그 차량의 자리 하나를 남겨 둬서 다른 사람이 그 자리를 먹지 못한다(남은 자리 계산에 반영).
+--                      'fill'·'all' 모두). 아직 안 뽑았어도 그 차량의 손님 자리 하나를 남겨 둬서 다른 사람이 그 자리를 먹지 못한다(남은 자리 계산에 반영).
 --                      그 차량이 이미 꽉 찼으면(정원 초과 등) 오류 없이 일반 규칙(남은 자리 비례 무작위)으로 뽑는다. 진행자 admin_set_car 는 막지 않는다.
---   'car_drive_pool' = {"people": [사람 id, ...], "car": "차량 id", "min": 1} JSON. people = 운전 후보, car = 후보가 최소 min 명 타야 하는 차량,
---                      min 은 1 이상 후보 수 이하(없으면 1). 이미 정해진 사람 기준으로 센다(후보가 이미 car 에 있으면 더 강제하지 않음).
---                      안 정해진 후보의 수가 부족해지는 순간(마지막 안 뽑은 후보)에 그 후보를 car 로 보낸다. 후보가 아닌 사람은 그 차량의 남은 자리가 후보 몫뿐일 때
---                      들어가지 못하므로 후보가 못 들어가는 일이 없다. 그 밖에는 간섭하지 않아(후보끼리 몰리게 만들지 않음) 나머지는 일반 규칙이다.
---                      car 가 꽉 차 있는 등 보장할 수 없으면 오류 없이 일반 규칙으로 뽑는다. 운전자가 정해진 사람·고정된 사람은 후보 계산에서 따로 본다.
---   형식이 틀리면(JSON 이 아님, 없는 차량 id 등) 그 설정은 규칙을 아무것도 적용하지 않고, board_state() 의 car_fixed_error / car_drive_pool_error 가 true 가 된다.
+--                      고정된 사람이 어느 차량의 운전자이면 그 사람은 뽑지 않으므로 고정은 자리를 남기지 않고 쓰이지도 않는다.
+--   형식이 틀리면(JSON 이 아님, 없는 차량 id 등) 그 설정은 규칙을 아무것도 적용하지 않고, board_state() 의 car_fixed_error 가 true 가 된다.
 --   명단에 없는 사람 id 는 무시한다. '탑승 차량 초기화'(admin_clear_cars)·전체 초기화(admin_reset_all)는 이 설정을 지우지 않는다(설정이라서).
+--   (예전의 운전 후보·운전 룰렛(config 'car_drive_pool'·'car_drive')은 없앴다. 아래에서 그 함수들을 지운다.)
 create or replace function public.car_cfg_ids() returns text[]
 language plpgsql stable set search_path = public as $$
 begin
@@ -1265,229 +1260,40 @@ begin
   return j;
 end $$;
 
--- car_drive_pool 읽기: 없거나 비거나 {} 이면 {}, 형식이 틀리면 null(쓰는 쪽은 {} 로 봄). 맞으면 {"people": [...], "car": "...", "min": n}(min 은 채워서)
-create or replace function public.car_pool_cfg() returns jsonb
-language plpgsql stable set search_path = public as $$
-declare
-  v    text;
-  j    jsonb;
-  ids  text[] := car_cfg_ids();
-  k    text;
-  e    jsonb;
-  n    int;
-  m    int := 1;
-begin
-  select value into v from config where key = 'car_drive_pool';
-  if v is null or btrim(v) = '' then
-    return '{}'::jsonb;
-  end if;
-  begin
-    j := v::jsonb;
-  exception when others then
-    return null;
-  end;
-  if j = '{}'::jsonb then
-    return '{}'::jsonb;
-  end if;
-  if jsonb_typeof(j) <> 'object' or jsonb_typeof(j->'people') is distinct from 'array'
-     or jsonb_typeof(j->'car') is distinct from 'string' then
-    return null;
-  end if;
-  for k in select jsonb_object_keys(j) loop
-    if k not in ('people', 'car', 'min') then
-      return null;
-    end if;
-  end loop;
-  n := jsonb_array_length(j->'people');
-  if n < 1 or n > 200 or (j->>'car') !~ '^[a-z0-9_-]{1,20}$' or (ids is not null and (j->>'car') <> all (ids)) then
-    return null;
-  end if;
-  for e in select x from jsonb_array_elements(j->'people') x loop
-    if jsonb_typeof(e) <> 'number' or e::text !~ '^[1-9][0-9]{0,17}$' then
-      return null;
-    end if;
-  end loop;
-  if (select count(distinct x::text) from jsonb_array_elements(j->'people') x) <> n then
-    return null;
-  end if;
-  if j ? 'min' then
-    if jsonb_typeof(j->'min') <> 'number' or (j->>'min') !~ '^[1-9][0-9]?$' or (j->>'min')::int > n then
-      return null;
-    end if;
-    m := (j->>'min')::int;
-  end if;
-  return jsonb_build_object('people', j->'people', 'car', j->'car', 'min', m);
-end $$;
-
--- 지금 운전 후보 가운데 pool.car 에 탄 사람의 id(작은 순). 규칙이 없거나 틀리면 null. 룰렛의 후보 = 이 사람들.
-create or replace function public.car_pool_ids() returns bigint[]
-language sql stable set search_path = public as $$
-  select case when s.pl ? 'car' then
-           coalesce((select array_agg(p.id order by p.id) from people p
-                     where p.car = s.pl->>'car'
-                       and p.id in (select x::bigint from jsonb_array_elements_text(s.pl->'people') x)), '{}')
-         end
-  from (select coalesce(car_pool_cfg(), '{}'::jsonb) as pl) s
-$$;
-
--- 운전 룰렛 잠금용 셈: {차량을 가진 후보 수, 셈에 든 후보 수}. 셈에 드는 후보 = config 'car_drive_pool' 의 people 가운데 명단에 있고 차량 목록의 운전자가 아닌 사람.
--- '차량을 가졌다' = people.car 가 null 이 아님(어느 차량이든. 룰렛 차량 pool.car 만이 아님). 규칙이 없거나 틀리면 null. 차량 목록을 못 읽으면 운전자는 없는 것으로 본다.
-create or replace function public.car_pool_progress() returns int[]
-language plpgsql stable set search_path = public as $$
-declare
-  pl  jsonb := coalesce(car_pool_cfg(), '{}'::jsonb);
-  drv bigint[] := '{}';
-begin
-  if not (pl ? 'car') then
-    return null;
-  end if;
-  begin
-    select coalesce(array_agg(c.driver) filter (where c.driver is not null), '{}') into drv from car_list() c;
-  exception when others then
-    drv := '{}';
-  end;
-  return (select array[count(*) filter (where p.car is not null)::int, count(*)::int]
-          from people p
-          where p.id in (select x::bigint from jsonb_array_elements_text(pl->'people') x) and p.id <> all (drv));
-end $$;
-
--- ── 운전 룰렛(운전 후보 중 pool.car 에 탄 사람들끼리 갈 때·올 때 운전자를 뽑음) ──────
--- 룰렛이 열리는 때: 2026-12-17(목) 07:00 한국 시간부터. 이 시각은 이 함수에만 적는다(바꿀 때 이 파일을 다시 Run).
-create or replace function public.car_drive_open_at() returns timestamptz
-language sql stable as $$
-  select timestamptz '2026-12-17 07:00:00+09'
-$$;
-
--- 저장된 결과 읽기: config 'car_drive' = {"pool": [저장할 때의 후보 id(작은 순)], "go": id 또는 null, "back": id 또는 null}.
--- 지금 후보 구성(car_pool_ids)이 저장 때와 다르면 저장된 결과는 없는 것으로 본다: {"go": null, "back": null}(방어용 — 실제로는 아래 car_drive_sync 가 바뀌는 순간 지운다).
--- 설정이 없거나 틀려 후보를 알 수 없으면 null.
-create or replace function public.car_drive_saved() returns jsonb
-language plpgsql stable set search_path = public as $$
-declare
-  pool  bigint[] := car_pool_ids();
-  v     text;
-  j     jsonb;
-  g     bigint;
-  b     bigint;
-begin
-  if pool is null then
-    return null;
-  end if;
-  select value into v from config where key = 'car_drive';
-  if v is not null then
-    begin
-      j := v::jsonb;
-    exception when others then
-      j := null;
-    end;
-  end if;
-  if j is not null and jsonb_typeof(j) = 'object' and j->'pool' is not distinct from to_jsonb(pool) then
-    if jsonb_typeof(j->'go') = 'number' and (j->>'go') ~ '^[1-9][0-9]{0,17}$' and (j->>'go')::bigint = any (pool) then
-      g := (j->>'go')::bigint;
-    end if;
-    if jsonb_typeof(j->'back') = 'number' and (j->>'back') ~ '^[1-9][0-9]{0,17}$' and (j->>'back')::bigint = any (pool)
-       and (cardinality(pool) = 1 or (j->>'back')::bigint is distinct from g) then
-      b := (j->>'back')::bigint;
-    end if;
-  end if;
-  return jsonb_build_object('go', g, 'back', b);
-end $$;
-
--- 차량 배정이 바뀔 수 있는 함수가 바꾼 직후 부른다(차량 잠금 261112, 3 을 쥔 채로): 저장된 룰렛 결과(config 'car_drive')의 후보 구성이
--- 지금 후보 구성(car_pool_ids)과 다르면(또는 읽을 수 없거나 지금 후보를 알 수 없으면) 그 결과를 지운다. 같으면 그대로 둔다.
--- 한 번 지워지면 구성이 다시 같아져도 옛 결과가 되살아나지 않는다. 안쪽 함수라 아무도 직접 못 부른다.
-create or replace function public.car_drive_sync() returns void
-language plpgsql set search_path = public as $$
-declare
-  pool bigint[] := car_pool_ids();
-  v    text;
-  j    jsonb;
-begin
-  select value into v from config where key = 'car_drive';
-  if v is null then
-    return;
-  end if;
-  begin
-    j := v::jsonb;
-  exception when others then
-    j := null;
-  end;
-  if pool is null or j is null or jsonb_typeof(j) <> 'object' or j->'pool' is distinct from to_jsonb(pool) then
-    delete from config where key = 'car_drive';
-  end if;
-end $$;
-
--- 화면용 룰렛 정보(참가자 car_state 의 'drive'·진행자 board_cars 의 'drive'): 설정이 없거나 틀리면 null. 아니면
--- {"car": 룰렛 차량 id, "candidate": 내가 룰렛 후보인지(p_me 가 null 이면 false), "people": [{id, dept, name}] (후보 = pool.car 에 탄 운전 후보, 부서·이름 순),
---  "open_at": 열리는 시각(timestamptz), "opened": 지금 열렸는지,
---  "picked": 차량을 가진 후보 수(int), "total": 셈에 든 후보 전체 수(int) — 후보 전원이 어느 차량이든 차량을 가져야 돌릴 수 있다(car_pool_progress 설명),
---  "go": {id, dept, name} 또는 null(갈 때 운전자), "back": 같은 모양(올 때 운전자),
---  "step": 'none'(후보 없음) | 'closed'(아직 안 열림) | 'wait'(열렸지만 후보 전원이 아직 차량을 안 뽑음) | 'go'(갈 때 운전자를 정할 차례) | 'back'(올 때 차례) | 'done'(둘 다 정해짐)}
--- step 순서: none > closed(시각이 먼저) > wait > go·back·done. 저장된 결과(go 나 back 이 있음)가 있으면 wait 로 되돌리지 않고 그 결과대로 go·back·done 을 보인다.
-create or replace function public.car_drive_info(p_me bigint) returns jsonb
-language plpgsql stable set search_path = public as $$
-declare
-  pool   bigint[] := car_pool_ids();
-  sv     jsonb;
-  g      bigint;
-  b      bigint;
-  pr     int[] := car_pool_progress();
-  opened boolean := now() >= car_drive_open_at();
-begin
-  if pool is null then
-    return null;
-  end if;
-  sv := car_drive_saved();
-  g := (sv->>'go')::bigint;
-  b := (sv->>'back')::bigint;
-  return jsonb_build_object(
-    'car', car_pool_cfg()->>'car',
-    'candidate', coalesce(p_me = any (pool), false),
-    'people', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'dept', p.dept, 'name', p.name) order by p.dept, p.name), '[]'::jsonb)
-               from people p where p.id = any (pool)),
-    'open_at', car_drive_open_at(),
-    'opened', opened,
-    'picked', pr[1],
-    'total', pr[2],
-    'go', (select jsonb_build_object('id', p.id, 'dept', p.dept, 'name', p.name) from people p where p.id = g),
-    'back', (select jsonb_build_object('id', p.id, 'dept', p.dept, 'name', p.name) from people p where p.id = b),
-    'step', case when cardinality(pool) = 0 then 'none' when not opened then 'closed'
-                 when g is null and b is null and pr[1] < pr[2] then 'wait'
-                 when g is null then 'go' when b is null then 'back' else 'done' end);
-end $$;
+-- 없앤 운전 룰렛·운전 후보 함수(예전 DB 에 남아 있으면 지움. 다시 Run 해도 안전)
+drop function if exists public.car_drive_spin(text, text, text);
+drop function if exists public.car_drive_info(bigint);
+drop function if exists public.car_drive_saved();
+drop function if exists public.car_drive_sync();
+drop function if exists public.car_drive_open_at();
+drop function if exists public.car_pool_progress();
+drop function if exists public.car_pool_ids();
+drop function if exists public.car_pool_cfg();
 
 -- 차량 고르기(한곳): p_who(뽑는 사람의 id) 가 탈 차량 하나를 고른다. 고르기만 하고 저장하지 않는다. 차례(잠금 261112, 3)를 쥔 쪽만 부른다:
 --   참가자 뽑기 pick_car 와 진행자의 자동 섞기 admin_shuffle('car') 가 이것 하나를 같이 써서 규칙이 어긋나지 않는다.
--- 규칙(위 '차량 규칙 설정'): 1) 고정된 사람(car_fixed)은 그 차량(자리가 있을 때). 2) 그 밖에는 빈자리가 남은 차량들 가운데 남은 자리 수에 비례해
---   무작위(빈자리 하나하나가 같은 확률). 이때 아직 안 뽑은 고정자 몫의 자리는 빼고 센다. 3) 운전 후보(car_drive_pool)가 이미 pool.car 에 min 명 미만이고
---   안 정해진 후보가 모자라는 순간이면 그 후보는 pool.car 로(자리가 있을 때). 후보가 아닌 사람은 그 차량의 남은 자리가 후보 몫(더 와야 할 후보 수)뿐이면 거기에 못 들어간다(넉넉하면 평소와 같은 비율).
+-- 규칙(위 '차량 규칙 설정'): 1) 고정된 사람(car_fixed)은 그 차량(손님 자리가 있을 때). 2) 그 밖에는 빈자리가 남은 차량들 가운데 남은 자리 수에 비례해
+--   무작위(빈자리 하나하나가 같은 확률). 이때 아직 안 뽑은 고정자 몫의 자리는 빼고 센다.
+-- 남은 자리 = 손님 자리(정원 - 명단에 있는 운전자 1명) - 탄 손님 수. 0 아래로는 내려가지 않는다.
 -- 빈자리가 하나도 없으면 null. 규칙이 없으면 예전 car_draw() 와 똑같다(p_who 를 안 줘도 됨).
 drop function if exists public.car_draw();
 create or replace function public.car_draw(p_who bigint default null) returns text
 language plpgsql volatile set search_path = public as $$
 declare
   ids    text[];        -- 차량 id (config 순서)
-  raws   int[];         -- 차량별 남은 자리(정원 - 탄 인원, 0 아래로는 안 내려감. 사람이 지워져 정원보다 많이 탄 차량은 0)
+  raws   int[];         -- 차량별 남은 자리(손님 자리 - 탄 손님 수, 0 아래로는 안 내려감. 사람이 지워져 넘치게 탄 차량은 0)
   frees  int[];         -- 차량별 남은 자리 - 아직 안 뽑은 고정자 몫
   drv    bigint[];      -- 운전자 id
   fx     jsonb := coalesce(car_fixed_map(), '{}'::jsonb);
-  pl     jsonb := coalesce(car_pool_cfg(), '{}'::jsonb);
   fc     text;          -- 내가 고정된 차량
-  s      text;          -- 운전 후보가 최소 몇 명 타야 하는 차량
-  ks     int;
-  cands  bigint[];
-  cin    int;           -- 후보 중 이미 s 에 있거나(고정 포함) 갈 사람
-  rem    int;           -- 아직 안 정해진(고정 아닌) 후보 수
-  need   int := 0;      -- s 에 더 보내야 할 후보 수
-  iscand boolean := false;
   total  int := 0;
   r      int;
   k      int;
 begin
   select coalesce(array_agg(c.driver) filter (where c.driver is not null), '{}') into drv from car_caps() c;
   select array_agg(c.id order by c.ord),
-         array_agg(greatest(0, c.seats - coalesce(n.cnt, 0)) order by c.ord),
-         array_agg(greatest(0, c.seats - coalesce(n.cnt, 0) - coalesce(f.cnt, 0)) order by c.ord)
+         array_agg(greatest(0, c.seats - c.driver_ok::int - coalesce(n.cnt, 0)) order by c.ord),
+         array_agg(greatest(0, c.seats - c.driver_ok::int - coalesce(n.cnt, 0) - coalesce(f.cnt, 0)) order by c.ord)
   into ids, raws, frees
   from car_caps() c
   left join (select p.car, count(*)::int as cnt from people p where p.car is not null group by p.car) n on n.car = c.id
@@ -1501,33 +1307,6 @@ begin
     k := array_position(ids, fc);
     if k is not null and raws[k] > 0 then
       return fc;
-    end if;
-  end if;
-
-  -- 3) 운전 후보 최소 인원
-  if pl ? 'car' then
-    s := pl->>'car';
-    ks := array_position(ids, s);
-    select coalesce(array_agg(x::bigint), '{}') into cands
-    from jsonb_array_elements_text(pl->'people') x
-    where x::bigint <> all (drv) and exists (select 1 from people p where p.id = x::bigint);
-    select count(*) filter (where p.car = s or (p.car is null and fx ->> (p.id::text) = s))::int,
-           count(*) filter (where p.car is null and fx ->> (p.id::text) is null)::int
-    into cin, rem
-    from people p where p.id = any (cands);
-    need := greatest(0, (pl->>'min')::int - cin);
-    iscand := coalesce(p_who = any (cands), false) and fc is null;
-    if need > 0 and ks is not null then
-      if iscand then
-        if rem <= need and frees[ks] > 0 then
-          return s;  -- 마지막 안 뽑은 후보(들)는 그 차량으로
-        end if;
-      else
-        -- 후보 몫: 그 차량 남은 자리가 후보가 더 와야 할 수(need)뿐이면 후보가 아닌 사람은 못 들어감(자리가 넉넉하면 비율은 그대로)
-        if frees[ks] <= least(need, rem) then
-          frees[ks] := 0;
-        end if;
-      end if;
     end if;
   end if;
 
@@ -1552,7 +1331,7 @@ end $$;
 -- 차량 뽑기. 돌려주는 값은 차량 id.
 -- 운전자면 뽑지 않고 운전하는 차량을, 이미 차량이 있으면 그 차량을 그대로 돌려준다(새로 뽑지 않음).
 -- 빈자리가 남은 차량들 가운데 남은 자리 수에 비례해 무작위로 고른다(빈자리 하나하나가 같은 확률).
--- 성별·나이·직급·부서는 보지 않는다. 차량 고정(config 'car_fixed')·운전 후보 최소 인원(config 'car_drive_pool')이 있으면 car_draw 설명대로 따른다.
+-- 성별·나이·직급·부서는 보지 않는다. 차량 고정(config 'car_fixed')이 있으면 car_draw 설명대로 따른다.
 -- 차량 뽑기는 마감이 없다(점심·조식·자유시간만 choices_closed() 로 마감). 마감 시각이 지나도 아직 차량이 없는 참가자가 뽑을 수 있다.
 create or replace function public.pick_car(p_dept text, p_name text) returns text
 language plpgsql security definer set search_path = public as $$
@@ -1595,7 +1374,7 @@ begin
     return me.car;
   end if;
 
-  -- 빈자리 하나하나가 같은 확률로 차량을 고른다. 고정·운전 후보 규칙도 여기서(계산은 car_draw() 한곳 — 진행자의 자동 섞기 admin_shuffle 도 같은 것을 씀)
+  -- 빈자리 하나하나가 같은 확률로 차량을 고른다. 고정 규칙도 여기서(계산은 car_draw() 한곳 — 진행자의 자동 섞기 admin_shuffle 도 같은 것을 씀)
   v := car_draw(mid);
   if v is null then
     raise exception '빈자리가 있는 차량이 없어요. 진행자에게 말해 주세요.';
@@ -1613,16 +1392,14 @@ begin
     end if;
     raise exception '잠시 뒤 다시 눌러 주세요.';  -- 줄은 있고 차량도 비었는데 못 넣은 경우(사실상 없음)
   end if;
-  perform car_drive_sync();  -- 후보 구성이 바뀌었으면 저장된 운전 룰렛 결과를 지움
   return v;
 end $$;
 
 -- 참가자 화면의 차량 현황. 명단에 없으면 null. 있으면
--- {"cars": [{id, name, label, seats(지금 정원), auto(자동 정원인지), count(지금 탄 손님 수),
+-- {"cars": [{id, name, label, seats(지금 정원 — 운전자를 포함한 사람 수, 자동이면 계산된 값), auto(자동 정원인지), count(지금 탄 손님 수 — 운전자는 빼고),
 --            driver: {dept, name, title} 또는 null(운전자 미지정·명단에 없음)}] (config 순서),
 --  "car": 내 차량 id(운전자면 운전하는 차량) 또는 null,
---  "members": 내 차량에 탄 손님 [{dept, name, title}] (배정된 순서. 손님이면 나 포함, 운전자면 손님만이라 빈 목록일 수 있음) 또는 null(차량이 없을 때),
---  "drive": 운전 룰렛 정보(car_drive_info 와 같은 모양) 또는 null(룰렛 설정이 없거나 틀림·내 차량이 룰렛 차량(pool.car)이 아님 — 같은 차에 탄 사람 누구에게나 보임)}
+--  "members": 내 차량에 탄 손님 [{dept, name, title}] (배정된 순서. 손님이면 나 포함, 운전자면 손님만이라 빈 목록일 수 있음) 또는 null(차량이 없을 때)}
 create or replace function public.car_state(p_dept text, p_name text) returns json
 language sql stable security definer set search_path = public as $$
   select json_build_object(
@@ -1635,17 +1412,15 @@ language sql stable security definer set search_path = public as $$
     'car', x.car,
     'members', case when x.car is null then null else
                  coalesce((select json_agg(json_build_object('dept', p.dept, 'name', p.name, 'title', p.title) order by p.car_at, p.id)
-                           from people p where p.car = x.car), '[]'::json) end,
-    'drive', case when x.car = (car_pool_cfg() ->> 'car') then car_drive_info(me.id) end)
+                           from people p where p.car = x.car), '[]'::json) end)
   from people me
   cross join lateral (select coalesce((select c.id from car_list() c where c.driver = me.id), me.car) as car) x
   where me.dept = norm_dept(p_dept) and me.name = norm_name(p_name)
 $$;
 
 -- ── 진행자용 (관리자 비밀번호 필요) ───────────────────────
--- 차량 현황: {"cars": [{id, name, label, seats(지금 정원), auto, driver(사람 id 또는 null — 명단에서 지워진 사람일 수도 있음)}] (config 순서),
---            "people": [{id, dept, name, title, gender, car, car_at}] (명단 전원, 안 뽑은 사람·운전자 포함. 운전자의 car 는 null),
---            "drive": 운전 룰렛 정보(car_drive_info(null) — candidate 는 늘 false) 또는 null(룰렛 설정이 없거나 틀림)}
+-- 차량 현황: {"cars": [{id, name, label, seats(지금 정원 — 운전자를 포함한 사람 수), auto, driver(사람 id 또는 null — 명단에서 지워진 사람일 수도 있음)}] (config 순서),
+--            "people": [{id, dept, name, title, gender, car, car_at}] (명단 전원, 안 뽑은 사람·운전자 포함. 운전자의 car 는 null)}
 create or replace function public.board_cars(p_code text) returns json
 language plpgsql security definer set search_path = public as $$
 begin
@@ -1659,12 +1434,11 @@ begin
                         'id', p.id, 'dept', p.dept, 'name', p.name, 'title', p.title, 'gender', p.gender,
                         'car', p.car, 'car_at', p.car_at)
                         order by p.car_at nulls last, p.dept, p.name), '[]'::json)
-               from people p),
-    'drive', car_drive_info(null));
+               from people p));
 end $$;
 
 -- 한 사람의 차량을 직접 넣거나 옮긴다. p_car 가 null 이나 '' 이면 비운다(= 그 사람이 다시 뽑게 함).
--- 정원(자동이면 지금 계산된 정원)을 넘게는 못 넣는다(pick_car 와 같은 차례를 써서 동시에 뽑는 사람과 엇갈리지 않음).
+-- 손님 자리(정원 - 명단에 있는 운전자 1명. 자동이면 지금 계산된 정원 기준)를 넘게는 못 넣는다(pick_car 와 같은 차례를 써서 동시에 뽑는 사람과 엇갈리지 않음).
 -- 운전자는 손님으로 넣지 못한다(운전자는 차량 목록에서 바꿈).
 create or replace function public.admin_set_car(p_code text, p_id bigint, p_car text) returns void
 language plpgsql security definer set search_path = public as $$
@@ -1682,13 +1456,12 @@ begin
   end if;
   if v_car is null then
     update people set car = null, car_at = null where id = p_id and (car is not null or car_at is not null);
-    perform car_drive_sync();
     return;
   end if;
   if exists (select 1 from car_list() c where c.driver = p_id) then
     raise exception '운전자는 차량 목록 고치기에서 바꿔요.';
   end if;
-  select c.seats into v_seats from car_caps() c where c.id = v_car;
+  select greatest(0, c.seats - c.driver_ok::int) into v_seats from car_caps() c where c.id = v_car;
   if not found then
     raise exception '없는 차량이에요. 새로고침해 주세요.';
   end if;
@@ -1697,30 +1470,27 @@ begin
   end if;
   select count(*) into v_cnt from people where car = v_car;
   if v_cnt >= v_seats then
-    raise exception '그 차량은 자리가 다 찼어요(정원 %명).', v_seats;
+    raise exception '그 차량은 자리가 다 찼어요(손님 자리 %명).', v_seats;
   end if;
   update people set car = v_car, car_at = clock_timestamp() where id = p_id;
-  perform car_drive_sync();  -- 후보 구성이 바뀌었으면 저장된 운전 룰렛 결과를 지움
 end $$;
 
--- 모든 사람의 차량을 비운다(처음부터 다시 뽑기). 운전자 지정(차량 목록)과 차량 규칙 설정(config 'car_fixed'·'car_drive_pool')은 그대로 둔다.
--- 운전 룰렛 결과(config 'car_drive')는 함께 지운다(차량이 모두 비었으니 후보가 달라짐).
+-- 모든 사람의 차량을 비운다(처음부터 다시 뽑기). 운전자 지정(차량 목록)과 차량 규칙 설정(config 'car_fixed')은 그대로 둔다.
 create or replace function public.admin_clear_cars(p_code text) returns void
 language plpgsql security definer set search_path = public as $$
 begin
   perform check_admin(p_code);
   perform pg_advisory_xact_lock(261112, 3);
   update people set car = null, car_at = null where car is not null or car_at is not null;
-  delete from config where key = 'car_drive';
 end $$;
 
 -- 차량 목록 저장: p_cars = [{"id": "car1", "name": "1호차", "label": "○○님 차량", "seats": 정원(없으면 자동), "driver": 사람 id(없으면 미지정)}, ...]
 -- 검사: 1~20대, id 는 영문 소문자·숫자·_·- 1~20자로 겹치지 않음, 이름 1~30자로 겹치지 않음, 문구 0~30자,
---   정원은 없거나 1~99 정수, 운전자는 명단에 있는 사람으로 차량끼리 겹치지 않고 어느 차량의 손님도 아님.
--- 탄 사람이 있는 차량을 빼거나, 정원을 적었는데 지금 탄 인원보다 작으면 거절한다(먼저 사람을 옮기거나 비움).
--- 자동 정원도 새 목록으로 다시 계산해(car_caps_of — 뽑기와 같은 계산), 저장 때문에 정원이 탄 인원보다 작아지는 차량이 있으면
+--   정원(운전자를 포함한 사람 수)은 없거나 1~99 정수, 운전자는 명단에 있는 사람으로 차량끼리 겹치지 않고 어느 차량의 손님도 아님.
+-- 탄 손님이 있는 차량을 빼거나, 정원을 적었는데 그 차량의 손님 자리(정원 - 새 목록의 운전자가 명단에 있으면 1)보다 탄 손님이 많으면 거절한다(먼저 사람을 옮기거나 비움).
+--   이미 넘어 있던 차량(정원 뜻이 바뀌기 전에 채운 차량·명단에서 사람이 지워진 경우 등)은 이번 저장으로 손님 자리가 더 줄지 않으면 막지 않는다(문구만 고치는 저장 등).
+-- 자동 정원도 새 목록으로 다시 계산해(car_caps_of — 뽑기와 같은 계산), 저장 때문에 손님 자리가 탄 손님보다 작아지는 차량이 있으면
 --   어느 차량이 몇 명 넘는지 모두 알려 주고 거절한다(예: 운전자를 나중에 지정·다른 차량에 숫자 정원·차량 더하기로 자동 정원이 줄어듦).
---   이미 넘어 있던 차량(명단에서 사람이 지워진 경우 등)은 이번 저장으로 정원이 더 줄지 않으면 막지 않는다(문구만 고치는 저장 등).
 -- 이름·문구 앞뒤 공백은 지우고 id·name·label·seats·driver 만 남겨 저장한다. 고치기 전 목록은 people_log 에 op = 'CARS' 로 남긴다.
 create or replace function public.admin_set_cars(p_code text, p_cars jsonb) returns void
 language plpgsql security definer set search_path = public as $$
@@ -1729,9 +1499,10 @@ declare
   v_old   text;
   v_oldj  jsonb;
   v_new   text;
-  v_oldcap jsonb;   -- 지금 목록의 차량별 정원 {id: 정원}
+  v_oldcap jsonb;   -- 지금 목록의 차량별 손님 자리 {id: 손님 자리}
   r       record;
   pp      people;
+  g       int;
 begin
   perform check_admin(p_code);
   msg := car_check(p_cars);
@@ -1740,6 +1511,12 @@ begin
   end if;
   perform pg_advisory_xact_lock(261112, 3);
   select value into v_old from config where key = 'cars';
+  -- 지금 목록의 손님 자리(아래 두 검사가 '이번 저장으로 더 줄었나' 를 볼 때 씀). 예전 목록이 깨져 있으면 예전 값은 없음으로 봄
+  begin
+    select coalesce(jsonb_object_agg(c.id, greatest(0, c.seats - c.driver_ok::int)), '{}'::jsonb) into v_oldcap from car_caps() c;
+  exception when others then
+    v_oldcap := '{}'::jsonb;
+  end;
   -- 오류 문구에 쓸 예전 이름(예전 목록이 깨져 있어도 저장은 되게, 읽기 실패는 무시)
   begin
     v_oldj := v_old::jsonb;
@@ -1762,9 +1539,13 @@ begin
     if r.ne is null then
       raise exception '"%" 에 탄 사람이 %명 있어 목록에서 뺄 수 없어요. 먼저 그 사람들의 차량을 비우거나 옮겨 주세요.', r.oname, r.cnt;
     end if;
-    if jsonb_typeof(r.ne->'seats') = 'number' and (r.ne->>'seats')::int < r.cnt then
-      raise exception '"%" 의 정원(%명)이 지금 탄 인원(%명)보다 적어요. 먼저 사람을 옮기거나 비워 주세요.',
-        btrim(r.ne->>'name'), (r.ne->>'seats')::int, r.cnt;
+    if jsonb_typeof(r.ne->'seats') = 'number' then
+      g := (r.ne->>'seats')::int
+           - case when jsonb_typeof(r.ne->'driver') = 'number' and exists (select 1 from people d where d.id = (r.ne->>'driver')::bigint) then 1 else 0 end;
+      if g < r.cnt and (v_oldcap->>(r.ne->>'id') is null or g < (v_oldcap->>(r.ne->>'id'))::int) then
+        raise exception '"%" 의 손님 자리(%명)가 지금 탄 손님(%명)보다 적어요(정원 %명%). 먼저 사람을 옮기거나 비워 주세요.',
+          btrim(r.ne->>'name'), g, r.cnt, (r.ne->>'seats')::int, case when g < (r.ne->>'seats')::int then ', 운전자 1명 포함' else '' end;
+      end if;
     end if;
   end loop;
   -- 운전자: 명단에 있어야 하고, 어느 차량의 손님으로도 타 있지 않아야 함(먼저 직접 옮기기에서 비움)
@@ -1783,19 +1564,14 @@ begin
         coalesce((select btrim(x->>'name') from jsonb_array_elements(p_cars) x where x->>'id' = pp.car limit 1), pp.car);
     end if;
   end loop;
-  -- 새 목록으로 계산한 정원이 탄 인원보다 작아지는 차량(지금 정원보다 줄어든 경우만). 예전 목록이 깨져 있으면 예전 정원은 없음으로 봄
-  begin
-    select coalesce(jsonb_object_agg(c.id, c.seats), '{}'::jsonb) into v_oldcap from car_caps() c;
-  exception when others then
-    v_oldcap := '{}'::jsonb;
-  end;
-  select string_agg(format('"%s" 은(는) 정원 %s명인데 %s명이 타 있어요(%s명 넘어요)', c.name, c.seats, n.cnt, n.cnt - c.seats), ', ' order by c.ord)
+  -- 새 목록으로 계산한 손님 자리가 탄 손님보다 작아지는 차량(지금 손님 자리보다 줄어든 경우만)
+  select string_agg(format('"%s" 은(는) 손님 자리가 %s명(정원 %s명)인데 %s명이 타 있어요(%s명 넘어요)', c.name, greatest(0, c.seats - c.driver_ok::int), c.seats, n.cnt, n.cnt - greatest(0, c.seats - c.driver_ok::int)), ', ' order by c.ord)
   into msg
   from car_caps_of(p_cars) c
   join (select p.car, count(*)::int as cnt from people p where p.car is not null group by p.car) n on n.car = c.id
-  where n.cnt > c.seats and (v_oldcap->>c.id is null or c.seats < (v_oldcap->>c.id)::int);
+  where n.cnt > greatest(0, c.seats - c.driver_ok::int) and (v_oldcap->>c.id is null or greatest(0, c.seats - c.driver_ok::int) < (v_oldcap->>c.id)::int);
   if msg is not null then
-    raise exception '이대로 저장하면 정원보다 많이 탄 차량이 생겨요: %. 먼저 직접 옮기기로 그 차량의 사람을 옮기거나 비워 주세요.', msg;
+    raise exception '이대로 저장하면 손님 자리보다 많이 탄 차량이 생겨요: %. 먼저 직접 옮기기로 그 차량의 사람을 옮기거나 비워 주세요.', msg;
   end if;
   select jsonb_agg(
            jsonb_build_object('id', t.e->>'id', 'name', btrim(t.e->>'name'), 'label', coalesce(btrim(t.e->>'label'), ''))
@@ -1811,106 +1587,17 @@ begin
     insert into config (key, value) values ('cars', v_new)
     on conflict (key) do update set value = excluded.value;
   end if;
-  perform car_drive_sync();  -- 차량 목록이 바뀌어 룰렛 차량·후보 구성이 달라졌으면 저장된 운전 룰렛 결과를 지움
-end $$;
-
--- 운전 룰렛 저장: 후보(config 'car_drive_pool' 의 people 중 지금 pool.car 에 탄 사람)가 자기 이름으로 부른다. p_step = 'go'(갈 때) | 'back'(올 때).
--- 참가자 화면에는 비밀번호가 없어서 확인은 모두 여기서 한다: 1) 명단에 있는 사람 2) 열린 때(car_drive_open_at() 이후) 3) 지금 룰렛 차량(pool.car)에 탄 운전 후보.
--- 4) 후보 전원이 차량을 뽑은 뒤: 셈에 든 후보(car_pool_progress — 명단에 있고 운전자가 아닌 후보) 모두가 어느 차량이든 차량을 가져야 한다.
---    저장된 결과가 이미 있으면 이 잠금과 상관없이 그 결과를 돌려준다(already).
--- 무작위는 DB 가 고르고 화면은 그 결과(drive.go·drive.back)로 룰렛을 연출한다.
---   후보 1명: 룰렛 없이 갈 때·올 때 모두 그 사람으로 저장한다(어느 단계로 불러도 둘 다 저장).
---   후보 2명 이상: 'go' 가 갈 때 운전자를 후보 중에서 뽑아 저장한다. 'back' 은 갈 때 운전자를 뺀 나머지에서 뽑는다(같은 사람이 둘 다 되지 않음).
---     후보가 2명이면 올 때 운전자는 남은 한 명으로 정해져 있으므로 'go' 에서 함께 저장한다(이어서 'back' 을 불러도 저장된 결과를 그대로 돌려줌).
---     'back' 을 'go' 보다 먼저 부르면 거절(후보가 2명 이상일 때).
---   이미 정해진 단계는 다시 돌릴 수 없다: 같은 호출을 다시 해도(다른 기기에서 동시에 눌러도) 저장된 결과를 그대로 돌려준다(차량 뽑기 차례, 잠금 261112, 3 을 씀).
--- 돌려주는 값: {"step": p_step, "already": 이미 정해져 있던 결과를 돌려준 것인지, "drive": car_drive_info 와 같은 모양(go·back 에 결과)}
--- 오류 문구: '보낸 내용이 올바르지 않아요. 새로고침한 뒤 다시 해 주세요.'(단계가 go·back 이 아님) · '명단에 없는 부서·이름이에요.' ·
---   '운전 룰렛은 12월 17일(목) 7시부터 열려요.'(열리기 전. 날짜·시각은 car_drive_open_at() 에서 만듦) ·
---   '운전 룰렛 설정이 없거나 틀려요. 진행자에게 말해 주세요.' · '운전 룰렛은 해당 차량에 탄 운전 후보만 돌릴 수 있어요.' ·
---   '운전 후보 N명 중 M명이 차량을 뽑았어요. 모두 뽑으면 돌릴 수 있어요.'(저장된 결과가 없고 전원이 안 뽑음) · '먼저 갈 때 운전자를 정해 주세요.'
--- 저장된 결과는 차량 배정이 바뀌어 후보 구성이 달라지는 순간 지워진다(car_drive_sync — pick_car·admin_set_car·admin_set_cars·admin_shuffle('car')·admin_remove·admin_clear_cars·admin_reset_all). 손으로 지우려면 admin_clear('car_drive').
-create or replace function public.car_drive_spin(p_dept text, p_name text, p_step text) returns json
-language plpgsql security definer set search_path = public as $$
-declare
-  me     people;
-  pool   bigint[];
-  sv     jsonb;
-  g      bigint;
-  b      bigint;
-  n      int;
-  pr     int[];
-  at_    timestamp;
-  fresh  boolean := false;
-begin
-  if p_step is null or p_step not in ('go', 'back') then
-    raise exception '보낸 내용이 올바르지 않아요. 새로고침한 뒤 다시 해 주세요.';
-  end if;
-  if char_length(p_dept) > 100 or char_length(p_name) > 100 then
-    raise exception '명단에 없는 부서·이름이에요.';
-  end if;
-  select * into me from people where dept = norm_dept(p_dept) and name = norm_name(p_name);
-  if not found then
-    raise exception '명단에 없는 부서·이름이에요.';
-  end if;
-  if now() < car_drive_open_at() then
-    at_ := car_drive_open_at() at time zone 'Asia/Seoul';
-    raise exception '운전 룰렛은 %월 %일(%) %시%부터 열려요.',
-      extract(month from at_)::int, extract(day from at_)::int,
-      (array['일', '월', '화', '수', '목', '금', '토'])[1 + extract(dow from at_)::int], extract(hour from at_)::int,
-      case when extract(minute from at_) > 0 then ' ' || extract(minute from at_)::int || '분' else '' end;
-  end if;
-
-  perform pg_advisory_xact_lock(261112, 3);  -- 차례: 앞사람이 저장한 결과·진행자의 차량 바꾸기가 커밋된 뒤에 아래에서 새로 읽는다
-  pool := car_pool_ids();
-  if pool is null then
-    raise exception '운전 룰렛 설정이 없거나 틀려요. 진행자에게 말해 주세요.';
-  end if;
-  if me.id <> all (pool) then
-    raise exception '운전 룰렛은 해당 차량에 탄 운전 후보만 돌릴 수 있어요.';
-  end if;
-  n := cardinality(pool);
-  sv := car_drive_saved();
-  g := (sv->>'go')::bigint;
-  b := (sv->>'back')::bigint;
-  pr := car_pool_progress();
-  if g is null and b is null and pr[1] < pr[2] then
-    raise exception '운전 후보 %명 중 %명이 차량을 뽑았어요. 모두 뽑으면 돌릴 수 있어요.', pr[2], pr[1];
-  end if;
-
-  if p_step = 'back' and g is null and n > 1 then
-    raise exception '먼저 갈 때 운전자를 정해 주세요.';
-  end if;
-  if n = 1 and g is null then
-    g := pool[1]; b := pool[1]; fresh := true;
-  elsif p_step = 'go' and g is null then
-    g := pool[1 + floor(random() * n)::int];
-    if n = 2 then
-      b := (select x from unnest(pool) x where x <> g);
-    end if;
-    fresh := true;
-  elsif p_step = 'back' and b is null then
-    b := (select x from unnest(pool) x where x <> g order by random() limit 1);
-    fresh := true;
-  end if;
-  if fresh then
-    insert into config (key, value)
-    values ('car_drive', jsonb_build_object('pool', to_jsonb(pool), 'go', g, 'back', b)::text)
-    on conflict (key) do update set value = excluded.value;
-  end if;
-  return json_build_object('step', p_step, 'already', not fresh, 'drive', car_drive_info(me.id));
 end $$;
 
 -- 차량 뽑기 실행 권한(이 묶음의 함수만). 안쪽 함수(car_check·car_list·car_caps·car_caps_of·car_draw)는 아무도 직접 못 부른다.
 revoke all on function public.car_check(jsonb), public.car_list(), public.car_caps(), public.car_caps_of(jsonb), public.car_draw(bigint),
-  public.car_cfg_ids(), public.car_fixed_map(), public.car_pool_cfg(), public.car_pool_ids(), public.car_pool_progress(),
-  public.car_drive_open_at(), public.car_drive_saved(), public.car_drive_sync(), public.car_drive_info(bigint) from public, anon, authenticated;
+  public.car_cfg_ids(), public.car_fixed_map() from public, anon, authenticated;
 revoke all on function
-  public.pick_car(text, text), public.car_state(text, text), public.car_drive_spin(text, text, text),
+  public.pick_car(text, text), public.car_state(text, text),
   public.board_cars(text), public.admin_set_car(text, bigint, text), public.admin_clear_cars(text), public.admin_set_cars(text, jsonb)
   from public;
 grant execute on function
-  public.pick_car(text, text), public.car_state(text, text), public.car_drive_spin(text, text, text),
+  public.pick_car(text, text), public.car_state(text, text),
   public.board_cars(text), public.admin_set_car(text, bigint, text), public.admin_clear_cars(text), public.admin_set_cars(text, jsonb)
   to anon, authenticated;
 
@@ -1922,15 +1609,15 @@ grant execute on function
 -- p_mode: 'fill' = 아직 안 정해진 사람만 정한다(이미 정해진 사람은 그대로)
 --         'all'  = 그 항목을 모두 비우고(admin_reset·admin_clear('room')·admin_clear_cars 와 같은 범위) 전원을 새로 정한다
 -- 넣을 수 없는 사람은 건너뛰고 돌려준다(reason):
---   'no_gender' 방: 성별이 없음(pick_room 이 거절하는 사람)   'driver' 차량: 운전자(정원에 들지 않고 뽑지 않음)
---   'full'      차량: 빈자리가 없음(정원을 숫자로 적어 자리가 모자랄 때)
+--   'no_gender' 방: 성별이 없음(pick_room 이 거절하는 사람)   'driver' 차량: 운전자(뽑지 않고 그 차량에 정해져 있음)
+--   'full'      차량: 빈자리가 없음(정원을 숫자로 적어 손님 자리가 모자랄 때)
 --   'name'      팀·방: 명단의 부서·이름이 정리된 꼴이 아님(SQL Editor 로 넣은 경우 등 — 그 사람은 로그인도 안 됨. 진행자 화면에서 한 번 고쳐 저장하면 됨)
 -- 팀 뽑기에서 빠진 사람(config 'team_exclude', pick 위 설명)은 팀 줄에 세우지 않는다(skipped 에도 없음).
 --   'fill' 은 그 사람에게 이미 있는 팀을 그대로 두고, 'all' 은 전원의 팀을 비운 뒤 빠진 사람은 다시 넣지 않는다.
 -- 팀을 직접 지정한 사람(admin_set_team)은 이미 팀이 있어 'fill' 에서 그대로이고, 'all' 에서도 팀을 비우지 않는다(cleared 에도 안 셈).
 --   다른 사람을 고르게 나눌 때는 그 사람의 팀을 고정 인원으로 센다.
--- 차량은 고정(config 'car_fixed')·운전 후보 최소 인원(config 'car_drive_pool')을 따른다(car_draw 설명). 'all' 은 고정된 사람도 비운 뒤 다시 그 차량에 넣고,
---   아직 안 정해진 고정자 몫의 자리는 남겨 두며, 'all' 일 때 운전 룰렛 결과(config 'car_drive')도 지운다. 차량 규칙 설정은 지우지 않는다.
+-- 차량은 고정(config 'car_fixed')을 따른다(car_draw 설명). 'all' 은 고정된 사람도 비운 뒤 다시 그 차량에 넣고,
+--   아직 안 정해진 고정자 몫의 자리는 남겨 둔다. 차량 규칙 설정은 지우지 않는다.
 -- 돌려주는 값: {"what": p_what, "mode": p_mode, "cleared": 비운 사람 수('fill' 은 0), "assigned": 이번에 정해진 사람 수,
 --               "skipped": [{"id", "dept", "name", "reason"}] (이유·부서·이름 순),
 --               "warnings": 늘 [](예전 방 규칙 경고 자리 — 예전 화면이 이 키를 읽어도 깨지지 않게 남겨 둠)}
@@ -1975,7 +1662,6 @@ begin
     elsif p_what = 'room' then
       update people set room = null where room is not null;
     else
-      delete from config where key = 'car_drive';  -- row_count 는 아래 update 의 것을 써야 해서 먼저 지움
       update people set car = null, car_at = null where car is not null or car_at is not null;
     end if;
     get diagnostics n_clear = row_count;
@@ -2010,7 +1696,7 @@ begin
       elsif p_what = 'room' then
         perform pick_room(x.dept, x.name);
       else
-        v := car_draw(x.id);  -- 고정·운전 후보 규칙도 여기서(참가자 뽑기와 같은 함수). 사람마다 따로 부르므로 이 사람만 자리가 없을 수도 있음
+        v := car_draw(x.id);  -- 고정 규칙도 여기서(참가자 뽑기와 같은 함수). 사람마다 따로 부르므로 이 사람만 자리가 없을 수도 있음
         if v is null then
           why := 'full';
         else
@@ -2023,9 +1709,6 @@ begin
     end if;
   end loop;
 
-  if p_what = 'car' then
-    perform car_drive_sync();  -- 'fill' 로 후보 구성이 바뀌었으면(all 은 위에서 이미 지움) 저장된 운전 룰렛 결과를 지움
-  end if;
   select count(*)::int into n_done
   from people p
   where p.id = any (ids)

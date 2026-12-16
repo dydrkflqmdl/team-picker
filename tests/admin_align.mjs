@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { ADMIN_CODE, connect } from './db.mjs';
-import { fillWithCars, setCarRule, setDriveOpen } from './seed.mjs';
+import { fillWithCars, setCarRule } from './seed.mjs';
 import { startServer } from './server.mjs';
 import { dialogs, guardedContext, openTestBrowser, participantLogin, passCounter, rememberAdmin } from './helpers.mjs';
 
@@ -1250,100 +1250,76 @@ export async function adminAlignTests() {
       await ctx.close();
     }
 
-    // ── 25. 탑승 차량 칸의 "운전 룰렛" 줄(쏠라티 대신 임의 차량 car2): 후보 · 열리기 전 안내(한국 시간) · 미정 · 갈 때/올 때 · 후보 한 명 · 복사 글 · 엑셀 열 · 설정 오류 경고 · 예전 DB ──
+    // ── 25. 탑승 차량 칸의 정원 표시(운전자 포함): 운전자 있는 차·없는 차·자동 정원 · 꽉 참 · 정원 초과 경고 · 복사 글 · 정원 입력란 이름 · 운전 룰렛 흔적 없음 ──
     {
-      const POOL = { people: [1, 3, 7], car: 'car2' }; // id 1·3 은 car2 손님(견본가·견본다), 7 은 차량 없음 → 후보(룰렛 차량에 탄)는 1·3, 차량을 뽑은 후보는 2/3명(7 이 뽑을 때까지 'wait')
-      const roulText = (page) => page.locator('#carView .car-roul').innerText().then((t) => t.replace(/\s+/g, ' ').trim());
-      const waitRoul = (page, text) => page.waitForFunction((t) => { const e = document.querySelector('#carView .car-roul'); return !!e && e.textContent.replace(/\s+/g, ' ').includes(t); }, text, { timeout: 15000 });
-      try {
+      // 지어낸 차량 7대(운영 값과 같은 모양: 4/4 · 6/6 · 5/9 · 4/4 · 4/3 초과 · 2/2 · 3/3). driver 는 견본 명단의 사람 id, 손님은 people.car
+      const SPEC = [
+        { id: 'k1', name: '견본차1', seats: 4, riders: [1, 2, 3, 4], full: true, shown: '4/4' },
+        { id: 'k2', name: '견본차2', seats: 6, driver: 5, riders: [6, 7, 8, 9, 10], full: true, shown: '6/6' },
+        { id: 'k3', name: '견본차3', seats: 9, riders: [11, 12, 13, 14, 15], full: false, shown: '5/9' },
+        { id: 'k4', name: '견본차4', seats: 4, riders: [16, 17, 18, 19], full: true, shown: '4/4' },
+        { id: 'k5', name: '견본차5', seats: 3, driver: 20, riders: [21, 22, 23], full: true, shown: '4/3' }, // 운전자 포함 정원보다 1명 많이 탐
+        { id: 'k6', name: '견본차6', seats: 2, driver: 24, riders: [25], full: true, shown: '2/2' },
+        { id: 'k7', name: '견본차7', seats: 3, driver: 26, riders: [27, 28], full: true, shown: '3/3' },
+      ];
+      const put = async (spec) => {
         await fill();
-        // (가) 설정이 없으면 줄도 경고도 없음
+        await db.query('update public.people set car = null, car_at = null');
+        await db.query("update public.config set value = $1 where key = 'cars'", [JSON.stringify(spec.map(({ id, name, seats, driver }) => ({ id, name, label: '', ...(seats == null ? {} : { seats }), ...(driver == null ? {} : { driver }) })))]);
+        for (const c of spec) for (const [i, p] of (c.riders || []).entries()) await db.query('update public.people set car = $1, car_at = now() + $3 * interval \'1 second\' where id = $2', [c.id, p, i]);
+      };
+      const head = (page, name) => page.locator('#carView .room').filter({ has: page.locator(`h3:has-text("${name}")`) }).locator('h3').first().innerText().then((t) => t.replace(/\s+/g, ' ').trim());
+      try {
+        await put(SPEC);
         let { page } = await openBoard();
         await openCard(page, 'carCard');
-        await page.waitForFunction(() => document.querySelectorAll('#carView .room').length >= 2, null, { timeout: 10000 });
-        eq([await page.locator('#carView .car-roul').count(), await page.locator('#carFixedErr').isHidden(), await page.locator('#carPoolErr').isHidden()], [0, true, true], '[운전 룰렛·설정 없음] 줄도 경고도 없음');
-        // (나) 열리기 전(먼 미래 한국 시간 2099-01-05 09:30): 후보 이름(부서) + 열리는 시각
-        await setCarRule(db, 'car_drive_pool', POOL);
-        await setDriveOpen(db, '2099-01-05 09:30:00+09');
-        await waitRoul(page, '갈 때');
-        let t = await roulText(page);
-        ok(t.startsWith('운전 룰렛: 후보 ') && t.includes('견본가(시험영업부)') && t.includes('견본다(시험생산부)') && !t.includes('견본마'), `[운전 룰렛·후보] 후보 이름(부서)만(차량에 탄 후보 둘): ${t}`);
-        ok(t.endsWith('갈 때 1/5(월) 9시 30분부터 · 올 때 1/5(월) 9시 30분부터'), `[운전 룰렛·열리기 전] 열리는 시각을 한국 시간으로(시각 전이 우선): ${t}`);
-        ok(t.includes('(2/3명 뽑음)'), `[운전 룰렛·n/m] 후보 중 차량을 뽑은 수/전체: ${t}`);
-        eq(await page.locator('#carView .room').filter({ has: page.locator('.car-roul') }).locator('h3').innerText().then((x) => x.trim().startsWith('2호차')), true, '[운전 룰렛·자리] 룰렛 차량(2호차) 상자에만 있음');
-        eq(await page.locator('#carView .car-roul').count(), 1, '[운전 룰렛·자리] 다른 차량 상자에는 없음');
-        // (다) 열린 뒤: 후보 7 이 아직 차량을 안 뽑았으면 wait(참가자는 못 돌림, 안내만), 7 이 뽑으면 아직 안 정함
-        await setDriveOpen(db, '2020-01-01 00:00:00+09');
-        await waitRoul(page, '후보 전원이 뽑으면 돌릴 수 있어요');
-        t = await roulText(page);
-        ok(t.includes('(2/3명 뽑음)') && !t.includes('아직 안 정했어요'), `[운전 룰렛·잠금] 열렸어도 전원이 안 뽑았으면 n/m 과 "후보 전원이 뽑으면 돌릴 수 있어요": ${t}`);
-        await db.query("update public.people set car = 'car1', car_at = now() where id = 7"); // 7 이 (다른) 차량을 뽑음: 어느 차량이든 뽑은 것
-        await waitRoul(page, '갈 때 아직 안 정했어요 · 올 때 아직 안 정했어요');
-        ok((await roulText(page)).includes('(3/3명 뽑음)') && !(await roulText(page)).includes('전원이 뽑으면'), '[운전 룰렛·미정] 전원이 뽑았고 안 정했으면 "아직 안 정했어요"(3/3명 뽑음)');
-        // (라) 갈 때만 정해짐 → 이름(부서), 올 때는 아직
-        await setCarRule(db, 'car_drive', { pool: [1, 3], go: 1, back: null });
-        await waitRoul(page, '갈 때 견본가(시험영업부) · 올 때 아직 안 정했어요');
-        ok(true, '[운전 룰렛·갈 때] 갈 때 운전자 이름(부서), 올 때는 아직');
-        // (마) 둘 다 정해짐 + 복사 글 + 엑셀 마지막 열
-        await setCarRule(db, 'car_drive', { pool: [1, 3], go: 1, back: 3 });
-        await waitRoul(page, '갈 때 견본가(시험영업부) · 올 때 견본다(시험생산부)');
-        ok(true, '[운전 룰렛·둘 다] 갈 때·올 때 이름(부서)');
+        await page.waitForFunction(() => document.querySelectorAll('#carView .room').length >= 7, null, { timeout: 15000 });
+        // (가) 칸 머리: (손님 + 명단에 있는 운전자 1)/정원, 꽉 참은 같은 기준
+        for (const c of SPEC) {
+          const h = await head(page, c.name);
+          ok(h.includes(`${c.shown}명`) && !h.includes('(자동)'), `[정원·${c.name}] 머리가 ${c.shown}명(운전자 포함): ${h}`);
+          eq(h.includes('꽉 참'), c.full, `[정원·${c.name}] 꽉 참 ${c.full ? '있음' : '없음'}`);
+        }
+        // (나) 정원 초과(견본차5 4/3)만 경고: 숨기지 않고 알림, 다른 차는 안 걸림
+        const warn = await page.locator('#carWarn').innerText();
+        ok(await page.locator('#carWarn').isVisible() && warn.includes('탑승 인원이 어긋났어요') && warn.includes('견본차5 4명') && warn.includes('정원보다 많이 탄 차량: 견본차5.') && !/정원보다 많이 탄 차량: [^.]*견본차[1-467]/.test(warn), `[정원·초과 경고] 견본차5 한 대만: ${warn.replace(/\s+/g, ' ')}`);
+        ok((await page.locator('#carCount').innerText()).includes('⚠ 인원 어긋남'), '[정원·초과 경고] 칸 제목 줄에도 표시');
+        // (다) 복사 글: n/정원도 같은 기준
         await page.locator('#carCopy').click();
-        await page.waitForFunction(() => /운전 룰렛/.test(document.querySelector('#carCopyBox').value), null, { timeout: 5000 });
+        await page.waitForFunction(() => /견본차7/.test(document.querySelector('#carCopyBox').value), null, { timeout: 5000 });
         const cp = (await page.locator('#carCopyBox').inputValue()).split('\n');
-        ok(cp.length === 4 && /^1호차 · 견본 문구\(운전 견본고 · /.test(cp[0]) && /^2호차\(/.test(cp[1]) && /^2호차 운전 룰렛\(후보 .+\): 갈 때 견본가\(시험영업부\) · 올 때 견본다\(시험생산부\)$/.test(cp[2]) && cp[3].startsWith('아직 안 뽑음('), `[운전 룰렛·복사 글] 차량 줄은 그대로, 차량 줄 바로 뒤에 운전 룰렛 줄: ${cp.join(' ‖ ')}`);
+        const line = (n) => cp.find((l) => l.startsWith(n));
+        ok(/^견본차1\(4\/4\): /.test(line('견본차1')) && /^견본차2\(운전 .+ · 6\/6\): /.test(line('견본차2')) && /^견본차3\(5\/9\): /.test(line('견본차3')) && /^견본차5\(운전 .+ · 4\/3\): /.test(line('견본차5')), `[정원·복사 글] n/정원이 칸 머리와 같음: ${cp.join(' | ')}`);
+        ok(!cp.some((l) => /룰렛/.test(l)), '[정원·복사 글] 운전 룰렛 줄 없음');
+        // (라) 자동 섞기 확인 문구용 숫자: total = 손님 자리 합(정원 − 운전자), free = 지금 남은 손님 자리 합
+        eq(await page.evaluate(() => window.carBoard.seats()), { cars: 7, total: 4 + 5 + 9 + 4 + 2 + 1 + 2, free: 4 }, '[정원·자동 섞기] 손님 자리 합 27·남은 자리 4(견본차3 의 4자리뿐, 초과 차량은 0)');
+        // (마) 룰렛 흔적 없음 + 정원 입력란 이름
+        eq([await page.locator('#carView .car-roul').count(), await page.locator('#carPoolErr').count(), await page.evaluate(() => typeof window.carBoard.hasDrive)], [0, 0, 'undefined'], '[룰렛 없음] 룰렛 줄·설정 경고·hasDrive 가 없음');
+        await page.locator('#carEditBtn').click();
+        const lab = await page.locator('#carEditRows .car-row').first().locator('label').first().innerText();
+        const aria = await page.locator('#carEditRows .car-seats').first().getAttribute('aria-label');
+        ok(/정원\(운전자 포함\)/.test(lab) && /운전자 포함/.test(aria), `[정원 입력란] 이름이 "정원(운전자 포함)": ${lab.replace(/\s+/g, ' ')} / ${aria}`);
         await openCard(page, 'admin');
         const dl = page.waitForEvent('download');
         await page.locator('#exportBtn').click();
-        const rows = parseCsv(fs.readFileSync(await (await dl).path(), 'utf8'));
-        eq(rows[0], [...CSV_HEAD, '운전 룰렛'], '[운전 룰렛·엑셀] 기존 열은 그대로, 맨 끝에 "운전 룰렛" 열');
-        eq(['견본가', '견본다', '견본마', '견본고'].map((n) => rows.find((r) => r[1] === n)[11]), ['갈 때 운전', '올 때 운전', '', ''], '[운전 룰렛·엑셀] 후보만 갈 때/올 때 운전 표시(타고 있지만 후보 아님·운전자는 빈칸)');
-        // (바) 후보 한 명이고 둘 다 정해짐 → "갈 때·올 때 모두"
-        await setCarRule(db, 'car_drive_pool', { people: [1, 7], car: 'car2' });
-        await setCarRule(db, 'car_drive', { pool: [1], go: 1, back: 1 });
-        await waitRoul(page, '갈 때·올 때 모두 견본가(시험영업부)');
-        t = await roulText(page);
-        ok(!t.includes('올 때 아직') && !t.includes('견본다'), `[운전 룰렛·후보 한 명] "갈 때·올 때 모두 ○○○": ${t}`);
-        // (사) 후보 설정이 틀리면: 줄이 사라지고 경고(차량 칸 안), 고정 설정도 같은 방식
-        await setCarRule(db, 'car_drive_pool', 'abc');
-        await setCarRule(db, 'car_fixed', 'abc');
-        await page.waitForFunction(() => !document.querySelector('#carView .car-roul') && !document.querySelector('#carPoolErr').hidden && !document.querySelector('#carFixedErr').hidden, null, { timeout: 15000 });
-        ok(await page.locator('#carCard #carPoolErr').isVisible() && (await page.locator('#carPoolErr').innerText()).includes('운전 후보 설정') && (await page.locator('#carFixedErr').innerText()).includes('차량 고정 설정'), '[운전 룰렛·경고] car_drive_pool_error·car_fixed_error 경고가 탑승 차량 칸 안에 보임');
-        await setCarRule(db, 'car_drive_pool', null);
-        await setCarRule(db, 'car_fixed', null);
-        await page.waitForFunction(() => document.querySelector('#carPoolErr').hidden && document.querySelector('#carFixedErr').hidden, null, { timeout: 15000 });
-        ok(true, '[운전 룰렛·경고] 설정을 고치면(없애면) 경고가 사라짐');
+        eq(parseCsv(fs.readFileSync(await (await dl).path(), 'utf8'))[0], CSV_HEAD, '[룰렛 없음] 엑셀 열은 기본 열뿐(운전 룰렛 열 없음)');
         await page.close();
 
-        // (아) 예전 DB(board_cars 에 drive 가 없고 board_state 에 car_*_error 가 없음): 줄·엑셀 열·복사 글의 룰렛 줄이 없고 칸은 멀쩡
-        await setCarRule(db, 'car_drive_pool', POOL);
-        await setCarRule(db, 'car_drive', { pool: [1, 3], go: 1, back: 3 });
+        // (바) 자동 정원 차량: 머리의 n/정원이 DB 가 준 정원(운전자 포함)과 같고, 운전자는 1명으로 셈
+        await fill(); // 견본 차량: 1호차(운전자 견본고, 자동)·2호차(자동), 손님 5명
         ({ page } = await openBoard());
-        await page.route('**/rest/v1/rpc/board_cars', async (route) => {
-          const r = await fetch(`${server.url}/rest/v1/rpc/board_cars`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: route.request().postData() }); // 로컬 대리 서버
-          const j = await r.json();
-          delete j.drive;
-          await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(j) });
-        });
-        await page.reload();
-        await page.locator('#glanceBody tr').nth(28).waitFor({ timeout: 10000 });
         await openCard(page, 'carCard');
-        await page.waitForFunction(() => document.querySelectorAll('#carView .room').length >= 2, null, { timeout: 10000 });
-        eq(await page.locator('#carView .car-roul').count(), 0, '[예전 DB] drive 가 없으면 운전 룰렛 줄이 없음');
-        eq(await page.locator('#carView .room h3').first().innerText().then((x) => /1호차/.test(x)), true, '[예전 DB] 차량 상자는 그대로 그려짐');
-        await page.locator('#carCopy').click();
-        await page.waitForFunction(() => /1호차/.test(document.querySelector('#carCopyBox').value), null, { timeout: 5000 });
-        ok(!/운전 룰렛/.test(await page.locator('#carCopyBox').inputValue()), '[예전 DB] 복사 글에 룰렛 줄 없음');
-        await openCard(page, 'admin');
-        const dl2 = page.waitForEvent('download');
-        await page.locator('#exportBtn').click();
-        eq(parseCsv(fs.readFileSync(await (await dl2).path(), 'utf8'))[0], CSV_HEAD, '[예전 DB] 엑셀 열은 예전 그대로(운전 룰렛 열 없음)');
+        await page.waitForFunction(() => document.querySelectorAll('#carView .room').length >= 2, null, { timeout: 15000 });
+        const bc = JSON.parse((await db.query('select public.board_cars($1)::text as j', [ADMIN_CODE])).rows[0].j);
+        for (const c of bc.cars) {
+          const used = (await db.query('select count(*)::int n from public.people where car = $1', [c.id])).rows[0].n + (c.driver != null ? 1 : 0);
+          const h = await head(page, c.name);
+          ok(h.includes(`${used}/${c.seats}명(자동)`), `[정원·자동 ${c.name}] DB 정원 ${c.seats}(운전자 포함) 기준 ${used}/${c.seats}명(자동): ${h}`);
+        }
+        ok(bc.cars.every((c) => !('drive' in bc) && c.seats >= 1) && !('drive' in bc), '[정원·자동] board_cars 에 drive 키가 없음');
         await page.close();
       } finally {
-        await setCarRule(db, 'car_drive_pool', null);
-        await setCarRule(db, 'car_fixed', null);
-        await setCarRule(db, 'car_drive', null);
-        await setDriveOpen(db);
+        await fill();
       }
     }
 

@@ -40,11 +40,11 @@ language sql as $$
   from public.car_list() l;
 $$;
 
--- 정원을 넘은 차량 수(자동 정원은 지금 명단으로 계산한 값)
+-- 손님 자리(정원 - 명단에 있는 운전자 1명. 자동 정원은 지금 명단으로 계산한 값)를 넘은 차량 수
 create or replace function t.overfull() returns int
 language sql as $$
   select count(*)::int from public.car_caps() l
-  where (select count(*) from public.people p where p.car = l.id) > l.seats;
+  where (select count(*) from public.people p where p.car = l.id) > greatest(0, l.seats - l.driver_ok::int);
 $$;
 
 -- 운전자로 지정된 사람 id 들
@@ -176,8 +176,8 @@ language sql as $$
   where not exists (select 1 from public.people p where p.dept = '시험9팀' and p.name = '추가' || i);
 $$;
 
--- ── 차량 규칙(고정·운전 후보) 시험용 ──────────────────────────
--- 판마다 결과를 모으는 표: 차량별 인원(jsonb), 못 탄 사람 수, 후보 중 pool 차량에 탄 수, 고정자가 고정 차량에 갔는지
+-- ── 차량 규칙(고정) 시험용 ──────────────────────────
+-- 판마다 결과를 모으는 표: 차량별 인원(jsonb), 못 탄 사람 수, 후보 중 pool 차량에 탄 수(옛 운전 후보 규칙 때 남은 칸 — 지금은 늘 0), 고정자가 고정 차량에 갔는지
 create table if not exists t.sim (n int, cars jsonb, nonecnt int, cand_in int, fixok boolean, overfull int);
 
 -- 시작 상태(t.base 에 저장해 둠): 지금 차량이 있는 사람들. 판마다 모두 비운 뒤 이것을 복원하고 how 방식으로 정한다.
@@ -236,21 +236,6 @@ language sql as $$
   select string_agg(n || '명=' || k, '/' order by n) from (select coalesce((cars->>c)::int, 0) as n, count(*) k from t.sim group by 1) d;
 $$;
 
--- 룰렛 분포 시험: 결과를 지우고 'go' 를 reps 번 부른 뒤 'a:n,b:m'. 호출자는 후보 p_dept·p_name
-create or replace function t.spin_dist(reps int, p_dept text, p_name text, p_step text) returns text
-language plpgsql as $$
-declare i int; r json; res text[] := '{}';
-begin
-  for i in 1..reps loop
-    delete from public.config where key = 'car_drive';
-    r := public.car_drive_spin(p_dept, p_name, 'go');
-    if p_step = 'back' then r := public.car_drive_spin(p_dept, p_name, 'back'); end if;
-    res := res || ((r->'drive'->'go'->>'id') || case when p_step = 'back' then '>' || (r->'drive'->'back'->>'id') else '' end);
-  end loop;
-  delete from public.config where key = 'car_drive';
-  return (select string_agg(x || ':' || k, ',' order by x) from (select x, count(*) k from unnest(res) x group by x) s);
-end $$;
-
 -- 함수는 기본으로 PUBLIC 이 부를 수 있으니 거둔다(시험 함수는 postgres 만)
 revoke all on all functions in schema t from public;
 revoke all on all procedures in schema t from public;
@@ -260,9 +245,3 @@ create table if not exists t.deadline (d timestamptz);
 delete from t.deadline;
 insert into t.deadline values (now() + interval '1 day');
 create or replace function public.choices_closed() returns boolean language sql stable as $$ select now() >= (select d from t.deadline limit 1) $$;
-
--- 운전 룰렛이 열리는 시각도 시험 안에서만 바꾼다(끝에서 원래 정의로 되돌림). 처음에는 이미 열린 상태.
-create table if not exists t.drive_at (d timestamptz);
-delete from t.drive_at;
-insert into t.drive_at values (now() - interval '1 hour');
-create or replace function public.car_drive_open_at() returns timestamptz language sql stable as $$ select (select d from t.drive_at limit 1) $$;
