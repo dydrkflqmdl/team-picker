@@ -8,6 +8,7 @@
 // 예외: 시나리오 17 만 가짜 audio 없이 실제 <audio> 를 두고 mp3 요청을 route 로 404 응답한다(서버에 파일이 있든 없든 같음, 소리가 날 데이터가 없음).
 // 시나리오: 1 비밀번호 없이 열림·입구/잠그기 없음 / 2 스톱워치 / 3 타이머 / 4 브금 켜기·끄기 / 5 화면 크기(탭마다) / 6 두 탭(브라우저 탭) 안 간섭 / 7 브금 실패 / 8 DB 호출 0건 / 9 100분 이상
 //   10 탭 구조·접근성 / 11 탭을 바꿔도 시간이 감 / 12 오디오가 탭을 바꿔도 이어짐 / 13 다른 탭에서 타이머 종료 / 14 탭 기억 / 15 프로젝터 크기·상태 / 16 유튜브 흔적 없음 / 17 음원 파일이 실제로 없을 때(404)
+//   18 숫자가 단추를 안 가림(단추 안 9점 elementFromPoint, 글자 상자가 큰 글꼴 흉내 포함)
 import { ADMIN_CODE, connect } from './db.mjs';
 import { startServer } from './server.mjs';
 import { guardedContext, openTestBrowser, passCounter, rememberAdmin, sleep, tid } from './helpers.mjs';
@@ -962,6 +963,59 @@ export async function timerTests(only = []) {
     eq([await btn.getAttribute('aria-pressed'), (await page.evaluate(() => window.__timer.bgm())).error], ['false', true], '[음원 없음] 다시 눌러 재시도 요청이 나가고(요청 증가) 끝내 없으면 꺼짐·안내 유지');
     await showTab(page, 'sw');
     eq(await page.evaluate(() => window.__timer.tab()), 'sw', '[음원 없음] 탭 전환이 정상');
+  };
+
+  // ── 18. 숫자가 단추를 안 가림 ──
+  // Windows(맑은 고딕 약 1.33em)·Noto Sans KR(약 1.45em)은 글자 상자가 .big 의 line-height(1.05)보다 커서 위아래 단추의 클릭을 가로챌 수 있음.
+  // 맥에서 재현하려고 같은 메트릭을 덮어쓴 글꼴(Sim)을 씌운다.
+  const TALL_FONT = `@font-face{font-family:Sim;font-weight:100 900;src:local('Arial');ascent-override:116%;descent-override:28.8%;line-gap-override:0%} body,body *{font-family:Sim!important}`;
+  const covered = (page) => page.evaluate(() => {
+    const out = [];
+    for (const el of document.querySelectorAll('button, a[href], input')) {
+      if (!el.getClientRects().length) continue;
+      el.scrollIntoView({ block: 'center' });
+      const r = el.getBoundingClientRect(), d = 5; // 5px 안쪽: 둥근 귀퉁이 바깥을 안 찍게
+      const bad = [];
+      for (const [yn, y] of [['위', r.top + d], ['가운데', r.top + r.height / 2], ['아래', r.bottom - d]]) for (const [xn, x] of [['왼', r.left + d], ['중', r.left + r.width / 2], ['오른', r.right - d]]) {
+        const hit = document.elementFromPoint(x, y);
+        if (!el.contains(hit)) bad.push(`${yn}${xn}>${hit && (hit.id || hit.tagName)}`);
+      }
+      if (bad.length) out.push(`${el.id || el.textContent.trim()}: ${bad.join(' ')}`);
+    }
+    window.scrollTo(0, 0);
+    return out;
+  });
+  scenarios[18] = async () => {
+    for (const [name, viewport, mob] of [['1920×1080', { width: 1920, height: 1080 }, {}], ['1920×937', { width: 1920, height: 937 }, {}], ['1366×768', { width: 1366, height: 768 }, {}], ['390×844', { width: 390, height: 844 }, { deviceScaleFactor: 3, isMobile: true, hasTouch: true }]]) {
+      for (const font of ['기본 글꼴', '큰 글자 상자']) {
+        const ctx = await newCtx({ viewport, ...mob });
+        const p = await openTimer(ctx, { clock: true });
+        if (font !== '기본 글꼴') {
+          await p.addStyleTag({ content: TALL_FONT });
+          await p.evaluate(() => document.fonts.load('800 100px Sim'));
+          const ratio = await p.evaluate(() => { const rg = document.createRange(), e = document.getElementById('swDisplay'); rg.selectNodeContents(e); return rg.getBoundingClientRect().height / parseFloat(getComputedStyle(e).fontSize); });
+          ok(ratio > 1.4, `[가림] ${name}: 큰 글자 상자 흉내가 걸림(글자 상자 ${ratio.toFixed(2)}em)`);
+        }
+        const check = async (state) => eq(await covered(p), [], `[가림] ${name}·${font}·${state}: 모든 단추의 9점에서 그 단추가 눌림`);
+        await check('스톱워치 처음');
+        await tid(p, 'timer-sw-toggle').click();
+        await p.clock.fastForward(100 * 60000 + 5000);
+        for (let i = 0; i < 8; i++) await tid(p, 'timer-sw-lap').click();
+        await tick(p);
+        await check('스톱워치 100분 이상·랩 8줄');
+        await showTab(p, 'tm');
+        await check('타이머 05:00');
+        await setTm(p, 99, 59);
+        eq(await txt(p, 'timer-tm-display'), '99:59', `[가림] ${name}: 타이머 가장 긴 값`);
+        await check('타이머 99:59');
+        await setTm(p, 0, 1);
+        await tid(p, 'timer-tm-toggle').click();
+        await p.clock.runFor(1500);
+        ok(await tid(p, 'timer-tm-done').isVisible(), `[가림] ${name}: 시간 종료 상태`);
+        await check('타이머 시간 종료');
+        await ctx.close();
+      }
+    }
   };
 
   const nums = Object.keys(scenarios).map(Number);
