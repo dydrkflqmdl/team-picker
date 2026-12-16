@@ -19,10 +19,10 @@ import { resetRoster } from './seed.mjs';
 import { startServer } from './server.mjs';
 import { launchBrowser, scenarioRunner, sleep, tid, waitFn } from './helpers.mjs';
 
-const TEAMS = ['red', 'blue', 'yellow', 'green'];
-const KO = { red: '빨강', blue: '파랑', yellow: '노랑', green: '초록' };
+const TEAMS = ['red', 'yellow', 'blue', 'green'];
+const KO = { red: '빨강', yellow: '노랑', blue: '연두', green: '초록' };
 const ZERO = { red: 0, blue: 0, yellow: 0, green: 0 };
-const QUICK = { 10: '#q-p10', 50: '#q-p50', 100: '#q-p100', '-10': '#q-m10', '-50': '#q-m50' };
+const QUICK = { 10: '#q-p10', 20: '#q-p20', 30: '#q-p30', '-10': '#q-m10', '-50': '#q-m50' }; // 여기 없는 값(+50·+100 등)은 직접 넣기로 줌
 // 실제 연출 시간으로 도는 시나리오: 연출 길이(1.8~2.5초)·세는 걸음·마지막 걸음이 느린지·도는 동안 칸 밖으로 안 나가는지·폴링과 연출이 겹치는지·소리 길이,
 // 그리고 '도는 중'(spinning)을 기다려 그 순간을 보는 것(4·6.4·7·9). 나머지는 세어 올라가기·강조·+N 표시 시간을 1/10 로 줄여 돈다
 // (helpers.mjs fastTiming → score.js 의 window.__TEST_TIMING__). 움직임 줄이기(REDUCED)로 여는 화면은 원래 연출이 없음.
@@ -314,16 +314,26 @@ export async function scoreTests(only = []) {
     const { page } = await newCtx(REDUCED); // 움직임 줄이기: 연출 없이 바로 바뀌어 빠름(연출은 다른 시나리오)
     await login(page);
     await consistent(page, s, '처음', ZERO);
-    s.eq(await page.evaluate(() => [...document.querySelectorAll('.team')].map((e) => e.id)), ['team-red', 'team-blue', 'team-yellow', 'team-green'], '네 팀 칸이 빨강·파랑·노랑·초록 순서로 있음');
-    s.eq(await page.locator('.team-h .tn').allInnerTexts(), ['빨강 팀', '파랑 팀', '노랑 팀', '초록 팀'], '팀 이름');
+    s.eq(await page.evaluate(() => [...document.querySelectorAll('.team')].map((e) => e.id)), ['team-red', 'team-yellow', 'team-blue', 'team-green'], '네 팀 칸이 빨강·노랑·연두·초록 순서로 있음');
+    s.eq(await page.locator('.team-h .tn').allInnerTexts(), ['빨강 팀', '노랑 팀', '연두 팀', '초록 팀'], '팀 이름');
+    const WHITE = 'rgb(255, 255, 255)', DARK = 'rgb(27, 31, 36)';
+    s.eq(await page.locator('.team-h').evaluateAll((es) => es.map((e) => { const c = getComputedStyle(e); return [c.backgroundColor, c.color]; })),
+      [['rgb(220, 38, 38)', WHITE], ['rgb(250, 204, 21)', DARK], ['rgb(163, 230, 53)', DARK], ['rgb(21, 128, 61)', WHITE]], '팀 색 띠: 빨강·노랑·연두·초록(노랑·연두는 어두운 글자)');
+    for (const [t, bg, fg] of [['yellow', 'rgb(250, 204, 21)', DARK], ['blue', 'rgb(163, 230, 53)', DARK]]) {
+      await page.locator(`#pick-${t}`).hover();
+      await page.waitForFunction(([id, want]) => getComputedStyle(document.getElementById(id)).backgroundColor === want, [`pick-${t}`, bg]);
+      s.eq(await page.locator(`#pick-${t}`).evaluate((e) => getComputedStyle(e).color), fg, `${KO[t]} 팀 단추에 마우스를 올려도 어두운 글자`);
+    }
+    s.eq(await page.locator('#quicks .quick.up').evaluateAll((es) => es.map((e) => [e.dataset.testid, e.dataset.delta, e.querySelector('b').textContent, e.querySelector('kbd').textContent])),
+      [['score-q-p10', '10', '+10', 'Q'], ['score-q-p20', '20', '+20', 'W'], ['score-q-p30', '30', '+30', 'E']], '빠른 점수 더하기 단추 3개: +10·+20·+30(Q·W·E)');
     // 네 팀 각각 + 와 −
     const exp = { ...ZERO };
-    for (const [t, d] of [['red', 10], ['blue', 50], ['yellow', 100], ['green', -10], ['red', -50], ['blue', -10], ['yellow', 10], ['green', 50]]) {
+    for (const [t, d] of [['red', 10], ['blue', 20], ['yellow', 30], ['green', -10], ['red', -50], ['blue', -10], ['yellow', 10], ['green', 20]]) {
       await give(page, t, d); exp[t] += d;
       s.eq(await dbScores(), exp, `${KO[t]} ${d > 0 ? '+' : ''}${d} → DB`);
     }
     await consistent(page, s, '단추로 줌', exp);
-    s.eq(calls('open_score_add').map((c) => [c.args.p_team, c.args.p_delta]), [['red', 10], ['blue', 50], ['yellow', 100], ['green', -10], ['red', -50], ['blue', -10], ['yellow', 10], ['green', 50]], '서버에는 "이 팀에 얼마"만 보냄(점수 전체를 덮어쓰지 않음)');
+    s.eq(calls('open_score_add').map((c) => [c.args.p_team, c.args.p_delta]), [['red', 10], ['blue', 20], ['yellow', 30], ['green', -10], ['red', -50], ['blue', -10], ['yellow', 10], ['green', 20]], '서버에는 "이 팀에 얼마"만 보냄(점수 전체를 덮어쓰지 않음)');
     s.ok(calls('open_score_add').every((c) => c.status === 200 && Object.keys(c.args).sort().join() === 'p_delta,p_req,p_team' && /^[A-Za-z0-9_-]{8,64}$/.test(c.args.p_req)), 'open_score_add 인자는 p_team·p_delta·p_req 뿐(p_code 없음, 요청 번호 8~64자 영문·숫자·-·_)');
     s.eq(new Set(calls('open_score_add').map((c) => c.args.p_req)).size, calls('open_score_add').length, '점수를 줄 때마다 요청 번호가 새로 만들어짐(서로 다름)');
     // 직접 입력: 더하기·빼기
@@ -351,7 +361,7 @@ export async function scoreTests(only = []) {
     await pick(page, 'green');
     await page.locator('#customAmt').fill('500'); await page.locator('#subBtn').click(); await notBusy(page); exp.green -= 500;
     await consistent(page, s, '0 아래(마이너스)', exp);
-    s.eq(await textOf(page, 'green'), '−460', '0 아래 점수는 막지 않고 − 를 붙여 그대로 보임');
+    s.eq(await textOf(page, 'green'), '−490', '0 아래 점수는 막지 않고 − 를 붙여 그대로 보임');
     // ── 서버 함수 open_score_add 자체(비밀번호 없이) ──
     await clean();
     const st0 = await direct('open_score_state', {});
@@ -406,11 +416,11 @@ export async function scoreTests(only = []) {
     await idle(page);
     for (let i = 0; i < 4; i++) await page.keyboard.press('KeyW'); // 키 연타(앞 키가 요청 중이면 나머지는 무시)
     await notBusy(page); await idle(page);
-    s.eq([page.nrpc('open_score_add'), (await dbScores()).red], [2, 60], '[연타] W 키를 빠르게 4번 눌러도 요청 1번 추가 · +50 한 번만');
+    s.eq([page.nrpc('open_score_add'), (await dbScores()).red], [2, 30], '[연타] W 키를 빠르게 4번 눌러도 요청 1번 추가 · +20 한 번만');
     await page.locator('#customAmt').fill('7');
     await Promise.all([page.locator('#customAmt').press('Enter'), page.locator('#customAmt').press('Enter')]); // Enter 두 번
     await notBusy(page); await idle(page);
-    s.eq([page.nrpc('open_score_add'), (await dbScores()).red], [3, 67], '[Enter 두 번] 직접 입력 7 + Enter 두 번도 요청 1번 · +7 한 번만');
+    s.eq([page.nrpc('open_score_add'), (await dbScores()).red], [3, 37], '[Enter 두 번] 직접 입력 7 + Enter 두 번도 요청 1번 · +7 한 번만');
     // 키 반복(repeat)은 점수를 안 줌
     await page.evaluate(() => document.activeElement && document.activeElement.blur());
     const nRep = page.nrpc('open_score_add');
@@ -434,8 +444,8 @@ export async function scoreTests(only = []) {
     s.eq(await textOf(page, 'red'), '65', '[마지막 값] 연속으로 줘도 마지막 값 65 에 정확히 멈춤');
     // (c) 다른 팀에 바로 이어서: 두 팀이 동시에 도는 순간이 있음, 네 팀 점수는 늘 보임
     await give(page, 'red', 100);
-    await give(page, 'blue', -50); // 빨강이 도는 중에 파랑
-    await wait(page, () => window.__score.spinning.red && window.__score.spinning.blue, null, 5000).then(() => s.ok(true, '[다른 팀] 빨강이 도는 중에 파랑을 줘서 두 팀이 동시에 도는 순간이 있음'), () => s.ok(false, '[다른 팀] 두 팀이 동시에 돌지 않음'));
+    await give(page, 'blue', -50); // 빨강이 도는 중에 연두
+    await wait(page, () => window.__score.spinning.red && window.__score.spinning.blue, null, 5000).then(() => s.ok(true, '[다른 팀] 빨강이 도는 중에 연두를 줘서 두 팀이 동시에 도는 순간이 있음'), () => s.ok(false, '[다른 팀] 두 팀이 동시에 돌지 않음'));
     const dirs = await sc(page);
     s.ok(dirs.spinning.blue === 'down' || dirs.spinning.blue === null, '[다른 팀] 내려가는 점수는 아래로 굴러감(down)');
     const vis4 = await page.evaluate(() => ['red', 'blue', 'yellow', 'green'].map((t) => { const r = document.getElementById(`score-${t}`).getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; }));
@@ -551,7 +561,7 @@ export async function scoreTests(only = []) {
     await page.reload();
     await waitBoard(page);
     await consistent(page, s, '저장 중 새로 고침 뒤 화면=DB(서버에는 한 번만 들어감)', { ...ZERO, red: 50, blue: 100 });
-    s.eq(calls('open_score_add').filter((c) => c.args.p_team === 'blue').length, 1, '저장 중 새로 고침해도 파랑 score_add 는 한 번(새로 고친 화면이 다시 보내지 않음)');
+    s.eq(calls('open_score_add').filter((c) => c.args.p_team === 'blue').length, 1, '저장 중 새로 고침해도 연두 score_add 는 한 번(새로 고친 화면이 다시 보내지 않음)');
     // 다른 값으로 새로 고침 여러 번
     await setScores({ red: -123456, blue: 7, yellow: 1000000, green: 42 });
     await page.reload(); await waitBoard(page);
@@ -591,7 +601,7 @@ export async function scoreTests(only = []) {
     await wait(A.page, () => window.__score.shown.red === 120, null, 12000); await wait(B.page, () => window.__score.shown.red === 120, null, 12000);
     await idle(A.page); await idle(B.page);
     await consistent(A.page, s, 'A 최종', { ...ZERO, red: 120 }); await consistent(B.page, s, 'B 최종', { ...ZERO, red: 120 });
-    // 연출 도중 폴링이 덮지 않음: A 가 파랑 +50(2초 연출) → 도는 중에 다른 곳에서 파랑 +7 → R 키로 바로 새로 받기
+    // 연출 도중 폴링이 덮지 않음: A 가 연두 +50(2초 연출) → 도는 중에 다른 곳에서 연두 +7 → R 키로 바로 새로 받기
     await give(A.page, 'blue', 50);
     await wait(A.page, () => window.__score.spinning.blue === 'up');
     await addDirect('blue', 7);
@@ -605,10 +615,10 @@ export async function scoreTests(only = []) {
     await consistent(A.page, s, '연출이 끝난 뒤 서버 값에 맞춤', { ...ZERO, red: 120, blue: 57 });
     const rf = await A.page.evaluate(() => ({ ...window.__raf }));
     s.ok(rf.spins >= 3 && rf.max === 1, `[프레임 루프] 연출이 도는 내내(연출 ${rf.spins}번, 끝에서 다시 맞추는 연출 포함) 예약된 프레임 요청은 최대 1개(실제 ${rf.max}개)`);
-    // 내가 준 것(파랑 +50)이 아닌 변화(+7)로 파랑이 맞춰졌으니 '방금 준 것 되돌리기'는 비워짐
+    // 내가 준 것(연두 +50)이 아닌 변화(+7)로 연두가 맞춰졌으니 '방금 준 것 되돌리기'는 비워짐
     const lastB = await sc(A.page);
-    s.eq([lastB.last, await A.page.locator('#undoBtn').isDisabled(), (await A.page.locator('#undoWhat').innerText()).trim()], [null, true, ''], '[되돌리기] 연출이 끝나며 다른 곳의 변화(+7)로 맞춰진 팀(파랑)의 되돌리기 기록은 비워짐(단추 꺼짐·글자 없음)');
-    s.eq(await A.page.evaluate(() => window.__scoreAudio.log.map((x) => x.dir)), ['up', 'up'], '[소리] A 의 소리 요청은 직접 준 2번(빨강·파랑)뿐 — 다른 곳 점수(+7)로 맞춘 것은 소리 없음');
+    s.eq([lastB.last, await A.page.locator('#undoBtn').isDisabled(), (await A.page.locator('#undoWhat').innerText()).trim()], [null, true, ''], '[되돌리기] 연출이 끝나며 다른 곳의 변화(+7)로 맞춰진 팀(연두)의 되돌리기 기록은 비워짐(단추 꺼짐·글자 없음)');
+    s.eq(await A.page.evaluate(() => window.__scoreAudio.log.map((x) => x.dir)), ['up', 'up'], '[소리] A 의 소리 요청은 직접 준 2번(빨강·연두)뿐 — 다른 곳 점수(+7)로 맞춘 것은 소리 없음');
   });
 
   await scenario(6, '저장 실패: 서버 거절(점수 그대로·오류 표시·다시 가능), 응답 끊김(서버 미반영), 서버엔 반영됐는데 응답만 끊김(자동 재시도 없음)', async (s) => {
@@ -1076,9 +1086,9 @@ export async function scoreTests(only = []) {
     await idle(A.page);
     const undoUi = async () => ({ last: (await sc(A.page)).last, off: await A.page.locator('#undoBtn').isDisabled(), what: (await A.page.locator('#undoWhat').innerText()).trim() });
     s.eq(await undoUi(), { last: { team: 'red', delta: 10 }, off: false, what: '빨강 +10' }, '[되돌리기] 내가 준 요청 직후엔 되돌리기가 켜져 있고 "빨강 +10"');
-    await db.query("update team_scores set score = 77, updated_at = now() where team = 'blue'"); // 다른 팀(파랑)이 다른 곳에서 바뀜
+    await db.query("update team_scores set score = 77, updated_at = now() where team = 'blue'"); // 다른 팀(연두)이 다른 곳에서 바뀜
     await wait(A.page, () => window.__score.shown.blue === 77, null, 12000); await idle(A.page);
-    s.eq(await undoUi(), { last: { team: 'red', delta: 10 }, off: false, what: '빨강 +10' }, '[되돌리기] 다른 팀(파랑)의 변화로는 빨강의 되돌리기가 안 지워짐');
+    s.eq(await undoUi(), { last: { team: 'red', delta: 10 }, off: false, what: '빨강 +10' }, '[되돌리기] 다른 팀(연두)의 변화로는 빨강의 되돌리기가 안 지워짐');
     resetCalls();
     await db.query("update team_scores set score = 0, updated_at = now() where team = 'red'"); // 관리자가 빨강을 0 으로(점수 초기화와 같은 결과)
     await wait(A.page, () => window.__score.shown.red === 0, null, 12000); await idle(A.page);
@@ -1297,11 +1307,11 @@ export async function scoreTests(only = []) {
       s.eq(await page.evaluate(() => [window.__score.team, [...document.querySelectorAll('.team.sel')].map((e) => e.id), [...document.querySelectorAll('.pick[aria-checked="true"]')].map((e) => e.id)]), [t, [`team-${t}`], [`pick-${t}`]], `[키] ${i + 1} → ${KO[t]} 팀 고름`);
     }
     await page.keyboard.press('Numpad2');
-    s.eq((await sc(page)).team, 'blue', '[키] 숫자 패드 2 도 파랑');
+    s.eq((await sc(page)).team, 'yellow', '[키] 숫자 패드 2 도 노랑');
     // 점수 키
     const exp = { ...ZERO };
     await page.keyboard.press('Digit1');
-    for (const [key, d] of [['KeyQ', 10], ['KeyW', 50], ['KeyE', 100], ['KeyA', -10], ['KeyS', -50]]) {
+    for (const [key, d] of [['KeyQ', 10], ['KeyW', 20], ['KeyE', 30], ['KeyA', -10], ['KeyS', -50]]) {
       await page.keyboard.press(key); await notBusy(page); exp.red += d;
       s.eq((await dbScores()).red, exp.red, `[키] ${key.slice(3)} → 빨강 ${d > 0 ? '+' : ''}${d}`);
     }
@@ -1311,9 +1321,9 @@ export async function scoreTests(only = []) {
     s.eq(await page.evaluate(() => document.activeElement.id), 'customAmt', '[키] Enter → 직접 입력 칸으로 이동');
     await page.keyboard.type('25');
     await page.keyboard.press('Enter'); await notBusy(page);
-    s.eq((await dbScores()).yellow, 25, '[키] 25 입력 후 Enter → 노랑 +25');
+    s.eq((await dbScores()).blue, 25, '[키] 25 입력 후 Enter → 연두 +25');
     await page.keyboard.press('Enter'); await page.keyboard.type('40'); await page.keyboard.press('Shift+Enter'); await notBusy(page);
-    s.eq((await dbScores()).yellow, -15, '[키] 40 입력 후 Shift+Enter → 노랑 −40');
+    s.eq((await dbScores()).blue, -15, '[키] 40 입력 후 Shift+Enter → 연두 −40');
     s.eq(await page.evaluate(() => document.activeElement === document.body || document.activeElement.id !== 'customAmt'), true, '[키] 주고 나면 입력 칸에서 나옴(다음 키가 점수 키로 동작)');
     // 입력 중에는 가로채지 않음
     await page.keyboard.press('Digit4'); await page.keyboard.press('Enter');
@@ -1357,20 +1367,20 @@ export async function scoreTests(only = []) {
     s.eq(calls('open_score_add').length, 0, '[되돌리기] 준 것이 없으면 U 는 아무 일도 안 함(새로 고친 뒤 서버 요청 0건)');
     s.ok(await page.locator('#undoBtn').isDisabled(), '[되돌리기] 준 것이 없으면 단추 꺼짐');
     await page.keyboard.press('Digit2'); await page.keyboard.press('KeyW'); await notBusy(page);
-    s.eq([await page.locator('#undoBtn').isDisabled(), (await page.locator('#undoWhat').innerText()).trim()], [false, '파랑 +50'], '[되돌리기] 주고 나면 단추가 켜지고 "파랑 +50" 표시');
+    s.eq([await page.locator('#undoBtn').isDisabled(), (await page.locator('#undoWhat').innerText()).trim()], [false, '노랑 +20'], '[되돌리기] 주고 나면 단추가 켜지고 "노랑 +20" 표시');
     const au0 = await page.evaluate(() => window.__scoreAudio.log.length);
     await page.keyboard.press('KeyU'); await notBusy(page);
-    s.eq(await dbScores(), ZERO, '[되돌리기] U → 반대 값(−50)이 들어가 파랑 0');
+    s.eq(await dbScores(), ZERO, '[되돌리기] U → 반대 값(−20)이 들어가 노랑 0');
     s.eq(await page.evaluate((n) => window.__scoreAudio.log.slice(n).map((x) => x.dir), au0), ['down'], '[되돌리기] 되돌리는 점수도 연출·소리가 함께(down 1건)');
     s.ok(await page.locator('#undoBtn').isDisabled(), '[되돌리기] 되돌린 뒤에는 단추가 다시 꺼짐(한 번만)');
     await page.keyboard.press('KeyU'); await sleep(200);
-    s.eq(calls('open_score_add').map((c) => c.args.p_delta), [50, -50], '[되돌리기] U 를 또 눌러도 더 안 되돌려짐(요청은 +50, −50 두 번뿐)');
+    s.eq(calls('open_score_add').map((c) => c.args.p_delta), [20, -20], '[되돌리기] U 를 또 눌러도 더 안 되돌려짐(요청은 +20, −20 두 번뿐)');
     // 단추로 되돌리기 + 두 번 빠르게 눌러도 한 번
     await page.keyboard.press('Digit3'); await page.keyboard.press('KeyE'); await notBusy(page);
     await slowAdd(page, 600);
     await page.evaluate(() => { const b = document.getElementById('undoBtn'); b.click(); b.click(); b.click(); });
     await notBusy(page);
-    s.eq([(await dbScores()).yellow, calls('open_score_add').map((c) => c.args.p_delta).slice(2)], [0, [100, -100]], '[되돌리기] 단추를 빠르게 여러 번 눌러도 −100 한 번만(되돌리기가 중복되지 않음)');
+    s.eq([(await dbScores()).blue, calls('open_score_add').map((c) => c.args.p_delta).slice(2)], [0, [30, -30]], '[되돌리기] 단추를 빠르게 여러 번 눌러도 −30 한 번만(되돌리기가 중복되지 않음)');
     await page.unroute(/\/rpc\/open_score_add$/);
     // 되돌리기는 마지막으로 준 팀에(다른 팀을 골랐어도)
     await page.keyboard.press('Digit1'); await page.keyboard.press('KeyW'); await notBusy(page);

@@ -13,14 +13,14 @@ const ITEM_COLS = {
 const ITEMS = Object.keys(ITEM_COLS);
 const ALL_COLS = Object.values(ITEM_COLS).flat();
 // 일곱째 항목 '점수'는 사람 칸이 아니라 team_scores 표(점수 0이 아닌 팀 수가 확인 문구에 '점수 N팀'으로 나옴)
-const SCORES = { red: 120, blue: -30, yellow: 0, green: 5 }; // fill() 이 채우는 점수 → 0이 아닌 팀 3개
+const SCORES = { red: 120, yellow: -30, blue: 0, green: 5 }; // fill() 이 채우는 점수 → 0이 아닌 팀 3개
 const LABEL = { team: '팀', room: '방', menu: '아침 메뉴', lunch: '점심', activity: '자유시간', car: '탑승 차량', score: '점수' };
 const BTN = { team: '#resetTeam', room: '#resetRoom', menu: '#resetMenu', lunch: '#resetLunch', activity: '#resetAct', car: '#resetCar', score: '#resetScore' };
 const SCHEDULE = '12/17(목)\n10:00 견본 일정';
 const BEFORE = '2026-11-24T10:00:00+09:00'; // 마감 전(화면 시계)
 const AFTER = '2026-11-26T10:00:00+09:00';  // 마감 뒤(화면 시계)
 
-// 일곱 항목을 모두 채운 상태: seed --picked(팀·조식 12명, 방 10명 중 성별 있는 사람, 점심 8명, 자유시간 6명) + 차량 목록·운전자 + 차량 손님 5명 + 일정표 + 팀 점수(빨강 120·파랑 −30·초록 5)
+// 일곱 항목을 모두 채운 상태: seed --picked(팀·조식 12명, 방 10명 중 성별 있는 사람, 점심 8명, 자유시간 6명) + 차량 목록·운전자 + 차량 손님 5명 + 일정표 + 팀 점수(빨강 120·노랑 −30·초록 5)
 async function fill(db) {
   await fillWithCars(db);
   await db.query("insert into public.config (key, value) values ('schedule', $1) on conflict (key) do update set value = excluded.value", [SCHEDULE]);
@@ -83,7 +83,7 @@ export async function resetTests() {
       const snap = await rows(db), conf = await settings(db);
       const cnt = ITEMS.map((k) => filled(snap, ITEM_COLS[k]));
       ok(cnt.every((x) => x > 0) && NONZERO === 3, `준비: 일곱 항목이 모두 채워짐(${ITEMS.map((k, i) => `${LABEL[k]} ${cnt[i]}`).join('·')}·점수 ${NONZERO}팀)`);
-      eq(await scoresOf(db), SCORES, '준비: 팀 점수 빨강 120·파랑 −30·노랑 0·초록 5');
+      eq(await scoresOf(db), SCORES, '준비: 팀 점수 빨강 120·노랑 −30·연두 0·초록 5');
       const { page, d, downloads } = await openBoard(BEFORE);
       const c0 = server.calls.length;
       let seen = await press(page, d, '#resetEvery', false);
@@ -169,7 +169,7 @@ export async function resetTests() {
       eq(diff(snap, await rows(db)), [], '[점수·확인] 팀·방·아침 메뉴·점심·자유시간·탑승 차량·명단 모두 그대로');
       eq(await settings(db), conf, '[점수·확인] 일정표·차량 목록·운전자 지정·관리자 비밀번호 그대로');
       ok((await page.locator('#resetMsg').innerText()).startsWith('점수 초기화를 마쳤어요(점수 비움)'), '[점수·확인] 끝 문구');
-      await page.waitForFunction(() => /^빨강 0 · 파랑 0 · 노랑 0 · 초록 0$/.test(document.querySelector('#scoreCount').textContent.trim()), null, { timeout: 10000 });
+      await page.waitForFunction(() => /^빨강 0 · 노랑 0 · 연두 0 · 초록 0$/.test(document.querySelector('#scoreCount').textContent.trim()), null, { timeout: 10000 });
       ok(true, '[점수·확인] 팀 점수 칸 제목 줄도 0점으로 바뀜');
       // 이미 0점이면 점수 0팀: 다시 눌러도 오류 없이 지나감
       seen = await press(page, d, '#resetScore', true);

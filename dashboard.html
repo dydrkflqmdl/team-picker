@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>팀 · 방 대시보드</title>
+  <meta name="robots" content="noindex" />
+  <meta name="color-scheme" content="dark" />
+  <!-- 발표용 TV·프로젝터에 띄워 레크리에이션 팀과 방 명단을 한 화면에 보여 주는 화면. 비밀번호 없이 바로 열리고 공개 DB 함수 open_draw_people 로 읽기만 함.
+       style.css·common.js·dashboard.css·dashboard.js 를 고치면 아래 v 숫자를 올린다(style.css·common.js 는 draw.html·board.html 등과 같은 숫자로) -->
+  <link rel="stylesheet" href="style.css?v=7" />
+  <link rel="stylesheet" href="dashboard.css?v=1" />
+  <script src="supabase.js?v=2.117.3" integrity="sha384-BWcjm9OdFth9TbhCxZPdm+gAOUMAzQy9nmTs12ioXdCcbVnJaPMn+fMUoQCLt60R"></script>
+  <script src="common.js?v=17"></script>
+</head>
+<body class="dashboard">
+  <header class="top">
+    <h1>팀 · 방 배정</h1>
+    <p class="loading" id="loading">불러오는 중…</p>
+    <p class="error" id="error" role="alert"></p>
+    <button id="fsBtn" type="button">⛶ 전체 화면</button>
+  </header>
+  <main id="board"></main>
+  <script src="dashboard.js?v=1"></script>
+</body>
+</html>

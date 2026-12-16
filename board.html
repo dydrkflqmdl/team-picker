@@ -6,10 +6,10 @@
   <title>관리자 페이지</title>
   <meta name="robots" content="noindex" />
   <meta name="color-scheme" content="light dark" />
-  <link rel="stylesheet" href="style.css?v=6" /><!-- style.css 를 고치면 v 숫자를 올린다 -->
+  <link rel="stylesheet" href="style.css?v=7" /><!-- style.css 를 고치면 v 숫자를 올린다 -->
   <script src="supabase.js?v=2.117.3" integrity="sha384-BWcjm9OdFth9TbhCxZPdm+gAOUMAzQy9nmTs12ioXdCcbVnJaPMn+fMUoQCLt60R"></script>
   <!-- common.js 를 고치면 v 숫자를 올린다(브라우저에 남아 있는 예전 common.js 를 새 화면이 쓰지 않게) -->
-  <script src="common.js?v=16"></script>
+  <script src="common.js?v=17"></script>
   <style>
     /* ── 공통 모양 ──
        글자 크기 단계: 칸 제목 16 · 칸 안 작은 제목 14 · 본문 15 · 안내 13 · 꼬리표 12
@@ -328,12 +328,13 @@
     <div class="head-main">
       <h1><span class="admin-only">관리자 페이지</span><span class="tv-only">팀 현황</span></h1>
       <span class="stats" id="stats"></span>
-      <!-- 이 링크 4개는 비밀번호를 넣어 관리자 화면이 열린 뒤에만 보임(처음엔 hidden, #bar 와 같은 자리에서 바꿈) -->
+      <!-- 이 링크 5개는 비밀번호를 넣어 관리자 화면이 열린 뒤에만 보임(처음엔 hidden, #bar 와 같은 자리에서 바꿈) -->
       <span class="head-links" id="headLinks" hidden>
         <a class="btn admin-only" id="drawLink" href="draw.html">발표용 뽑기 화면(팀·방)</a><!-- 프로젝터로 함께 뽑는 화면(draw.html). 같은 링크가 팀 칸·객실표 칸에도 있음 -->
         <a class="btn admin-only" id="scoreLink" href="score.html">발표용 점수판</a><!-- 프로젝터에 띄워 두고 팀 점수를 주는 화면(score.html). 같은 링크가 팀 점수 칸 안에도 있음 -->
         <a class="btn admin-only" id="timerLink" href="timer.html">스톱워치 · 타이머</a><!-- 프로젝터에 띄우는 스톱워치·타이머·브금 화면(timer.html, 비밀번호 없이 열림). 프로젝터 보기에서는 숨김 -->
         <a class="btn admin-only" id="chosungLink" href="chosung.html">초성 게임</a><!-- 초성 게임 화면(chosung.html, 비밀번호 없이 열림). 문제는 아래 '초성 게임' 칸에서 넣음. 프로젝터 보기에서는 숨김 -->
+        <a class="btn admin-only" id="dashboardLink" href="dashboard.html">팀·방 대시보드</a>
       </span>
     </div>
     <!-- 마지막 갱신 · 프로젝터 보기 · 이 기기에서 비밀번호 지우기(로그인한 뒤에만 보임) + 그 아래 프로젝터 보기 경고 -->

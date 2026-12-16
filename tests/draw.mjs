@@ -17,8 +17,8 @@ import { launchBrowser, participantLogin, scenarioRunner, sleep, tid, waitFn } f
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SHOTS = process.env.DRAW_SHOTS || join(HERE, '.out', 'draw-shots');
-const TEAM_ORDER = ['red', 'blue', 'yellow', 'green'];
-const TEAM_KO = { red: '빨강', blue: '파랑', yellow: '노랑', green: '초록' };
+const TEAM_ORDER = ['red', 'yellow', 'blue', 'green'];
+const TEAM_KO = { red: '빨강', yellow: '노랑', blue: '연두', green: '초록' };
 const ROOM_ORDER = ['m1', 'm2', 'm3', 'm4', 'm5', 'f1', 'f2'];
 // 실제 연출 시간으로 도는 시나리오: 시간 자체(룰렛 최소 시간·움직임 줄이기·건너뛴 뒤 바로)·화면 보호 시간·연타·마우스 연속 클릭·장면/전환 캡처·
 // 도는(섞는·느려지는) 도중에 표본을 뜨는 것(19·30·30.3·30.4·30.5)을 본다. 나머지는 연출 시간을 1/10 로 줄여 돈다(helpers.mjs fastTiming → draw.js 의 window.__TEST_TIMING__).
@@ -1120,9 +1120,9 @@ export async function drawTests(only = []) {
     await openLive(b.page, G); await chooseKind(b.page, 'team'); await startBtn(b.page);
     await waitReady(b.page);
     await b.page.keyboard.press('Space'); await wait(b.page, () => window.__draw.last && window.__draw.last.group === 'red' && !window.__draw.busy); // 저장 + 첫 팀(빨강)
-    await b.page.keyboard.press('Space'); await wait(b.page, () => window.__draw.last && window.__draw.last.group === 'blue' && !window.__draw.busy); // 2번째 팀(파랑)까지 공개
+    await b.page.keyboard.press('Space'); await wait(b.page, () => window.__draw.last && window.__draw.last.group === 'yellow' && !window.__draw.busy); // 2번째 팀(노랑)까지 공개
     let d = await st(b.page);
-    s.eq(d.last.group, 'blue', '2번째 공개 팀');
+    s.eq(d.last.group, 'yellow', '2번째 공개 팀');
     s.eq(d.savedRevealIndex, 1, '기억된 공개 위치');
     const ls = await b.page.evaluate(() => JSON.parse(localStorage.getItem('draw-reveal-team')));
     s.eq(ls && ls.idx, 1, 'localStorage draw-reveal-team.idx');
@@ -1130,16 +1130,16 @@ export async function drawTests(only = []) {
     await b.page.reload(); await waitView(b.page, 'menu');
     await chooseKind(b.page, 'team');
     s.ok(await visible(b.page, 'draw-resume'), '이어서 공개 단추');
-    s.ok(/노랑/.test(await text(b.page, 'draw-resume')), `이어서 공개 단추 글: ${await text(b.page, 'draw-resume')}`);
+    s.ok(/연두/.test(await text(b.page, 'draw-resume')), `이어서 공개 단추 글: ${await text(b.page, 'draw-resume')}`);
     s.ok(await visible(b.page, 'draw-reveal-again') && await visible(b.page, 'draw-to-finale'), '처음부터 다시·마지막 장면 단추');
     s.eq(diffRows(before, await rows()), [], '새로 고침으로 DB 불변');
     await tid(b.page, 'draw-resume').click(); await waitView(b.page, 'play');
     d = await st(b.page);
     const cT = counts(before, 'team', TEAM_ORDER);
-    s.eq(d.revealed, cT.red + cT.blue, '이어서 시작할 때 결과판(빨강+파랑)');
+    s.eq(d.revealed, cT.red + cT.yellow, '이어서 시작할 때 결과판(빨강+노랑)');
     s.eq(d.groupIndex, 1, '이어서 공개 위치');
     await b.page.keyboard.press('Space'); await waitReady(b.page);
-    s.eq(await text(b.page, 'draw-group-title'), '노랑 팀', '다음에 공개된 팀');
+    s.eq(await text(b.page, 'draw-group-title'), '연두 팀', '다음에 공개된 팀');
     const r2 = await playAll(b.page);
     s.eq(r2.presses, 2, '남은 팀(초록) + 마지막 장면');
     s.eq(r2.d.calls.pick, 0, '이어서 공개는 pick 요청 없음');

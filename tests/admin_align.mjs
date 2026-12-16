@@ -419,7 +419,7 @@ export async function adminAlignTests() {
       const WANT = {
         glanceCount: /^29명 · 머리글을 누르면 줄 세우기$/, planCount: /^2일 · 일정 3개 · 참가자 화면에도 보여요$/, carCount: /^6\/29명 정해짐$/,
         menuCount: /^12\/29명 고름 · 우거지 해장국 6 · 버섯 황태 해장국 6$/, lunchCount: /^8\/29명 고름 · 일반 설렁탕 4 · 얼큰 설렁탕 4$/,
-        actCount: /^6\/29명 고름 · 스키 3 · 휴식 3$/, roomCount: /^10\/29명 배정 · 남자 5실 · 여자 2실$/, teamCount: /^12\/29명 뽑음$/, scoreCount: /^빨강 0 · 파랑 0 · 노랑 0 · 초록 0$/, totalCount: /^총 29명$/,
+        actCount: /^6\/29명 고름 · 스키 3 · 휴식 3$/, roomCount: /^10\/29명 배정 · 남자 5실 · 여자 2실$/, teamCount: /^12\/29명 뽑음$/, scoreCount: /^빨강 0 · 노랑 0 · 연두 0 · 초록 0$/, totalCount: /^총 29명$/,
         resetCount: /^12\/29명 기록 있음 · 뽑거나 고른 결과 비우기$/,
       };
       for (const [id, re] of Object.entries(WANT)) {
@@ -1029,20 +1029,20 @@ export async function adminAlignTests() {
       await page.close();
     }
 
-    // ── 21. 팀 점수 칸: 제목 줄 숫자 `빨강 N · 파랑 N · 노랑 N · 초록 N` · 네 팀 점수 · 5초 새로고침 · 안 건드림 · 점수판 링크 목적지 ──
+    // ── 21. 팀 점수 칸: 제목 줄 숫자 `빨강 N · 노랑 N · 연두 N · 초록 N` · 네 팀 점수 · 5초 새로고침 · 안 건드림 · 점수판 링크 목적지 ──
     {
       await fill();
       await db.query('update public.team_scores set score = 0');
-      await db.query("update public.team_scores set score = case team when 'red' then 1250 when 'blue' then -30 when 'yellow' then 5 else 0 end");
+      await db.query("update public.team_scores set score = case team when 'red' then 1250 when 'yellow' then -30 when 'blue' then 5 else 0 end");
       const { page } = await openBoard();
       const fmt = (n) => Number(n).toLocaleString('ko-KR');
       await page.waitForFunction(() => /1,250/.test(document.querySelector('#scoreCount').textContent), null, { timeout: 15000 });
-      eq((await page.locator('#scoreCount').innerText()).trim(), `빨강 ${fmt(1250)} · 파랑 ${fmt(-30)} · 노랑 5 · 초록 0`, '[팀 점수] 접힌 제목 줄 숫자 "빨강 N · 파랑 N · 노랑 N · 초록 N"(마이너스도 그대로)');
+      eq((await page.locator('#scoreCount').innerText()).trim(), `빨강 ${fmt(1250)} · 노랑 ${fmt(-30)} · 연두 5 · 초록 0`, '[팀 점수] 접힌 제목 줄 숫자 "빨강 N · 노랑 N · 연두 N · 초록 N"(마이너스도 그대로)');
       ok(await page.locator('#scoreCount').isVisible() && !(await page.locator('#scoreCard').evaluate((d) => d.open)), '[팀 점수] 칸은 접힌 채 제목 줄 숫자가 보임');
       await page.locator('#scoreCard > summary').click();
       const cols = (await page.locator('#scoreView .col').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
       eq(cols.length, 4, '[팀 점수] 칸 안에 네 팀 열');
-      ok(cols[0].startsWith('빨강') && cols[0].includes('1,250') && cols[1].startsWith('파랑') && cols[1].includes('30') && cols[2].includes('5') && cols[3].startsWith('초록'), `[팀 점수] 칸 안 네 팀 점수: ${cols.join(' | ')}`);
+      ok(cols[0].startsWith('빨강') && cols[0].includes('1,250') && cols[1].startsWith('노랑') && cols[1].includes('30') && cols[2].includes('5') && cols[3].startsWith('초록'), `[팀 점수] 칸 안 네 팀 점수: ${cols.join(' | ')}`);
       eq((await page.locator('#resetScore').textContent()).trim(), '점수 초기화', '[팀 점수] 맨 아래 초기화 칸에 점수 초기화 단추');
       // 다른 곳에서 바뀐 점수가 5초 새로고침에 따라옴(열린 칸은 그대로)
       const c0 = server.calls.length;
@@ -1206,15 +1206,15 @@ export async function adminAlignTests() {
       await fill();
     }
 
-    // ── 24. 머리 줄 링크 4개(발표용 뽑기·점수판·스톱워치·초성 게임)는 비밀번호 화면에서 숨김(hidden, Tab 으로도 안 닿음) · 통과하면 보임 · 다시 입구로 돌아오면 숨김 ──
+    // ── 24. 머리 줄 링크 5개(발표용 뽑기·점수판·스톱워치·초성 게임·팀·방 대시보드)는 비밀번호 화면에서 숨김(hidden, Tab 으로도 안 닿음) · 통과하면 보임 · 다시 입구로 돌아오면 숨김 ──
     {
       await fill();
-      const LINKS = ['#drawLink', '#scoreLink', '#timerLink', '#chosungLink'];
+      const LINKS = ['#drawLink', '#scoreLink', '#timerLink', '#chosungLink', '#dashboardLink'];
       const state = (page) => page.evaluate((ls) => ({ wrap: document.getElementById('headLinks').hidden, links: ls.map((s) => { const e = document.querySelector(s); return e.getClientRects().length > 0; }) }), LINKS);
-      const gateSeen = async (page) => { // 입구 화면: 링크 4개가 hidden 이고 Tab 을 여러 번 눌러도 링크에 못 닿음
+      const gateSeen = async (page) => { // 입구 화면: 링크 5개가 hidden 이고 Tab 을 여러 번 눌러도 링크에 못 닿음
         await page.locator('#code').waitFor({ state: 'visible', timeout: 10000 });
         await page.waitForTimeout(400);
-        eq(await state(page), { wrap: true, links: [false, false, false, false] }, '[링크 숨김] 비밀번호 화면: 링크 4개를 담은 묶음이 hidden 이고 4개 모두 안 보임');
+        eq(await state(page), { wrap: true, links: [false, false, false, false, false] }, '[링크 숨김] 비밀번호 화면: 링크 5개를 담은 묶음이 hidden 이고 5개 모두 안 보임');
         await page.locator('#code').focus();
         const hit = [];
         for (let i = 0; i < 12; i++) { await page.keyboard.press('Tab'); hit.push(await page.evaluate(() => document.activeElement?.id || '')); }
@@ -1229,11 +1229,11 @@ export async function adminAlignTests() {
       await page.locator('#code').fill(ADMIN_CODE);
       await page.locator('#codeForm button[type=submit]').click();
       await page.locator('#bar').waitFor({ state: 'visible', timeout: 10000 });
-      eq(await state(page), { wrap: false, links: [true, true, true, true] }, '[링크 숨김] 맞는 비밀번호를 넣으면 링크 4개가 보임');
+      eq(await state(page), { wrap: false, links: [true, true, true, true, true] }, '[링크 숨김] 맞는 비밀번호를 넣으면 링크 5개가 보임');
       // (나) 저장된 맞는 비밀번호로 새로 고침 → 바로 열려 링크가 보임
       await page.reload();
       await page.locator('#bar').waitFor({ state: 'visible', timeout: 10000 });
-      eq(await state(page), { wrap: false, links: [true, true, true, true] }, '[링크 숨김] 저장된 맞는 비밀번호로 새로 고치면 바로 열려 링크가 보임');
+      eq(await state(page), { wrap: false, links: [true, true, true, true, true] }, '[링크 숨김] 저장된 맞는 비밀번호로 새로 고치면 바로 열려 링크가 보임');
       // (다) 비밀번호 지우기 → 새로 고침 뒤 입구, 링크 숨김
       await page.locator('#forget').click();
       await gateSeen(page);
@@ -1245,7 +1245,7 @@ export async function adminAlignTests() {
       await page.evaluate((c) => localStorage.setItem('team-picker-admin', JSON.stringify(c)), ADMIN_CODE);
       await page.goto(`${server.url}/board.html?tv=1`);
       await page.locator('#bar').waitFor({ state: 'visible', timeout: 10000 });
-      eq((await state(page)).links, [false, false, false, false], '[링크 숨김] 프로젝터 보기에서는 열린 뒤에도 링크 4개가 안 보임(admin-only)');
+      eq((await state(page)).links, [false, false, false, false, false], '[링크 숨김] 프로젝터 보기에서는 열린 뒤에도 링크 5개가 안 보임(admin-only)');
       g.assertClean();
       await ctx.close();
     }

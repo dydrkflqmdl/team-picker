@@ -1,0 +1,32 @@
+/* 팀·방 대시보드(dashboard.html). 글자 크기는 dashboard.js 가 #board 에 정하고 안쪽은 모두 em. 팀 색은 style.css 의 .team-* 를 그대로 씀 */
+:root { --bg: #0b0e1a; --card: #171b2c; --text: #f8fafc; --muted: #aab4d4; --line: #2f3654; --danger: #f87171; }
+body.dashboard { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; padding: 1.5vh 1vw; background: var(--bg); line-height: 1.3; }
+.top { display: flex; align-items: center; gap: 16px; margin-bottom: 1.2vh; }
+.top h1 { margin: 0; font-size: clamp(20px, 3.4vh, 40px); }
+.top p { margin: 0; font-size: clamp(13px, 1.8vh, 20px); }
+.top .loading { color: var(--muted); }
+.top button { margin-left: auto; flex: none; }
+
+#board { flex: 1; display: flex; flex-direction: column; gap: .6em; width: 100%; max-width: none; margin: 0; padding: 0; } /* style.css 의 main 폭·여백을 풂 */
+#board section { flex: 1 0 auto; display: flex; flex-direction: column; }
+#board h2 { margin: 0 0 .25em; font-size: 1em; }
+#board h2 small { margin-left: .5em; font-size: .75em; font-weight: 600; color: var(--muted); }
+.cards { flex: 1; display: flex; gap: .4em; }
+.group { min-width: min-content; background: var(--card); border: 1px solid var(--line); border-radius: .4em; overflow: hidden; }
+.group h3 { display: flex; justify-content: space-between; gap: .35em; margin: 0; padding: .3em .45em; font-size: .8em; white-space: nowrap; }
+:where(.group h3) { background: var(--line); } /* 우선순위를 낮춰 style.css 의 팀 색(.team-*)이 이기게 */
+.group h3 span { font-size: .75em; align-self: center; opacity: .85; }
+.group ul { display: flex; flex-wrap: wrap; align-content: flex-start; gap: .15em .7em; margin: 0; padding: .4em .5em; list-style: none; }
+.group li { min-width: 3em; white-space: nowrap; font-weight: 700; }
+/* 긴 이름만 칸 안에서 줄바꿈(한 사람 때문에 화면 전체 글자가 작아지지 않게) */
+.group li.long { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.group li small { margin-left: .2em; font-size: .6em; font-weight: 400; color: var(--muted); }
+
+@media (max-width: 700px) {
+  body.dashboard { padding: 12px; }
+  .top { flex-wrap: wrap; gap: 8px; }
+  #board { font-size: 16px; gap: 16px; }
+  .group { min-width: 0; }
+  .group h3 { font-size: 1em; }
+  .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+}
