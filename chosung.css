@@ -5,7 +5,16 @@ body.chosungpage {
   --accent: #a78bfa; --accent-text: #12102a; --chip: rgb(255 255 255 / .09); --danger: #f87171; --ok: #4ade80; --gold: #fbbf24;
   --panel: rgb(255 255 255 / .07);
   margin: 0; min-height: 100vh; min-height: 100dvh; color: var(--text);
-  background: #090c1c radial-gradient(ellipse 90% 60% at 50% 0%, #1b2150, #090c1c 72%) fixed;
+  /* 바탕: 색종이 점(팀 색 4가지, 크기·간격이 달라 반복이 티 안 남) 위에 은은한 남색 빛. 움직이지 않음 */
+  background-color: #090c1c;
+  background-image:
+    radial-gradient(circle at 30px 40px, rgb(248 113 113 / .30) 0 5px, transparent 6px),
+    radial-gradient(circle at 170px 120px, rgb(250 204 21 / .26) 0 4px, transparent 5px),
+    radial-gradient(circle at 90px 210px, rgb(163 230 53 / .24) 0 5px, transparent 6px),
+    radial-gradient(circle at 260px 250px, rgb(34 197 94 / .26) 0 4px, transparent 5px),
+    radial-gradient(ellipse 90% 60% at 50% 0%, #1b2150, #090c1c 72%);
+  background-size: 260px 280px, 310px 300px, 340px 330px, 370px 360px, auto;
+  background-attachment: fixed;
 }
 .chosungpage [hidden] { display: none !important; }
 .stage { position: relative; min-height: 100vh; min-height: 100dvh; }
@@ -70,3 +79,91 @@ body.chosungpage {
   .count { font-size: 28px; }
 }
 @media (max-width: 599.98px) { .btn.lg { flex: 1 1 140px; } }
+
+
+/* ───────── 연말 워크숍 꾸밈 ─────────
+   글자 크기·자리는 안 바꾸고(색·그림자·테두리·장식 요소만), 장식은 모두 pointer-events:none. 움직임은 한 번 나오고 끝나는 것 위주,
+   움직임 줄이기면 아래 맨 끝에서 모두 끔. 팀 색은 style.css 의 --red·--yellow·--blue(연두)·--green 을 그대로 씀 */
+body.chosungpage {
+  --t-red: var(--red, #dc2626); --t-yellow: var(--yellow, #facc15); --t-lime: var(--blue, #a3e635); --t-green: var(--green, #15803d);
+  --candy: repeating-linear-gradient(135deg, var(--t-red) 0 28px, var(--t-yellow) 28px 56px, var(--t-lime) 56px 84px, var(--t-green) 84px 112px);
+}
+/* 화면 가장자리 띠(사탕 줄무늬 4색). 머리·본문 안쪽 여백(8·16px) 안에 들어가 아무것도 안 가림 */
+body.chosungpage::before { content: ''; position: fixed; inset: 0; z-index: 5; pointer-events: none; border: 8px solid transparent; border-image: var(--candy) 8 stretch;
+  box-shadow: inset 0 0 90px rgb(167 139 250 / .16); }
+
+.top h1 { font-size: 28px; letter-spacing: .01em; text-shadow: 0 0 .6em rgb(167 139 250 / .5); }
+.top h1::before { content: '🎉 '; }
+.top h1::after { content: ''; display: inline-block; width: 12px; height: 12px; margin: 0 72px 0 14px; vertical-align: middle; border-radius: 50%;
+  background: var(--t-red); box-shadow: 22px 0 var(--t-yellow), 44px 0 var(--t-lime), 66px 0 var(--t-green); }
+@media (max-width: 599.98px) { .top h1::after { display: none; } }
+
+/* 카테고리 고르기: 팀 색 4가지로 돌아가며 칠한 카드. 위쪽 굵은 띠가 팀 색 */
+.cs-cats-title { color: var(--gold); text-shadow: 0 0 .5em rgb(251 191 36 / .45); }
+.cs-cats-title::before { content: '🎈 '; }
+.cs-cats-title::after { content: ' 🎈'; }
+.cs-cat { --c: var(--t-red); position: relative; border-width: 2px; border-color: rgb(255 255 255 / .22); border-color: color-mix(in srgb, var(--c) 65%, transparent);
+  background: linear-gradient(165deg, #2b3170, #1c2148 75%); background: linear-gradient(165deg, color-mix(in srgb, var(--c) 28%, #1c2148), #1c2148 75%);
+  box-shadow: inset 0 9px 0 var(--c), 0 10px 28px rgb(0 0 0 / .32); padding-top: 22px;
+  transition: transform .16s ease-out, box-shadow .16s ease-out, border-color .16s; animation: cs-in .5s cubic-bezier(.2, .8, .2, 1) both; }
+.cs-cat:nth-child(4n+2) { --c: var(--t-yellow); }
+.cs-cat:nth-child(4n+3) { --c: var(--t-lime); }
+.cs-cat:nth-child(4n+4) { --c: var(--t-green); }
+.cs-cat:nth-child(2) { animation-delay: .06s; } .cs-cat:nth-child(3) { animation-delay: .12s; } .cs-cat:nth-child(4) { animation-delay: .18s; }
+.cs-cat:nth-child(5) { animation-delay: .24s; } .cs-cat:nth-child(6) { animation-delay: .30s; } .cs-cat:nth-child(7) { animation-delay: .36s; } .cs-cat:nth-child(n+8) { animation-delay: .42s; }
+.cs-cat:hover { background: linear-gradient(165deg, #343b84, #1c2148 75%); background: linear-gradient(165deg, color-mix(in srgb, var(--c) 40%, #1c2148), #1c2148 75%);
+  border-color: var(--c); transform: translateY(-4px); box-shadow: inset 0 9px 0 var(--c), 0 16px 36px rgb(0 0 0 / .4), 0 0 32px rgb(255 255 255 / .12); }
+.cs-cat:active { transform: translateY(0); }
+.cs-cat-name { text-shadow: 0 2px 0 rgb(0 0 0 / .3); }
+.cs-cat-n { color: #d6dcf2; }
+@keyframes cs-in { from { opacity: 0; transform: scale(.92); } }
+
+/* 문제 카드: 보랏빛 테두리 + 은은한 빛. 들어올 때 투명도만 올라옴(크기·자리는 그대로) */
+#csCard { position: relative; border-radius: 28px; border-color: rgb(167 139 250 / .5); animation: cs-fade .45s ease-out both;
+  background: linear-gradient(160deg, rgb(255 255 255 / .10), rgb(255 255 255 / .03));
+  box-shadow: 0 18px 60px rgb(0 0 0 / .35), 0 0 48px rgb(167 139 250 / .16); }
+@keyframes cs-fade { from { opacity: 0; } }
+.count { padding: 0 .9em; border-radius: 999px; background: rgb(255 255 255 / .08); color: #d6dcf2; }
+.count::before { content: '🎯 '; }
+.count:empty { display: none; }
+
+/* 큰 초성: 글자 밑에 칸 표시(팀 색 4가지 돌아가며). 정답이 채워지면 칸이 금빛으로 켜지고 글자가 톡 튀어나옴 */
+.cs-initials { text-shadow: 0 .03em 0 rgb(0 0 0 / .4), 0 0 .3em rgb(167 139 250 / .35); }
+.cs-initials .h { --slot: var(--t-red); border-radius: .14em; background: rgb(255 255 255 / .06); box-shadow: inset 0 -.07em 0 var(--slot); }
+.cs-initials span:nth-child(4n+2) { --slot: var(--t-yellow); }
+.cs-initials span:nth-child(4n+3) { --slot: var(--t-lime); }
+.cs-initials span:nth-child(4n+4) { --slot: var(--t-green); }
+.cs-initials .h.f { background: rgb(251 191 36 / .14); box-shadow: inset 0 -.07em 0 var(--gold); text-shadow: 0 .03em 0 rgb(0 0 0 / .4), 0 0 .28em rgb(251 191 36 / .7); }
+.cs-initials .f.pop { animation: cs-pop .45s ease-out both; }
+/* 칸보다 커지면 끝 글자가 가로 넘침을 만들어서, 크게 부풀리는 대신 살짝 뛰어오름 */
+@keyframes cs-pop { 0% { transform: scale(.4); opacity: 0; } 60% { transform: translateY(-.1em) scale(.96); opacity: 1; } 100% { transform: none; opacity: 1; } }
+
+/* 힌트: 말풍선 */
+.cs-hint[data-kind="shown"] { padding: 0 .8em; border-radius: 26px; background: rgb(167 139 250 / .16); box-shadow: inset 0 0 0 2px rgb(167 139 250 / .4); color: #ddd6fe; animation: cs-fade .4s ease-out both; }
+
+/* 단추: 힌트는 노랑, 정답 확인은 초록(팀 색). 눌리는 느낌만 줌 */
+.btn.lg { box-shadow: 0 4px 0 rgb(0 0 0 / .35); transition: transform .08s, box-shadow .08s, filter .12s; }
+.btn.lg:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 rgb(0 0 0 / .35); }
+#csHintBtn:not(:disabled), #csHintBtn:not(:disabled):hover { background: var(--t-yellow); color: #2a2100; border-color: transparent; }
+#csAnswerBtn.btn.primary, #csAnswerBtn.btn.primary:hover { background: var(--t-green); color: #fff; border-color: transparent; }
+#csHintBtn:not(:disabled):hover, #csAnswerBtn:hover { filter: brightness(1.12); }
+#csCatsBack { color: #d6dcf2; }
+
+/* 정답이 채워진 문제 카드(.cs-win): 한 번 금빛으로 번쩍이고, 오른쪽 위에 "정답!" 도장이 남음(글자는 CSS 로만 — 화면 글자·낭독에 안 섞임) */
+#csCard.cs-win::before { content: ''; position: absolute; inset: -2px; border-radius: inherit; pointer-events: none; animation: cs-glow 1.3s ease-out both; }
+#csCard.cs-win::after { content: '정답! 🎉'; position: absolute; top: 20px; right: 18px; z-index: 1; padding: 2px 18px; border-radius: 999px; background: var(--gold); color: #2a1a00;
+  font-size: clamp(18px, 2.2vw, 40px); font-weight: 900; line-height: 1.5; transform: rotate(5deg); transform-origin: 100% 50%; /* 오른쪽 끝 기준: 크게 시작해도 화면 밖으로 안 나가 가로 스크롤이 안 생김 */
+  pointer-events: none; animation: cs-stamp .5s cubic-bezier(.2, 1.7, .4, 1) both; }
+@keyframes cs-glow { 0% { box-shadow: 0 0 0 0 rgb(251 191 36 / 0); } 25% { box-shadow: 0 0 90px 14px rgb(251 191 36 / .6), inset 0 0 60px rgb(251 191 36 / .25); } 100% { box-shadow: 0 0 0 0 rgb(251 191 36 / 0); } }
+@keyframes cs-stamp { from { transform: rotate(5deg) scale(2.2); opacity: 0; } }
+
+/* 정답 효과: 풍선·색종이 이모지가 아래에서 떠오름(JS 가 잠깐 만들었다 지움). 폭죽 canvas 보다 아래층 */
+.cs-party { position: fixed; inset: 0; z-index: 18; overflow: hidden; pointer-events: none; }
+.cs-party i { position: absolute; bottom: -14vh; left: var(--x); font-style: normal; font-size: var(--s); line-height: 1; animation: cs-rise var(--d) var(--w) ease-out both; }
+@keyframes cs-rise { 0% { transform: translate(0, 0) rotate(0); opacity: 0; } 12% { opacity: 1; } 100% { transform: translate(var(--dx), -120vh) rotate(var(--r)); opacity: .9; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .cs-cat, #csCard, .cs-hint[data-kind="shown"], .cs-initials .f.pop, #csCard.cs-win::before, #csCard.cs-win::after { animation: none; }
+  .cs-cat, .btn.lg { transition: none; }
+  .cs-party { display: none; }
+}
