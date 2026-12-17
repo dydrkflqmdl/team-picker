@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>레크리에이션</title>
+  <meta name="robots" content="noindex" />
+  <meta name="color-scheme" content="dark" />
+  <!-- 프로젝터에 띄우는 레크리에이션 발표 화면(표지 + 게임 6개). 관리자 페이지(board.html) 맨 위 단추로 열 수 있고, 비밀번호 없이 바로 열림(DB 를 안 씀).
+       게임 목록은 recreation.js 맨 위 배열. 키보드 ←/→·PageUp/PageDown 으로 넘기고 Esc 로 표지.
+       style.css·common.js·recreation.css·recreation.js 를 고치면 아래 v 숫자를 올린다(style.css·common.js 는 timer.html 등과 같은 숫자로) -->
+  <link rel="stylesheet" href="style.css?v=7" />
+  <link rel="stylesheet" href="recreation.css?v=1" />
+  <script src="supabase.js?v=2.117.3" integrity="sha384-BWcjm9OdFth9TbhCxZPdm+gAOUMAzQy9nmTs12ioXdCcbVnJaPMn+fMUoQCLt60R"></script>
+  <script src="common.js?v=17"></script>
+</head>
+<body class="recreationpage" data-phase="app">
+<div class="stage" id="stage" data-view="cover">
+  <p class="error" id="error" role="alert" data-testid="recreation-page-error"></p>
+
+  <header class="top" data-testid="recreation-top">
+    <h1 id="title">레크리에이션</h1>
+    <div class="top-r">
+      <button class="btn ghost" id="rcBack" type="button" data-testid="recreation-back" hidden>표지로</button>
+      <a class="btn ghost" id="toBoard" href="board.html" data-testid="recreation-to-board">관리자 페이지</a>
+    </div>
+  </header>
+
+  <main class="body" id="rcApp" data-testid="recreation-app">
+    <!-- 표지 -->
+    <section class="rc-cover" id="rcCover" aria-label="표지" data-testid="recreation-cover">
+      <p class="rc-eyebrow">2026 시스테크 워크숍</p>
+      <h2 class="rc-title">레크리에이션</h2>
+      <div class="rc-cards" id="rcCards" data-testid="recreation-cards"></div>
+    </section>
+
+    <!-- 게임 큰 화면 -->
+    <section class="rc-game" id="rcGame" aria-label="게임" data-testid="recreation-game" hidden>
+      <p class="rc-count" id="rcCount" data-testid="recreation-game-count"></p>
+      <p class="rc-num" id="rcNum" aria-hidden="true" data-testid="recreation-game-num"></p>
+      <h2 class="rc-name" id="rcName" data-testid="recreation-game-title"></h2>
+    </section>
+  </main>
+</div>
+<script src="recreation.js?v=1"></script>
+</body>
+</html>

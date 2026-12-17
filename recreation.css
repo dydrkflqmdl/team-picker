@@ -1,0 +1,39 @@
+/* 레크리에이션 발표 화면(recreation.html) 전용 모양. 배경 #15172B·카드 #2E335C·보조 글자 #9AA0C3. 글자·칸은 vh/vw/clamp 로 1280x720~1920x1080 에서 스크롤 없이 맞춤.
+   recreation.css 를 고치면 recreation.html 의 recreation.css?v= 숫자를 올린다 */
+body.recreationpage {
+  --bg: #15172b; --card: #2e335c; --text: #f8fafc; --muted: #9aa0c3; --line: rgb(255 255 255 / .16);
+  --panel: rgb(255 255 255 / .07); --gold: #fbbf24; --danger: #f87171;
+  margin: 0; height: 100vh; height: 100dvh; overflow: hidden; color: var(--text); background: var(--bg);
+}
+.recreationpage [hidden] { display: none !important; }
+.stage { height: 100%; display: flex; flex-direction: column; }
+.btn, .recreationpage button { font: inherit; }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--line);
+       background: var(--panel); color: var(--text); font-size: 16px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.btn.ghost { background: none; border-color: transparent; color: var(--muted); font-weight: 500; }
+.btn.ghost:hover { color: var(--text); background: var(--panel); }
+.btn:focus-visible, .rc-card:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.recreationpage .error { color: var(--danger); font-size: 14px; margin: 0 0 12px; }
+.recreationpage .error:empty { display: none; }
+.stage > .error:not(:empty) { position: fixed; z-index: 30; top: 8px; left: 8px; right: 8px; max-width: 520px; margin: 0 auto; padding: 10px 14px; border-radius: 10px; background: #3b0d14; color: #fecaca; text-align: center; }
+
+.top { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; width: 100%; box-sizing: border-box; padding: 8px 16px; }
+.top h1 { margin: 0; font-size: 22px; font-weight: 800; }
+.top-r { display: flex; align-items: center; gap: 4px 10px; }
+
+.body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 0 16px 16px; }
+.rc-cover, .rc-game { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2.5vh; text-align: center; }
+.recreationpage::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 1.2vh; min-height: 6px; z-index: 1; background: linear-gradient(90deg, #ff6b6b 0 16.66%, #ffd166 0 33.33%, #4ecdc4 0 50%, #4d96ff 0 66.66%, #a66cff 0 83.33%, #ff9f43 0); }
+.rc-eyebrow { margin: 0; font-size: clamp(16px, 2.2vh, 32px); font-weight: 600; letter-spacing: .08em; color: var(--muted); }
+.rc-title { margin: 0; font-size: clamp(40px, 11vh, 140px); font-weight: 900; line-height: 1.1; white-space: nowrap; }
+.rc-cards { width: min(100%, 1500px); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.5vh 2vw; }
+.rc-card { --c: #ff6b6b; display: flex; align-items: center; gap: 1.5vw; min-width: 0; padding: 2.5vh 1.8vw; border-radius: 18px; border: 2px solid var(--c); background: var(--card); color: var(--text); cursor: pointer; text-align: left; }
+.rc-card:hover { filter: brightness(1.15); }
+.rc-n { --d: clamp(40px, 7vh, 84px); flex: none; width: var(--d); height: var(--d); border-radius: 50%; display: grid; place-items: center; background: var(--c); color: #15172b; font-size: calc(var(--d) * .55); font-weight: 900; }
+.rc-card-name { min-width: 0; font-size: clamp(18px, 3.2vh, 40px); font-weight: 800; line-height: 1.25; overflow-wrap: anywhere; }
+
+.rc-game { --c: #ff6b6b; }
+.rc-count { margin: 0; font-size: clamp(16px, 2.6vh, 34px); font-weight: 700; letter-spacing: .1em; color: var(--muted); }
+.rc-num { margin: 0; width: clamp(120px, 30vh, 360px); height: clamp(120px, 30vh, 360px); border-radius: 50%; display: grid; place-items: center; background: var(--c); color: #15172b; font-size: clamp(64px, 17vh, 200px); font-weight: 900; line-height: 1; box-shadow: 0 0 6vh color-mix(in srgb, var(--c) 55%, transparent); }
+.rc-name { margin: 0; max-width: 92vw; font-size: clamp(36px, 10vh, 140px); font-weight: 900; line-height: 1.15; overflow-wrap: anywhere; }
+@media (max-width: 899.98px) { .rc-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rc-title { white-space: normal; } }
