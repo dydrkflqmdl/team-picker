@@ -6,11 +6,11 @@
   <title>강의 테이블 배정</title>
   <meta name="robots" content="noindex" />
   <meta name="color-scheme" content="light" />
-  <!-- 2일차 강의 때 TV·프로젝터에 띄워 테이블별 명단을 한 화면(4×2)에 보여 주는 화면. 비밀번호 없이 바로 열리고 공개 DB 함수 open_lecture_tables 로 읽기만 함.
+  <!-- 2일차 강의 때 TV·프로젝터에 띄워 테이블별 명단을 한 화면에 보여 주는 화면. 탭 둘: 팀 배정(#tables, 4×2 카드) / 배치도(#layout, 스크린 아래 책상 배치; 주소 #layout 이면 배치도로 시작, L·T 키로 전환). 비밀번호 없이 바로 열리고 공개 DB 함수 open_lecture_tables 로 읽기만 함.
        데이터(이름)는 SQL Editor 에서 config 'lecture_tables' 에 넣고, 이 저장소에는 넣지 않는다.
        style.css·common.js·tables.css·tables.js 를 고치면 아래 v 숫자를 올린다(style.css·common.js 는 draw.html·board.html 등과 같은 숫자로) -->
   <link rel="stylesheet" href="style.css?v=7" />
-  <link rel="stylesheet" href="tables.css?v=2" />
+  <link rel="stylesheet" href="tables.css?v=3" />
   <script src="supabase.js?v=2.117.3" integrity="sha384-BWcjm9OdFth9TbhCxZPdm+gAOUMAzQy9nmTs12ioXdCcbVnJaPMn+fMUoQCLt60R"></script>
   <script src="common.js?v=17"></script>
 </head>
@@ -21,11 +21,16 @@
       <h1><span class="emo" aria-hidden="true">📚</span> <span id="title">강의 테이블 배정</span></h1>
       <p class="sub" id="subtitle"></p>
     </div>
+    <div class="tabs" role="tablist" aria-label="보기">
+      <button type="button" id="tabTeams" role="tab" aria-selected="true">팀 배정</button>
+      <button type="button" id="tabLayout" role="tab" aria-selected="false">배치도</button>
+    </div>
     <p class="loading" id="loading">불러오는 중…</p>
     <p class="error" id="error" role="alert"></p>
     <button id="fsBtn" type="button">⛶ 전체 화면</button>
   </header>
   <main id="tables"></main>
-  <script src="tables.js?v=1"></script>
+  <section id="layout" hidden></section>
+  <script src="tables.js?v=2"></script>
 </body>
 </html>
