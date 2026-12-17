@@ -27,6 +27,12 @@ body.fun > :not(.deco) { position: relative; z-index: 1; }
   font-size: clamp(13px, 1.7vh, 19px); font-weight: 800; box-shadow: 0 3px 0 var(--text); }
 #fsBtn:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--text); }
 
+/* 탭 */
+.tabs { display: flex; gap: .4vw; flex: none; }
+.tabs button { padding: .4em 1.1em; border: 2px solid var(--text); border-radius: 999px; background: #fff; color: var(--text); font-size: clamp(13px, 1.9vh, 22px); font-weight: 800; }
+.tabs button[aria-selected="true"] { background: var(--text); color: #fff; }
+#tables[hidden], #layout[hidden] { display: none; }
+
 #tables { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(var(--rows, 2), minmax(0, 1fr));
   gap: 2vh 1.3vw; width: 100%; max-width: none; margin: 0; padding: 0; } /* style.css 의 main 폭·여백을 풂 */
 #tables.none { display: flex; align-items: center; justify-content: center; }
@@ -51,6 +57,22 @@ body.fun > :not(.deco) { position: relative; z-index: 1; }
 .stage-icon { font-size: 2.6em; line-height: 1; }
 .stage-name { margin: 0; font-size: 1.15em; font-weight: 900; color: #4a4560; overflow-wrap: anywhere; }
 
+/* 배치도: 스크린 띠 아래 첫 줄(앞 3개)·둘째 줄(나머지). 글자 크기는 tables.js 가 #layout 에 정함 */
+#layout { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2vh; width: 100%; max-width: none; margin: 0; padding: 0 0 .5vh; }
+#layout.none { align-items: center; justify-content: center; }
+.screen { flex: none; padding: .35em 1em; border-radius: .5em; background: #4a4560; color: #fff; text-align: center; font-size: 1.1em; font-weight: 900; overflow-wrap: anywhere; }
+.row { flex: 1 1 0; min-height: 0; display: flex; justify-content: center; gap: 1.3vw; }
+.lt { --c: #64748b; flex: 1 1 0; min-width: 0; min-height: 0; max-width: calc((100% - 3.9vw) / 4); overflow: hidden; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto minmax(0, 1fr);
+  padding: .4em .5em .5em; border: .13em solid var(--c); border-radius: .6em; background: color-mix(in srgb, var(--c) 7%, #fff); box-shadow: 0 .15em 0 var(--c); }
+.lt .no { grid-column: 1 / 3; margin: 0; font-size: 2em; font-weight: 900; line-height: 1; text-align: center; color: var(--c); }
+.lt .dept { grid-column: 1 / 3; margin: .1em 0 .4em; font-size: .75em; font-weight: 800; line-height: 1.2; text-align: center; color: #3b3650; word-break: keep-all; overflow-wrap: break-word; }
+.desk { min-width: 0; min-height: 0; overflow: hidden; display: flex; padding: .3em .25em; background: #fff; border: .1em solid var(--c); }
+.desk + .desk { border-left-width: 0; }
+.desk ul { flex: 1; display: flex; flex-direction: column; justify-content: space-evenly; margin: 0; padding: 0; list-style: none; text-align: center; }
+.desk li { line-height: 1.25; overflow-wrap: anywhere; font-size: .9em; }
+.desk li b { font-weight: 800; }
+.desk li span { display: block; font-size: .75em; font-weight: 600; color: var(--muted); }
+
 /* 등장 연출: 처음 그릴 때 한 번(tables.js 가 2.5초 뒤 intro 를 뗌). 작아졌다 커지기만 해서(1 을 안 넘음) 화면 밖으로 안 나감 */
 @keyframes pop { from { opacity: 0; transform: scale(.86); } }
 @keyframes wiggle { 25% { transform: rotate(-12deg); } 75% { transform: rotate(12deg); } }
@@ -63,5 +85,9 @@ body.intro .emo { animation: wiggle .5s ease-in-out .4s 2; }
 @media (max-width: 700px) {
   body.tables { height: auto; min-height: 100vh; padding: 12px; }
   .top { flex-wrap: wrap; gap: 8px; }
+  .tabs { order: 5; }
+  #layout { font-size: 18px; }
+  .row { flex-wrap: wrap; }
+  .lt { flex: 1 1 150px; max-width: none; min-height: 14em; }
   #tables { font-size: 18px; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; gap: 12px; }
 }

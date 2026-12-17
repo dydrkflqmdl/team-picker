@@ -1,6 +1,7 @@
 // 강의 테이블 배정(tables.html) 시험. 이름은 모두 지어낸 견본('견본○')만 쓰고, 모든 context 에 guardNetwork 를 건다.
 // 데이터는 config 'lecture_tables'(open_lecture_tables 가 그대로 돌려줌)에 직접 넣는다.
-// SHOT_DIR=폴더 를 주면 1920×1080 데이터 있음·없음 화면을 찍어 둔다(등장 연출이 끝난 뒤).
+// SHOT_DIR=폴더 를 주면 1920×1080 데이터 있음·없음 화면과 배치도(layout-1920.png·layout-1280.png)를 찍어 둔다(등장 연출이 끝난 뒤).
+// 9번: 배치도 탭(#tabTeams·#tabLayout, 보기 #tables·#layout, 해시 #layout, 키 ←/→·L·T), .row.r1(3)·.row.r2(나머지)의 .lt.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { connect } from './db.mjs';
@@ -91,8 +92,8 @@ export async function tablesTests() {
     await clear();
     const page = await open({ viewport: { width: 1920, height: 1080 } });
     await page.goto(`${server.url}/tables.html`);
-    await page.locator('.empty').waitFor({ timeout: 10000 });
-    eq([await page.locator('.empty').textContent(), await page.locator('.table').count(), await page.locator('#title').textContent()], ['아직 배정표가 없습니다', 0, '강의 테이블 배정'], '[없음] 키가 없으면 안내만');
+    await page.locator('#tables .empty').waitFor({ timeout: 10000 });
+    eq([await page.locator('#tables .empty').textContent(), await page.locator('.table').count(), await page.locator('#title').textContent()], ['아직 배정표가 없습니다', 0, '강의 테이블 배정'], '[없음] 키가 없으면 안내만');
     ok(await page.locator('#loading').isHidden(), '[없음] "불러오는 중" 사라짐');
     eq(await page.evaluate(() => document.querySelector('meta[name=robots]')?.content), 'noindex', '[공통] noindex');
     const ll = await layout(page);
@@ -101,7 +102,7 @@ export async function tablesTests() {
     await put('');
     const blank = await open();
     await blank.goto(`${server.url}/tables.html`);
-    await blank.locator('.empty').waitFor({ timeout: 10000 });
+    await blank.locator('#tables .empty').waitFor({ timeout: 10000 });
     ok(true, '[없음] 빈 글자도 안내');
     await blank.close();
 
@@ -183,7 +184,7 @@ export async function tablesTests() {
     for (const [v, n] of shapes) {
       await put(v);
       await page.reload();
-      await page.locator(n ? '.table.stage' : '.empty').waitFor({ timeout: 10000 });
+      await page.locator(n ? '.table.stage' : '#tables .empty').waitFor({ timeout: 10000 });
       eq(await page.locator('.table:not(.stage)').count(), n, `[틀린 모양] ${v.slice(0, 40)} → 카드 ${n}개`);
     }
     eq(await cards(page), [['T1', '', []], ['T2', '', []], ['', '', ['5', '견본나 대리']]], '[틀린 모양] 없는 칸은 비우고 글자만');
@@ -229,6 +230,103 @@ export async function tablesTests() {
     await Promise.all([admin.waitForURL(/tables\.html/), admin.locator('#tablesLink').click()]);
     await admin.locator('.table').first().waitFor({ timeout: 10000 });
     ok(true, '[링크] 관리자 화면에서 눌러 강의 테이블 배정으로');
+
+
+    // 9. 배치도: 탭·키보드·해시, 7개 = 3+4, 내용 = DB, 7개가 아닌 경우, 한 화면, esc
+    const lay = (pg) => pg.locator('#layout .lt').evaluateAll((els) => els.map((e) => [e.querySelector('.no').textContent, e.querySelector('.dept').textContent,
+      [...e.querySelectorAll('.desk')].map((d) => [...d.querySelectorAll('li')].map((li) => li.textContent)), e.getAttribute('style') || '']));
+    const rows = (pg) => pg.evaluate(() => ['.row.r1', '.row.r2'].map((s) => document.querySelectorAll(`#layout ${s} .lt`).length));
+    const layoutFits = (pg) => pg.evaluate(() => {
+      const root = document.documentElement, bad = [];
+      for (const lt of document.querySelectorAll('#layout .lt')) {
+        const box = lt.getBoundingClientRect(), name = lt.querySelector('.no')?.textContent;
+        if (box.left < -.5 || box.top < -.5 || box.right > innerWidth + .5 || box.bottom > innerHeight + .5) bad.push(`배치 칸이 화면 밖: ${name}`);
+        for (const el of lt.querySelectorAll('.no, .dept, li')) {
+          const r = el.getBoundingClientRect();
+          if (r.left < box.left - .5 || r.right > box.right + .5 || r.top < box.top - .5 || r.bottom > box.bottom + .5) bad.push(`${name}: ${el.textContent}`);
+        }
+      }
+      return { bad, w: root.scrollWidth - root.clientWidth, h: root.scrollHeight - root.clientHeight };
+    });
+    const layoutOne = async (pg, label) => {
+      const l = await layoutFits(pg);
+      eq([l.bad, l.w, l.h], [[], 0, 0], `[배치도 ${label}] 스크롤 없이 한 화면·잘림 없음`);
+    };
+    const showing = (pg) => pg.evaluate(() => [document.querySelector('#tabTeams').getAttribute('aria-selected'), document.querySelector('#tabLayout').getAttribute('aria-selected'),
+      document.querySelector('#tables').getBoundingClientRect().width > 0 && !document.querySelector('#tables').hidden, !document.querySelector('#layout').hidden && document.querySelector('#layout').getBoundingClientRect().width > 0]);
+    await put(data);
+
+    // (a) 탭·키보드 전환
+    const lp = await open({ viewport: { width: 1920, height: 1080 } });
+    await lp.goto(`${server.url}/tables.html`);
+    await lp.locator('.table').nth(7).waitFor({ timeout: 10000 });
+    await settled(lp);
+    eq(await showing(lp), ['true', 'false', true, false], '[배치도] 처음엔 팀 배정이 보임');
+    await lp.locator('#tabLayout').click();
+    eq(await showing(lp), ['false', 'true', false, true], '[배치도] 탭을 누르면 배치도만 보임');
+    eq(await lp.evaluate(() => location.hash), '#layout', '[배치도] 해시가 #layout');
+    await lp.locator('#tabTeams').click();
+    eq(await showing(lp), ['true', 'false', true, false], '[배치도] 팀 배정 탭으로 되돌아옴');
+    ok(!(await lp.evaluate(() => location.hash)).includes('layout'), '[배치도] 해시에서 layout 사라짐');
+    await lp.keyboard.press('L');
+    eq((await showing(lp)).slice(1).join(), 'true,false,true', '[키] L = 배치도');
+    await lp.keyboard.press('T');
+    eq((await showing(lp)).slice(0, 1).join(), 'true', '[키] T = 팀 배정');
+    await lp.locator('#tabTeams').focus();
+    await lp.keyboard.press('ArrowRight');
+    eq((await showing(lp))[1], 'true', '[키] 탭에서 → = 배치도');
+    await lp.keyboard.press('ArrowLeft');
+    eq((await showing(lp))[0], 'true', '[키] 탭에서 ← = 팀 배정');
+
+    // (b) 해시로 바로 열기
+    const hp = await open({ viewport: { width: 1920, height: 1080 } });
+    await hp.goto(`${server.url}/tables.html#layout`);
+    await hp.locator('#layout .lt').nth(6).waitFor({ timeout: 10000 });
+    eq(await showing(hp), ['false', 'true', false, true], '[배치도] #layout 으로 열면 바로 배치도');
+
+    // (c) 7개 = 3+4, 내용 = DB
+    eq(await rows(hp), [3, 4], '[배치도] 앞 3 + 뒤 4');
+    await hp.waitForTimeout(3500);
+    const L = await lay(hp);
+    eq(L.map((x) => x.slice(0, 2)), data.tables.map((t) => [t.no, t.dept]), '[배치도] 번호·부서가 데이터 순서 그대로');
+    eq(L.map((x) => x[2]), data.tables.map((t) => [t.members.slice(0, 2), t.members.slice(2)]), '[배치도] 책상 2개에 2명씩 이름·직급이 DB 그대로');
+    eq(L.map((x) => COLORS.some((h) => x[3].includes(`--c:${h}`))), Array(7).fill(true), '[배치도] 색(--c)이 DB color');
+    await layoutOne(hp, '7테이블 1920×1080');
+    if (shots) await hp.screenshot({ path: join(shots, 'layout-1920.png') });
+    await hp.setViewportSize({ width: 1280, height: 720 });
+    await hp.waitForTimeout(300);
+    await layoutOne(hp, '7테이블 1280×720');
+    if (shots) await hp.screenshot({ path: join(shots, 'layout-1280.png') });
+    await hp.setViewportSize({ width: 1920, height: 1080 });
+
+    // (d) 7개가 아닌 경우
+    for (const [n, want] of [[5, [3, 2]], [2, [2, 0]], [1, [1, 0]]]) {
+      const d = sampleTables();
+      d.tables = d.tables.slice(0, n);
+      await put(d);
+      await hp.reload();
+      await hp.locator('#layout .lt').nth(n - 1).waitFor({ timeout: 10000 });
+      eq([await rows(hp), (await lay(hp)).map((x) => x[0])], [want, d.tables.map((t) => t.no)], `[배치도] ${n}개 → ${want.join('+')}`);
+      await layoutOne(hp, `${n}테이블`);
+    }
+    await put({ tables: [] });
+    await hp.reload();
+    await hp.locator('.empty').first().waitFor({ timeout: 10000 });
+    eq(await hp.locator('#layout .lt').count(), 0, '[배치도] 테이블 없으면 칸 없음(안 깨짐)');
+
+    // (f) 이상한 값은 esc
+    const evil = sampleTables();
+    evil.tables[0].members[0] = '<i>x</i> 견본 대리';
+    evil.tables[1].dept = '<img src=x onerror="window.__y=1">';
+    evil.tables[2].color = 'red;background:url(//example.invalid/x)';
+    await put(evil);
+    await hp.reload();
+    await hp.locator('#layout .lt').nth(6).waitFor({ timeout: 10000 });
+    eq(await hp.evaluate(() => [document.querySelectorAll('#layout i, #layout img').length, window.__y ?? null]), [0, null], '[배치도·HTML] 태그가 안 생김');
+    const E = await lay(hp);
+    eq([E[0][2][0][0], E[1][1], E[2][3].includes('example.invalid')], ['<i>x</i> 견본 대리', '<img src=x onerror="window.__y=1">', false], '[배치도·HTML] 글자 그대로·이상한 색은 style 에 안 들어감');
+    await layoutOne(hp, '이상한 값');
+    await put(data);
 
     for (const g of guards) g.assertClean();
     eq(errors, [], '[공통] 페이지 오류 없음·외부 요청 0건');

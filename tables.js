@@ -3,7 +3,8 @@
 (() => {
   const POLL_MS = 10000;
   const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
-  const grid = $('#tables');
+  const grid = $('#tables'), lay = $('#layout');
+  let view = 'teams';
   let sig = '', ready = false, busy = false, timer = 0, introDone = false;
   const str = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '');
 
@@ -13,11 +14,24 @@
     return cut > 0 ? `<li><b>${esc(s.slice(0, cut))}</b> <span>${esc(s.slice(cut + 1))}</span></li>` : `<li><b>${esc(s)}</b></li>`;
   }
 
+  // 배치도의 테이블 하나: 번호·부서 아래 세로로 긴 책상 둘(앞 절반 ceil 명이 첫 책상)
+  function desks(t) {
+    const color = HEX.test(str(t.color)) ? ` style="--c:${str(t.color)}"` : '';
+    const people = Array.isArray(t.members) ? t.members.map(str).filter(Boolean) : [];
+    const half = Math.ceil(people.length / 2);
+    const desk = (a) => `<div class="desk"><ul>${a.map(member).join('')}</ul></div>`;
+    return `<article class="lt"${color}><h2 class="no">${esc(str(t.no))}</h2><p class="dept">${esc(str(t.dept))}</p>${desk(people.slice(0, half))}${desk(people.slice(half))}</article>`;
+  }
+
   function render(d) {
     const ok = !!d && typeof d === 'object' && !Array.isArray(d);
     const tables = ok && Array.isArray(d.tables) ? d.tables.filter((t) => t && typeof t === 'object') : [];
     $('#title').textContent = (ok && str(d.title)) || '강의 테이블 배정';
     $('#subtitle').textContent = (ok && str(d.subtitle)) || '';
+    lay.className = tables.length ? '' : 'none';
+    lay.innerHTML = tables.length ? `<div class="screen">${esc((ok && str(d.stage)) || '스크린')}</div>`
+      + [tables.slice(0, 3), tables.slice(3)].map((r, k) => (r.length ? `<div class="row r${k + 1}">${r.map(desks).join('')}</div>` : '')).join('')
+      : '<p class="empty">아직 배정표가 없습니다</p>';
     if (!tables.length) {
       grid.className = 'none';
       grid.innerHTML = '<p class="empty">아직 배정표가 없습니다</p>';
@@ -40,10 +54,14 @@
 
   // 스크롤 없이, 어떤 카드도 내용이 넘치지 않는 가장 큰 글자 크기를 찾음. 휴대전화 폭은 CSS 의 고정 크기로 두고 세로 스크롤
   function fit() {
+    if (view === 'layout') return fitBox(lay, '.lt');
+    fitBox(grid, '.table');
+  }
+  function fitBox(grid, sel) {
     grid.style.fontSize = '';
     if (matchMedia('(max-width: 700px)').matches) return;
     const root = document.documentElement;
-    const fits = () => root.scrollHeight <= root.clientHeight && [...grid.querySelectorAll('.table')].every((e) => e.scrollHeight <= e.clientHeight && e.scrollWidth <= e.clientWidth);
+    const fits = () => root.scrollHeight <= root.clientHeight && [...grid.querySelectorAll(sel)].every((e) => e.scrollHeight <= e.clientHeight && e.scrollWidth <= e.clientWidth);
     let lo = 8, hi = Math.max(lo, Math.round(innerHeight / 16));
     while (lo < hi) {
       const mid = Math.ceil((lo + hi) / 2);
@@ -76,6 +94,34 @@
     busy = false;
     timer = setTimeout(tick, POLL_MS);
   }
+  // 탭: 팀 배정 / 배치도. 해시 #layout 이면 배치도, 보기 하나만 보임
+  const tabs = { teams: $('#tabTeams'), layout: $('#tabLayout') };
+  function show(v, hash) {
+    view = v;
+    grid.hidden = v !== 'teams';
+    lay.hidden = v !== 'layout';
+    for (const k in tabs) { tabs[k].setAttribute('aria-selected', String(k === v)); tabs[k].tabIndex = k === v ? 0 : -1; }
+    if (hash) history.replaceState(null, '', v === 'layout' ? '#layout' : location.pathname + location.search);
+    fit();
+  }
+  const fromHash = () => show(location.hash === '#layout' ? 'layout' : 'teams');
+  tabs.teams.addEventListener('click', () => show('teams', true));
+  tabs.layout.addEventListener('click', () => show('layout', true));
+  $('.tabs').addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    const v = view === 'teams' ? 'layout' : 'teams';
+    show(v, true);
+    tabs[v].focus();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || /^(input|textarea|select)$/i.test(e.target.tagName)) return;
+    const k = e.key.toLowerCase();
+    if (k === 'l') show('layout', true); else if (k === 't') show('teams', true);
+  });
+  addEventListener('hashchange', fromHash);
+  fromHash();
+
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
   addEventListener('resize', fit);
 
