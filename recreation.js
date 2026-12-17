@@ -1,4 +1,5 @@
 // 레크리에이션 발표 화면(recreation.html). 비밀번호 없이 열리고 DB 는 쓰지 않는다. 게임을 바꾸려면 아래 GAMES 만 고친다(색은 번호 순서대로).
+// 게임을 누르면 먼저 제목 화면, 제목 화면을 한 번 더 누르면 영상(영상이 연결된 게임만).
 // 키보드: →·PageDown = 다음(표지→게임1→…→게임6, 끝에서 멈춤), ←·PageUp = 이전, Esc = 표지, Space = 영상 재생/멈춤(영상이 있을 때만).
 // 영상: 표지에서 폴더(크롬 showDirectoryPicker, 핸들은 IndexedDB 에 저장) 또는 파일 여러 개를 골라 게임 이름과 맞는 파일만 연결한다. 영상 자체는 저장소·사이트에 없다.
 (() => {
@@ -85,7 +86,8 @@
   }
   function showVideo(on) {
     vid.hidden = !on;
-    if (!on) vid.pause();
+    if (on) vid.play().catch(() => {}); // 자동 재생이 막히면 controls 의 재생 단추로
+    else vid.pause();
     toggle.textContent = on ? '제목 화면' : '영상 보기';
   }
   function playVideo(n) {
@@ -94,8 +96,7 @@
     vurl = URL.createObjectURL(f);
     vid.src = vurl;
     toggle.hidden = false;
-    showVideo(true);
-    vid.play().catch(() => {}); // 자동 재생이 막히면 controls 의 재생 단추로
+    showVideo(false); // 사용자님 결정: 처음엔 제목 화면만, 한 번 더 누르면(제목 화면 클릭·'영상 보기'·Space) 영상 재생
   }
   vid.addEventListener('error', () => {
     if (!vid.getAttribute('src')) return;
@@ -105,6 +106,8 @@
     vid.hidden = true; // 제목 화면은 그대로 보임
   });
   toggle.addEventListener('click', () => showVideo(vid.hidden));
+  // 제목 화면을 한 번 더 누르면 영상 재생(영상이 보이는 동안은 video 가 덮고 있어 여기로 오지 않음)
+  $('#rcGame').addEventListener('click', () => { if (vid.getAttribute('src') && !failed && vid.hidden) showVideo(true); });
 
   // 폴더 핸들은 IndexedDB 에 보관(다음 새로고침 뒤 버튼 한 번으로 권한만 다시 확인)
   const idb = (mode, fn) => new Promise((ok, no) => {
@@ -163,7 +166,7 @@
     e.preventDefault();
     e.stopPropagation();
     if (e.repeat) return;
-    if (vid.hidden) showVideo(true);
+    if (vid.hidden) { showVideo(true); return; }
     if (vid.paused) vid.play().catch(() => {}); else vid.pause();
   }, true);
   document.addEventListener('keydown', (e) => {
