@@ -1,7 +1,7 @@
 // 레크리에이션 발표 화면(recreation.html + recreation.js + recreation.css) 시험. 비밀번호 없이 열리고 DB 를 쓰지 않는다.
 // 사용: node run.mjs recreation [시나리오 번호 ...]   (DB 올리기 → 시나리오 → DB 끄기). 운영 DB 에는 닿지 않음(모든 브라우저 context 에 guardNetwork).
-// 시나리오: 1 열림·오류 없음 / 2 표지 카드 6개·이름 / 3 카드 클릭 → 게임 화면 / 4 키보드 넘기기(←→·PageUp/PageDown) / 5 Esc·표지로 단추 / 6 1280×720·1920×1080 스크롤·글자 넘침 없음 / 7 board.html 링크(정적)
-//   영상(ffmpeg 로 시험 중 만든 1초 mp4 를 임시 폴더에 두고 끝나면 지움. ffmpeg 없으면 8~12 는 건너뜀): 8 6개 고르면 '영상 6/6'·4개면 빠진 이름 / 9 카드 → 재생 시작·→ 로 가면 앞 영상 멈춤·src 비움 / 10 깨진 mp4 → 오류 문구 / 11 영상 안 골라도 제목 화면 / 12 1280×720 영상 화면 스크롤 없음
+// 시나리오: 1 열림·오류 없음 / 2 표지 카드 6개·이름 / 3 카드 클릭 → 게임 화면 / 4 키보드 넘기기(←→·PageUp/PageDown) / 5 Esc·표지로 단추 / 6 1280×720·1920×1080 스크롤·글자 넘침 없음·카드 이름 한 줄 / 7 board.html 링크(정적)
+//   영상(ffmpeg 로 시험 중 만든 640x360 2초 mp4 를 임시 폴더에 두고 끝나면 지움. ffmpeg 없으면 8~12 는 건너뜀): 8 6개 고르면 '영상 6/6'·4개면 빠진 이름 / 9 카드 → 재생 시작·→ 로 가면 앞 영상 멈춤·src 비움 / 10 깨진 mp4 → 오류 문구 / 11 영상 안 골라도 제목 화면 / 12 1280×720·1920×1080 영상 화면 스크롤 없음·영상 칸 폭 90% 이상·헤더 아래
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -36,13 +36,13 @@ export async function recreationTests(only = []) {
   const title = (page) => tid(page, 'recreation-game-title').textContent();
   const state = async (page) => ({ view: await view(page), count: await tid(page, 'recreation-game').isVisible() ? await tid(page, 'recreation-game-count').textContent() : null });
 
-  // 영상: 시험 중에만 ffmpeg 로 아주 작은 H.264 mp4 를 만들어 임시 폴더에 둔다(저장소에 영상 없음). ffmpeg 가 없으면 null.
+  // 영상: 시험 중에만 ffmpeg 로 가로 16:9(640x360) 2초 H.264 mp4 를 만들어 임시 폴더에 둔다(저장소에 영상 없음). ffmpeg 가 없으면 null.
   let tmp = null, good = null;
   const haveFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
   if (haveFfmpeg) {
     tmp = mkdtempSync(join(tmpdir(), 'rec-video-'));
     good = join(tmp, 'good.mp4');
-    const r = spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=10:duration=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', good]);
+    const r = spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=10:duration=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', good]);
     if (r.status !== 0) { rmSync(tmp, { recursive: true, force: true }); tmp = good = null; }
   }
   const needVideo = (fn) => async () => { if (!good) { console.log('  건너뜀: ffmpeg 가 없거나 영상을 못 만들어 영상 시험은 건너뜀'); return; } await fn(); };
@@ -116,6 +116,9 @@ export async function recreationTests(only = []) {
           c.eq([m.over, m.out], [[], []], `[${w}×${h}] ${label}: 제목·카드 글자가 칸 밖으로 안 넘침`);
         };
         await check('표지');
+        const lines = await page.evaluate(() => [...document.querySelectorAll('.rc-card-name')].map((e) => { const cs = getComputedStyle(e), lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.25, p = e.closest('.rc-card').getBoundingClientRect(), r = e.getBoundingClientRect(); return { h: e.getBoundingClientRect().height, lh, inCard: r.left >= p.left - 1 && r.right <= p.right + 1 }; }));
+        c.ok(lines.length === 6 && lines.every((l) => l.h <= l.lh * 1.5), `[${w}×${h}] 표지: 카드 이름 6개 모두 한 줄(높이 ${lines.map((l) => Math.round(l.h) + '/' + Math.round(l.lh)).join(' ')})`);
+        c.ok(lines.every((l) => l.inCard), `[${w}×${h}] 표지: 카드 이름이 카드 밖으로 안 넘침`);
         for (let i = 1; i <= 6; i++) { await tid(page, `recreation-card-${i}`).click(); await check(`게임 ${i}`); await key(page, 'Escape'); }
       }
     },
@@ -161,14 +164,17 @@ export async function recreationTests(only = []) {
       c.eq((await state(page)).count, 'GAME 3 / 6', '[영상없음] → 넘기기 그대로 동작');
     },
     12: needVideo(async () => {
-      const page = await open({ width: 1280, height: 720 });
-      await pickFiles(page, [1, 2, 3, 4, 5, 6]);
-      for (let i = 1; i <= 6; i++) {
-        await tid(page, `recreation-card-${i}`).click();
-        await page.waitForFunction(() => document.querySelector('#rcVideo').readyState >= 1, null, { timeout: 10000 });
-        const m = await page.evaluate(() => { const d = document.documentElement; return { sw: d.scrollWidth, sh: d.scrollHeight, iw: innerWidth, ih: innerHeight, shown: !document.querySelector('#rcVideo').hidden }; });
-        c.ok(m.shown && m.sw <= m.iw && m.sh <= m.ih, `[영상 1280×720] 게임 ${i} 영상 화면 스크롤 없음(${m.sw}×${m.sh} <= ${m.iw}×${m.ih})`);
-        await key(page, 'Escape');
+      for (const [w, h] of [[1280, 720], [1920, 1080]]) {
+        const page = await open({ width: w, height: h });
+        await pickFiles(page, [1, 2, 3, 4, 5, 6]);
+        for (let i = 1; i <= 6; i++) {
+          await tid(page, `recreation-card-${i}`).click();
+          await page.waitForFunction(() => document.querySelector('#rcVideo').readyState >= 1, null, { timeout: 10000 });
+          const m = await page.evaluate(() => { const d = document.documentElement, v = document.querySelector('#rcVideo').getBoundingClientRect(), t = document.querySelector('[data-testid="recreation-top"]').getBoundingClientRect(); return { sw: d.scrollWidth, sh: d.scrollHeight, iw: innerWidth, ih: innerHeight, shown: !document.querySelector('#rcVideo').hidden, vw: v.width, vtop: v.top, vbot: v.bottom, tbot: t.bottom }; });
+          c.ok(m.shown && m.sw <= m.iw && m.sh <= m.ih, `[영상 ${w}×${h}] 게임 ${i} 영상 화면 스크롤 없음(${m.sw}×${m.sh} <= ${m.iw}×${m.ih})`);
+          c.ok(m.vw >= m.iw * 0.9 && m.vtop >= m.tbot - 1 && m.vbot <= m.ih + 1, `[영상 ${w}×${h}] 게임 ${i} 영상 칸 폭 ${Math.round(m.vw)} >= 화면 폭 90%·헤더 아래(top ${Math.round(m.vtop)} >= ${Math.round(m.tbot)})·화면 안(bottom ${Math.round(m.vbot)} <= ${m.ih})`);
+          await key(page, 'Escape');
+        }
       }
     }),
   };

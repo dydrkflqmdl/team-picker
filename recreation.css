@@ -21,7 +21,7 @@ body.recreationpage {
 .top h1 { margin: 0; font-size: 22px; font-weight: 800; }
 .top-r { display: flex; align-items: center; gap: 4px 10px; }
 
-.body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 0 16px 16px; }
+.body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; width: 100%; max-width: none; margin: 0; box-sizing: border-box; padding: 0 16px 16px; }  /* style.css 의 main { max-width: 1100px } 를 풀어 줌 */
 .rc-cover, .rc-game { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2.5vh; text-align: center; }
 .recreationpage::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 1.2vh; min-height: 6px; z-index: 1; background: linear-gradient(90deg, #ff6b6b 0 16.66%, #ffd166 0 33.33%, #4ecdc4 0 50%, #4d96ff 0 66.66%, #a66cff 0 83.33%, #ff9f43 0); }
 .rc-eyebrow { margin: 0; font-size: clamp(16px, 2.2vh, 32px); font-weight: 600; letter-spacing: .08em; color: var(--muted); }
