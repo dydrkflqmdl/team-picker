@@ -452,7 +452,7 @@ const DRAW_CONFIG = {
       target.className = `board${opt.finale ? ' finale-board' : ''} board-${kind}${max > roomy && !opt.finale ? ' dense' : ''}`;
       // --i: 칸 순번, --r: 칸 안 줄 순번(전체 결과 연출에서 모든 칸이 같은 줄부터 함께 채워짐)
       const card = (g, i) => `<section class="grp${by[g].length ? '' : ' empty-g'}" style="--i:${i}" data-testid="draw-group-${g}" data-count="${by[g].length}">`
-        + `<h3 class="grp-h ${groupClass(g)}"><span>${esc(groupLabel(g))}</span><b>${by[g].length}</b></h3>`
+        + `<h3 class="grp-h ${groupClass(g)}"><span>${esc(groupLabel(g)).replace(/\((\d+호)\)$/, '<small>($1)</small>')}</span><b>${by[g].length}</b></h3>`
         + `<ol>${by[g].map((p, r) => `<li${!opt.finale && S.fresh.has(p.id) ? ' class="new"' : ''} style="--r:${r}" data-id="${p.id}"><span class="nm">${esc(p.name)}</span>${dupTag(p)}</li>`).join('')}</ol></section>`;
       if (opt.finale && kind === 'room') {
         const men = groups.filter((g) => roomGender(g) === '남');
