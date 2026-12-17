@@ -11,6 +11,7 @@
     "test:shuffle": "node run.mjs shuffle",
     "test:timer": "node run.mjs timer",
     "test:chosung": "node run.mjs chosung",
+    "test:recreation": "node run.mjs recreation",
     "db:up": "node run.mjs db-up",
     "db:down": "node run.mjs db-down"
   },
