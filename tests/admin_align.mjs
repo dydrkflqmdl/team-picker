@@ -61,7 +61,7 @@ export async function adminAlignTests() {
   }
   const tiles = (page) => page.locator('#glanceSum .gs').allInnerTexts().then((a) => a.map((t) => t.replace(/\s+/g, ' ').trim()));
   const facetNames = (page) => page.locator('#facets .facet-name').evaluateAll((els) => els.map((e) => e.textContent.trim())); // 칸이 접혀 있어도 읽음
-  const facetBtn = (page, title, label) => page.locator(`#facets .facet[aria-label="${title}"] button`).filter({ hasText: new RegExp(`^${label}(\\s|$)`) });
+  const facetBtn = (page, title, label) => page.locator(`#facets .facet[aria-label="${title}"] button`).filter({ hasText: new RegExp(`^${label.replace(/[()]/g, '\\$&')}(\\s|$)`) });
   // 칸 펴기(이미 펴져 있으면 그대로) — 제목 줄을 실제로 눌러서
   const openCard = async (page, id) => { if (!(await page.locator(`#${id}`).evaluate((d) => d.open))) await page.locator(`#${id} > summary`).click(); };
   // 팀을 아직 안 뽑은 사람의 이름 누르기: 먼저 화면 안으로 옮기고 잠깐 기다린 뒤 누름(넓은 화면에서는 화면이 움직이면 이름 메뉴가 닫히므로, 누른 직후의 자동 스크롤에 닫히지 않게)
@@ -139,7 +139,7 @@ export async function adminAlignTests() {
       eq([await countOf('자유시간', '안 고름'), await countOf('자유시간', '스키'), await countOf('자유시간', '휴식')],
         [n((p) => !p.activity), n((p) => p.activity === 'ski'), n((p) => p.activity === 'rest')], '[분류·자유시간] 단추 인원수');
       eq([await countOf('차량', '1호차'), await countOf('차량', '2호차'), await countOf('차량', '안 뽑음')], [3, 3, 23], '[분류·차량] 1호차(손님 2 + 운전자 1)·2호차 3·안 뽑음 23');
-      eq([await countOf('방', '안 뽑음'), await countOf('방', '남자 1호실')], [n((p) => !p.room), n((p) => p.room === 'm1')], '[분류·방] 단추 인원수');
+      eq([await countOf('방', '안 뽑음'), await countOf('방', '남자 1호실(558호)')], [n((p) => !p.room), n((p) => p.room === 'm1')], '[분류·방] 단추 인원수');
       eq(await countOf('아침 메뉴', '안 고름'), n((p) => !p.menu), '[분류·아침 메뉴] 안 고름 인원수');
       // 누르면 그 사람들만 보이고, 한 번 더 누르면 풀림
       await facetBtn(page, '점심', '안 고름').click();
@@ -677,7 +677,7 @@ export async function adminAlignTests() {
       eq(g.names, ['부서', '이름', '차량', '아침 메뉴', '점심', '자유시간', '방', '팀'], '[390px·한눈에 보기] 열 머리글은 그대로(없앤 열 없음)');
       ok(g.doc[0] <= g.doc[1], `[390px] 페이지 전체도 가로로 안 넘침(${g.doc[0]} ≤ ${g.doc[1]})`);
       const row = await page.locator('#glanceBody tr').filter({ hasText: '견본마' }).locator('td').allInnerTexts();
-      eq(row.map((x) => x.replace(/\s+/g, ' ').trim()), ['시험관리부', '견본마', '2호차', '버섯 황태 해장국', '얼큰 설렁탕', '휴식', '남자 1호실', '빨강'], '[390px·한눈에 보기] 줄바꿈이 돼도 칸의 글은 그대로');
+      eq(row.map((x) => x.replace(/\s+/g, ' ').trim()), ['시험관리부', '견본마', '2호차', '버섯 황태 해장국', '얼큰 설렁탕', '휴식', '남자 1호실(558호)', '빨강'], '[390px·한눈에 보기] 줄바꿈이 돼도 칸의 글은 그대로');
       // 누르는 자리: 분류 단추·작은 단추·링크 단추·머리글 단추 높이 40px 이상
       const h = (sel) => page.locator(sel).evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().height > 0).map((e) => Math.round(e.getBoundingClientRect().height * 10) / 10));
       for (const [name, sel] of [['분류 단추', '#facets .chip.pick'], ['작은 단추(복사·고치기)', '#carCopy, #carEditBtn, #lunchCopy, #actCopy, #menuCopy, #planEditBtn'], ['초기화 단추', '#resetCard button.sm'], ['발표용 링크', '#drawLink, #drawLinkTeam, #scoreLink'], ['한눈에 보기 머리글', '.glance th button'], ['명단 표 머리글', '.people th button'], ['프로젝터 보기 단추', '#tvBtn'], ['표 안 수정·삭제', '#peopleBody tr:first-child button']]) {

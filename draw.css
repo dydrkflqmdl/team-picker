@@ -164,6 +164,7 @@ body.draw { margin: 0; overflow: hidden; display: flex; align-items: center; jus
 .grp { min-width: 0; border-radius: calc(var(--u) * 1); background: #171c43; background: rgb(23 28 67 / .94); /* 거의 불투명: 뒤의 워터마크·꽃가루가 이름에 겹쳐 보이지 않게 */ border: calc(var(--u) * .12) solid var(--line2); overflow: hidden; }
 .grp-h { display: flex; align-items: center; justify-content: space-between; gap: calc(var(--u) * .4); margin: 0; padding: calc(var(--u) * .5) calc(var(--u) * .9);
          font-size: calc(var(--u) * 1.6); font-weight: 800; white-space: nowrap; }
+.grp-h small { font-size: .6em; font-weight: 600; opacity: .85; } /* 호수는 작게: 방 제목이 칸을 넘지 않게 */
 .grp-h b { font-size: calc(var(--u) * 2); font-variant-numeric: tabular-nums; }
 .grp ol { margin: 0; padding: calc(var(--u) * .4) calc(var(--u) * .5); list-style: none; }
 .grp li { display: flex; align-items: baseline; gap: calc(var(--u) * .5); padding: calc(var(--u) * .15) calc(var(--u) * .4); border-radius: calc(var(--u) * .5);
