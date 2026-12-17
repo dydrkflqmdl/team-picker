@@ -32,8 +32,15 @@ body.recreationpage {
 .rc-n { --d: clamp(40px, 7vh, 84px); flex: none; width: var(--d); height: var(--d); border-radius: 50%; display: grid; place-items: center; background: var(--c); color: #15172b; font-size: calc(var(--d) * .55); font-weight: 900; }
 .rc-card-name { min-width: 0; font-size: clamp(18px, 3.2vh, 40px); font-weight: 800; line-height: 1.25; overflow-wrap: anywhere; }
 
-.rc-game { --c: #ff6b6b; }
+.rc-game { --c: #ff6b6b; position: relative; }
 .rc-count { margin: 0; font-size: clamp(16px, 2.6vh, 34px); font-weight: 700; letter-spacing: .1em; color: var(--muted); }
 .rc-num { margin: 0; width: clamp(120px, 30vh, 360px); height: clamp(120px, 30vh, 360px); border-radius: 50%; display: grid; place-items: center; background: var(--c); color: #15172b; font-size: clamp(64px, 17vh, 200px); font-weight: 900; line-height: 1; box-shadow: 0 0 6vh color-mix(in srgb, var(--c) 55%, transparent); }
 .rc-name { margin: 0; max-width: 92vw; font-size: clamp(36px, 10vh, 140px); font-weight: 900; line-height: 1.15; overflow-wrap: anywhere; }
 @media (max-width: 899.98px) { .rc-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rc-title { white-space: normal; } }
+
+/* 영상: 표지의 고르기 줄 + 게임 화면 가득 재생(제목 화면 위를 덮음) */
+.rc-videobar { display: flex; align-items: center; justify-content: center; gap: 1.2vw; flex-wrap: wrap; max-width: 92vw; }
+.rc-videobar .btn { min-height: 36px; padding: 4px 14px; font-size: clamp(14px, 2vh, 20px); }
+.rc-videostatus { margin: 0; font-size: clamp(13px, 1.9vh, 18px); color: var(--muted); overflow-wrap: anywhere; }
+.rc-video { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; object-fit: contain; background: #000; border-radius: 12px; }
+.rc-video-error { position: absolute; z-index: 3; left: 50%; bottom: 2vh; transform: translateX(-50%); width: max-content; max-width: 90%; margin: 0; padding: 10px 18px; border-radius: 10px; background: #3b0d14; color: #fecaca; font-size: clamp(16px, 2.6vh, 30px); font-weight: 700; text-align: center; }

@@ -10,7 +10,7 @@
        게임 목록은 recreation.js 맨 위 배열. 키보드 ←/→·PageUp/PageDown 으로 넘기고 Esc 로 표지.
        style.css·common.js·recreation.css·recreation.js 를 고치면 아래 v 숫자를 올린다(style.css·common.js 는 timer.html 등과 같은 숫자로) -->
   <link rel="stylesheet" href="style.css?v=7" />
-  <link rel="stylesheet" href="recreation.css?v=1" />
+  <link rel="stylesheet" href="recreation.css?v=2" />
   <script src="supabase.js?v=2.117.3" integrity="sha384-BWcjm9OdFth9TbhCxZPdm+gAOUMAzQy9nmTs12ioXdCcbVnJaPMn+fMUoQCLt60R"></script>
   <script src="common.js?v=17"></script>
 </head>
@@ -21,6 +21,7 @@
   <header class="top" data-testid="recreation-top">
     <h1 id="title">레크리에이션</h1>
     <div class="top-r">
+      <button class="btn ghost" id="rcToggle" type="button" data-testid="recreation-video-toggle" hidden>제목 화면</button>
       <button class="btn ghost" id="rcBack" type="button" data-testid="recreation-back" hidden>표지로</button>
       <a class="btn ghost" id="toBoard" href="board.html" data-testid="recreation-to-board">관리자 페이지</a>
     </div>
@@ -32,6 +33,12 @@
       <p class="rc-eyebrow">2026 시스테크 워크숍</p>
       <h2 class="rc-title">레크리에이션</h2>
       <div class="rc-cards" id="rcCards" data-testid="recreation-cards"></div>
+      <!-- 영상은 저장소·사이트에 두지 않고 발표 노트북의 폴더(또는 파일)를 브라우저에서 골라 재생한다 -->
+      <div class="rc-videobar">
+        <button class="btn" id="rcPick" type="button" data-testid="recreation-video-pick">영상 폴더 고르기</button>
+        <input type="file" id="rcFiles" multiple accept="video/*" hidden data-testid="recreation-video-input" />
+        <p class="rc-videostatus" id="rcVideoStatus" aria-live="polite" data-testid="recreation-video-status"></p>
+      </div>
     </section>
 
     <!-- 게임 큰 화면 -->
@@ -39,9 +46,11 @@
       <p class="rc-count" id="rcCount" data-testid="recreation-game-count"></p>
       <p class="rc-num" id="rcNum" aria-hidden="true" data-testid="recreation-game-num"></p>
       <h2 class="rc-name" id="rcName" data-testid="recreation-game-title"></h2>
+      <video class="rc-video" id="rcVideo" controls playsinline preload="auto" data-testid="recreation-video" hidden></video>
+      <p class="rc-video-error" id="rcVideoError" role="alert" data-testid="recreation-video-error" hidden>이 브라우저에서 이 영상 형식을 재생할 수 없어요 — H.264 사본을 고르세요</p>
     </section>
   </main>
 </div>
-<script src="recreation.js?v=1"></script>
+<script src="recreation.js?v=2"></script>
 </body>
 </html>

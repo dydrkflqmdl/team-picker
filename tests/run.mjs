@@ -10,7 +10,7 @@
 //   reset        관리자 페이지 초기화 칸 통합 시험(DB 올리기 → 시나리오 → 끄기)
 //   timer [번호...] 스톱워치·타이머 화면(timer.html·timer.js: 비밀번호 없이 열림, DB 안 씀 → [스톱워치][타이머] 탭·mp3 브금(가짜 audio, 파일 없음 시나리오만 404)) 화면 시험(DB 올리기 → 시나리오 → 끄기)
 //   chosung [번호...] 초성 게임 화면(chosung.html·chosung.js: 비밀번호 없이 열림, open_chosung_list 로 읽기만 → 초성만·힌트·정답+폭죽·이전/다음·화면 크기) 시험(DB 올리기 → 시나리오 → 끄기)
-//   recreation [번호...] 레크리에이션 발표 화면(recreation.html·recreation.js: 비밀번호 없이 열림, DB 안 씀 → 표지 카드 6개·게임 화면·키보드 넘기기·Esc·화면 크기·board.html 링크) 시험(DB 올리기 → 시나리오 → 끄기)
+//   recreation [번호...] 레크리에이션 발표 화면(recreation.html·recreation.js: 비밀번호 없이 열림, DB 안 씀 → 표지 카드 6개·게임 화면·키보드 넘기기·Esc·화면 크기·board.html 링크·영상 연결/재생/오류(ffmpeg 로 만든 임시 mp4, 없으면 건너뜀)) 시험(DB 올리기 → 시나리오 → 끄기)
 //   shuffle      관리자 페이지 자동 섞기(팀·방·탑승 차량 × 안 뽑은 사람만·전부 새로)와 아침 메뉴 초기화(admin_clear('menu')) 시험
 //   dashboard    팀·방 대시보드(dashboard.html) 시험(명단·미배정·갱신·한 화면·전체 화면·390px)
 //   tables       강의 테이블 배정(tables.html) 시험(배정표 없음·7테이블+강사·스크린 4×2·색·DB 그대로·틀린 모양·한 화면·전체 화면·읽기 실패·링크)

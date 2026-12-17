@@ -1,12 +1,18 @@
 // 레크리에이션 발표 화면(recreation.html + recreation.js + recreation.css) 시험. 비밀번호 없이 열리고 DB 를 쓰지 않는다.
 // 사용: node run.mjs recreation [시나리오 번호 ...]   (DB 올리기 → 시나리오 → DB 끄기). 운영 DB 에는 닿지 않음(모든 브라우저 context 에 guardNetwork).
 // 시나리오: 1 열림·오류 없음 / 2 표지 카드 6개·이름 / 3 카드 클릭 → 게임 화면 / 4 키보드 넘기기(←→·PageUp/PageDown) / 5 Esc·표지로 단추 / 6 1280×720·1920×1080 스크롤·글자 넘침 없음 / 7 board.html 링크(정적)
-import { readFileSync } from 'node:fs';
+//   영상(ffmpeg 로 시험 중 만든 1초 mp4 를 임시 폴더에 두고 끝나면 지움. ffmpeg 없으면 8~12 는 건너뜀): 8 6개 고르면 '영상 6/6'·4개면 빠진 이름 / 9 카드 → 재생 시작·→ 로 가면 앞 영상 멈춤·src 비움 / 10 깨진 mp4 → 오류 문구 / 11 영상 안 골라도 제목 화면 / 12 1280×720 영상 화면 스크롤 없음
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { connect } from './db.mjs';
 import { startServer } from './server.mjs';
 import { openTestBrowser, passCounter, tid } from './helpers.mjs';
 
 const NAMES = ['씽씽! 레이서', '넣어라! 골인', '칙칙폭폭 릴레이', '캔 스트라이커', '둥실둥실 하늘위로', '3인 3색 계란판'];
+
+const VFILES = ['씽씽 레이서.mp4', '넣어라 골인.mp4', '칙칙폭폭 릴레이.mp4', '캔스트라이커.mp4', '둥실둥실 하늘위로.mp4', '3인3색계란판.mp4'];
 
 export async function recreationTests(only = []) {
   const db = await connect();
@@ -29,6 +35,24 @@ export async function recreationTests(only = []) {
   const key = async (page, k) => { await page.keyboard.press(k); };
   const title = (page) => tid(page, 'recreation-game-title').textContent();
   const state = async (page) => ({ view: await view(page), count: await tid(page, 'recreation-game').isVisible() ? await tid(page, 'recreation-game-count').textContent() : null });
+
+  // 영상: 시험 중에만 ffmpeg 로 아주 작은 H.264 mp4 를 만들어 임시 폴더에 둔다(저장소에 영상 없음). ffmpeg 가 없으면 null.
+  let tmp = null, good = null;
+  const haveFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
+  if (haveFfmpeg) {
+    tmp = mkdtempSync(join(tmpdir(), 'rec-video-'));
+    good = join(tmp, 'good.mp4');
+    const r = spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=10:duration=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', good]);
+    if (r.status !== 0) { rmSync(tmp, { recursive: true, force: true }); tmp = good = null; }
+  }
+  const needVideo = (fn) => async () => { if (!good) { console.log('  건너뜀: ffmpeg 가 없거나 영상을 못 만들어 영상 시험은 건너뜀'); return; } await fn(); };
+  const pickFiles = (page, idx, path = good) => {
+    const dir = join(tmp, 'v' + Math.random().toString(36).slice(2)); mkdirSync(dir);
+    const list = idx.map((i) => { const f = join(dir, VFILES[i - 1]); writeFileSync(f, readFileSync(path)); return f; });
+    return tid(page, 'recreation-video-input').setInputFiles(list);
+  };
+  const status = (page) => tid(page, 'recreation-video-status').textContent();
+  const vstate = (page) => page.evaluate(() => { const v = document.querySelector('#rcVideo'); return { src: v.getAttribute('src'), paused: v.paused, t: v.currentTime, hidden: v.hidden }; });
 
   const scenarios = {
     1: async () => {
@@ -99,6 +123,54 @@ export async function recreationTests(only = []) {
       const html = readFileSync(new URL('../board.html', import.meta.url), 'utf8');
       c.ok(/<a\b[^>]*\bid="recreationLink"[^>]*\bhref="recreation\.html"|<a\b[^>]*\bhref="recreation\.html"[^>]*\bid="recreationLink"/.test(html), '[링크] board.html 에 id=recreationLink · href=recreation.html');
     },
+    8: needVideo(async () => {
+      const page = await open();
+      await pickFiles(page, [1, 2, 3, 4, 5, 6]);
+      c.eq((await status(page)).trim(), '영상 6/6', "[영상] 6개 모두 고르면 '영상 6/6'");
+      await pickFiles(page, [1, 2, 3, 4]);
+      c.eq((await status(page)).trim(), `영상 4/6 · 없음: ${NAMES[4]}, ${NAMES[5]}`, '[영상] 4개만 고르면 빠진 게임 이름 표시');
+    }),
+    9: needVideo(async () => {
+      const page = await open();
+      await pickFiles(page, [1, 2]);
+      await tid(page, 'recreation-card-1').click();
+      await page.waitForFunction(() => { const v = document.querySelector('#rcVideo'); return v.getAttribute('src') && !v.paused && v.currentTime > 0; }, null, { timeout: 10000 });
+      const a = await vstate(page);
+      c.ok(a.src && !a.paused && !a.hidden && await tid(page, 'recreation-video').isVisible(), '[영상] 카드 클릭 → video 가 src 를 갖고 재생 시작');
+      await key(page, 'ArrowRight');
+      const b = await vstate(page);
+      c.ok(b.src && b.src !== a.src, '[영상] → 로 2번 게임: 앞 영상 src 는 바뀌고 새 영상이 붙음');
+      await key(page, 'ArrowRight');
+      c.eq(await vstate(page), { src: null, paused: true, t: 0, hidden: true }, '[영상] 영상 없는 3번 게임: paused·src 비움·video 숨김');
+      c.eq(await tid(page, 'recreation-video-toggle').isHidden(), true, '[영상] 영상 없는 게임에서는 전환 단추 숨음');
+    }),
+    10: needVideo(async () => {
+      const page = await open();
+      const bad = join(tmp, 'bad.mp4'); writeFileSync(bad, Buffer.from(Array.from({ length: 4096 }, (_, i) => (i * 37 + 11) % 256)));
+      await pickFiles(page, [1], bad);
+      await tid(page, 'recreation-card-1').click();
+      await tid(page, 'recreation-video-error').waitFor({ state: 'visible', timeout: 10000 });
+      c.eq([await tid(page, 'recreation-video-error').isVisible(), await tid(page, 'recreation-video').isHidden(), (await title(page)).trim()], [true, true, NAMES[0]], '[영상] 깨진 mp4 → 오류 문구 보이고 제목 화면은 그대로');
+    }),
+    11: async () => {
+      const page = await open();
+      c.ok((await status(page)).includes('영상 폴더를 고르면'), '[영상없음] 표지 안내 문구');
+      await tid(page, 'recreation-card-2').click();
+      c.eq([await view(page), (await title(page)).trim(), await tid(page, 'recreation-video').isHidden(), await tid(page, 'recreation-video-error').isHidden()], ['game', NAMES[1], true, true], '[영상없음] 영상 안 골라도 게임 화면은 제목만 보임');
+      await key(page, 'ArrowRight');
+      c.eq((await state(page)).count, 'GAME 3 / 6', '[영상없음] → 넘기기 그대로 동작');
+    },
+    12: needVideo(async () => {
+      const page = await open({ width: 1280, height: 720 });
+      await pickFiles(page, [1, 2, 3, 4, 5, 6]);
+      for (let i = 1; i <= 6; i++) {
+        await tid(page, `recreation-card-${i}`).click();
+        await page.waitForFunction(() => document.querySelector('#rcVideo').readyState >= 1, null, { timeout: 10000 });
+        const m = await page.evaluate(() => { const d = document.documentElement; return { sw: d.scrollWidth, sh: d.scrollHeight, iw: innerWidth, ih: innerHeight, shown: !document.querySelector('#rcVideo').hidden }; });
+        c.ok(m.shown && m.sw <= m.iw && m.sh <= m.ih, `[영상 1280×720] 게임 ${i} 영상 화면 스크롤 없음(${m.sw}×${m.sh} <= ${m.iw}×${m.ih})`);
+        await key(page, 'Escape');
+      }
+    }),
   };
 
   const nums = Object.keys(scenarios).map(Number);
@@ -117,6 +189,7 @@ export async function recreationTests(only = []) {
     return { ok: failed.length === 0, pass: c.pass, failed };
   } finally {
     await env.close();
+    if (tmp) rmSync(tmp, { recursive: true, force: true });
     await server.close();
     await db.end();
   }
